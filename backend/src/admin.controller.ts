@@ -364,10 +364,13 @@ export class AdminController {
   @Patch("kyc/:id")
   async reviewKyc(@Param("id") id: string, @Body() body: { status?: string }, @Req() request: AuthRequest) {
     if (!["APPROVED", "REJECTED"].includes(body.status ?? "")) throw new BadRequestException("Invalid KYC review request.");
+    const nextStatus = body.status as "APPROVED" | "REJECTED";
     await this.prisma.$transaction(async (tx) => {
-      const changed = await tx.memberKycApplication.updateMany({ where: { userId: id, status: "PENDING_REVIEW" }, data: { status: body.status as "APPROVED" | "REJECTED", reviewedAt: new Date(), reviewedBy: request.user.id } });
-      if (!changed.count) throw new ConflictException("This application is no longer pending review.");
-      await tx.user.update({ where: { id }, data: { kycStatus: body.status as "APPROVED" | "REJECTED" } });
+      const current = await tx.memberKycApplication.findUnique({ where: { userId: id }, select: { status: true } });
+      if (!current) throw new NotFoundException("Member KYC application was not found.");
+      const changed = await tx.memberKycApplication.updateMany({ where: { userId: id, status: current.status }, data: { status: nextStatus, reviewedAt: new Date(), reviewedBy: request.user.id } });
+      if (!changed.count) throw new ConflictException("This application changed while it was being reviewed. Refresh and try again.");
+      await tx.user.update({ where: { id }, data: { kycStatus: nextStatus } });
     });
     await this.cache.del("reception:bookings");
     this.realtime.publish("member.kyc.updated");

@@ -313,9 +313,8 @@ function ApplicationCard({ application }: { application: MemberKycApplication })
                 </p>
               )}
             </div>
-          ) : !isRejected ? (
-            <Link href={`/kyc/${application.id}`}><Button size="sm" className="min-h-10 touch-manipulation" leftIcon={<CheckCircle2 className="h-3.5 w-3.5" />}>Review documents</Button></Link>
           ) : null}
+          <Link href={`/kyc/${application.id}`}><Button size="sm" className="min-h-10 touch-manipulation" leftIcon={<CheckCircle2 className="h-3.5 w-3.5" />}>{application.status === "PENDING_REVIEW" ? "Review documents" : isRejected ? "Review again" : "Change decision"}</Button></Link>
         </div>
       </div>
     </article>
