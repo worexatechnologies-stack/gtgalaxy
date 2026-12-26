@@ -651,7 +651,7 @@ export class BookingsController {
   }
 
   @Post("staff")
-  @Roles("SUPER_ADMIN", "RECEPTIONIST")
+  @Roles("SUPER_ADMIN")
   async bookForMember(
     @Req() request: AuthRequest,
     @Body() body: { memberId?: string; chairIds?: string[] }
@@ -791,9 +791,9 @@ export class BookingsController {
   }
 
   @Delete(":id")
-  @Roles("PLAYER", "SUPER_ADMIN", "RECEPTIONIST")
+  @Roles("PLAYER", "SUPER_ADMIN")
   async cancelBooking(@Param("id") id: string, @Req() request: AuthRequest) {
-    const staffCanManage = request.user.role === "SUPER_ADMIN" || request.user.role === "RECEPTIONIST";
+    const staffCanManage = request.user.role === "SUPER_ADMIN";
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
       const existing = await tx.seatBooking.findUnique({ where: { id } });

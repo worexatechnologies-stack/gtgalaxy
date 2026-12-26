@@ -472,9 +472,11 @@ export function TablesManagementView() {
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="primary" size="sm" leftIcon={<UserPlus className="h-3.5 w-3.5" />} onClick={openStaffBooking}>
-              Book for member
-            </Button>
+            {isSuperAdmin && (
+              <Button variant="primary" size="sm" leftIcon={<UserPlus className="h-3.5 w-3.5" />} onClick={openStaffBooking}>
+                Book for member
+              </Button>
+            )}
             {isSuperAdmin && <Button variant="primary" size="sm" leftIcon={<Plus className="h-3.5 w-3.5" />} onClick={openCreateTable}>Add table</Button>}
             <Button
               variant="outline"
@@ -1049,16 +1051,18 @@ export function TablesManagementView() {
               <Link href={`/players/${encodeURIComponent(memberProfile.userId)}`} className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-[#244a3a] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#183b32] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c99a4c]">
                 View full profile
               </Link>
-              <button
-                type="button"
-                onClick={() => {
-                  setCancelBookingTarget({ id: memberProfile.bookingId, fullName: memberProfile.fullName });
-                  setMemberProfile(null);
-                }}
-                className="mt-2 inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-[#c73543]/35 bg-[#fff1f2] px-4 py-2.5 text-sm font-bold text-[#a52f3c] transition hover:bg-[#ffe4e6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c73543]"
-              >
-                Cancel table booking
-              </button>
+              {isSuperAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCancelBookingTarget({ id: memberProfile.bookingId, fullName: memberProfile.fullName });
+                    setMemberProfile(null);
+                  }}
+                  className="mt-2 inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-[#c73543]/35 bg-[#fff1f2] px-4 py-2.5 text-sm font-bold text-[#a52f3c] transition hover:bg-[#ffe4e6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c73543]"
+                >
+                  Cancel table booking
+                </button>
+              )}
             </div>
           </div>
         </div>

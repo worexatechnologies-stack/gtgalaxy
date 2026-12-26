@@ -220,7 +220,7 @@ export class ReceptionController {
   }
 
   @Get("booking-members")
-  @Roles("RECEPTIONIST", "SUPER_ADMIN")
+  @Roles("SUPER_ADMIN")
   async listMembersForStaffBooking() {
     const members = await this.prisma.user.findMany({
       where: { role: "PLAYER" },
