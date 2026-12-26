@@ -192,24 +192,30 @@ export class TablesController {
   @Delete("club-tables/:id")
   @Roles("SUPER_ADMIN")
   async deleteTable(@Param("id") id: string) {
-    await this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "ClubTable" ORDER BY id FOR UPDATE`;
       const table = await tx.clubTable.findUnique({ where: { id } });
       if (!table) throw new NotFoundException("Table not found.");
       if ((await tx.clubTable.count()) <= 1) throw new ConflictException("Keep at least one table. Pause the last table if you need it unavailable.");
 
-      const [activeSeatBooking, activeRequest, requests, bookings] = await Promise.all([
-        tx.seatBooking.findFirst({ where: { tableId: id, checkedOutAt: null }, select: { id: true } }),
-        tx.tableRequest.findFirst({ where: { tableId: id, checkedOutAt: null, status: { in: ["PENDING_REVIEW", "APPROVED"] } }, select: { id: true } }),
-        tx.tableRequest.findMany({ where: { tableId: id }, select: { id: true } }),
-        tx.seatBooking.findMany({ where: { tableId: id }, select: { id: true } }),
+      // Serialize table removal with active seat assignments so a concurrent
+      // booking cannot land between the occupancy check and table deletion.
+      await tx.$queryRaw`SELECT id FROM "TableChair" WHERE "tableId" = ${id} FOR UPDATE`;
+      const [requests, bookings] = await Promise.all([
+        tx.tableRequest.findMany({ where: { tableId: id }, select: { id: true, checkedOutAt: true, status: true } }),
+        tx.seatBooking.findMany({ where: { tableId: id }, select: { id: true, checkedOutAt: true } }),
       ]);
-      if (activeSeatBooking || activeRequest) throw new ConflictException("Check out or release everyone at this table before deleting it.");
       const relatedBookingIds = [...requests.map((row) => row.id), ...bookings.map((row) => row.id)];
       if (relatedBookingIds.length) await tx.checkInAuditLog.deleteMany({ where: { tableRequestId: { in: relatedBookingIds } } });
       await tx.tableRequest.deleteMany({ where: { tableId: id } });
       await tx.seatBooking.deleteMany({ where: { tableId: id } });
       await tx.clubTable.delete({ where: { id } });
+      return {
+        cancelledBookings:
+          bookings.filter((booking) => booking.checkedOutAt === null).length +
+          requests.filter((request) => request.checkedOutAt === null && ["PENDING_REVIEW", "APPROVED"].includes(request.status)).length,
+        removedHistory: relatedBookingIds.length,
+      };
     });
 
     await this.invalidateTableCaches();
@@ -218,7 +224,7 @@ export class TablesController {
     this.realtime.publish("booking.updated");
     this.realtime.publish("table.requests.updated");
     this.realtime.publish("checkin.updated");
-    return { success: true };
+    return { success: true, ...result };
   }
 
   @Get("table-requests")

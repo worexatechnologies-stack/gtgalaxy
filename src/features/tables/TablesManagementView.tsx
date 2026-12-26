@@ -319,12 +319,13 @@ export function TablesManagementView() {
     setDeletingTable(true);
     try {
       const response = await fetch(`/api/club-tables/${deleteTable.id}`, { method: "DELETE" });
-      const result = await response.json() as { error?: string };
+      const result = await response.json() as { error?: string; cancelledBookings?: number };
       if (!response.ok) throw new Error(result.error || "Could not delete this table.");
       const deletedName = deleteTable.name;
       setDeleteTable(null);
       await load();
-      toast.success(`${deletedName} deleted.`);
+      const cancelled = result.cancelledBookings ?? 0;
+      toast.success(cancelled > 0 ? `${deletedName} deleted; ${cancelled} active booking${cancelled === 1 ? "" : "s"} removed.` : `${deletedName} deleted.`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not delete this table.");
     } finally {
@@ -1013,9 +1014,9 @@ export function TablesManagementView() {
         onConfirm={() => void confirmDeleteTable()}
         isLoading={deletingTable}
         tone="danger"
-        title="Delete this table?"
-        description={deleteTable ? `This permanently deletes ${deleteTable.name} (${deleteTable.number}) and its saved booking and check-in history. Everyone must be checked out first. At least one table must remain configured. This cannot be undone.` : "This permanently deletes this table and its saved history."}
-        confirmLabel="Delete table"
+        title="Delete this table and its bookings?"
+        description={deleteTable ? `This permanently deletes ${deleteTable.name} (${deleteTable.number}), cancels its active bookings and requests, checks out any checked-in guests, and deletes its saved booking and check-in history. At least one table must remain configured. This cannot be undone.` : "This permanently deletes this table, its active bookings, and its saved history."}
+        confirmLabel="Delete table and bookings"
       />
       <ConfirmDialog
         open={Boolean(cancelBookingTarget)}
