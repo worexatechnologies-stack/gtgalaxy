@@ -1,0 +1,283 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN
+  MANAGER
+  CASHIER
+  DEALER
+  RECEPTIONIST
+  CHIP_RUNNER
+  KITCHEN_STAFF
+  PLAYER
+}
+
+enum ReviewStatus {
+  KYC_REQUIRED
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+}
+
+enum TableRequestStatus {
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+}
+
+enum ZoneType {
+  VIP
+  NORMAL
+}
+
+enum MenuCategory {
+  FOOD
+  DRINK
+}
+
+enum OrderStatus {
+  NEW
+  PREPARING
+  SERVED
+  COMPLETED
+}
+
+model User {
+  id                  String                 @id @default(uuid()) @db.Uuid
+  email               String?                @unique
+  phone               String?                @unique
+  fullName            String
+  role                UserRole
+  employeeId          String?
+  shift               String?
+  passwordHash        String?
+  profilePhotoUrl     String?
+  kycStatus           ReviewStatus           @default(KYC_REQUIRED)
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+  kycApplication      MemberKycApplication?
+  tableRequests       TableRequest[]
+  memberOrders        MemberOrder[]
+  seatBookings        SeatBooking[]
+  reviewedKyc         MemberKycApplication[] @relation("KycReviewer")
+  reviewedTableReqs   TableRequest[]         @relation("TableRequestReviewer")
+  checkedInTableReqs  TableRequest[]         @relation("TableCheckInActor")
+  checkedInSeatBooks  SeatBooking[]          @relation("SeatBookingCheckInActor")
+  checkedOutTableReqs TableRequest[]         @relation("TableCheckOutActor")
+  checkedOutSeatBooks SeatBooking[]          @relation("SeatBookingCheckOutActor")
+}
+
+model OtpCode {
+  id        String   @id @default(uuid()) @db.Uuid
+  phone     String   @unique
+  codeHash  String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  attempts  Int      @default(0)
+  @@index([expiresAt])
+}
+
+model PasswordReset {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  email     String
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model MemberKycApplication {
+  id                String              @id @default(uuid()) @db.Uuid
+  userId            String              @unique @db.Uuid
+  phone             String
+  fullName          String
+  email             String
+  panNumber         String
+  address           String
+  documents         Json?
+  uploadedDocuments MemberKycDocument[]
+  status            ReviewStatus        @default(PENDING_REVIEW)
+  submittedAt       DateTime            @default(now())
+  reviewedAt        DateTime?
+  reviewedBy        String?             @db.Uuid
+  user              User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reviewer          User?               @relation("KycReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
+  @@index([status, submittedAt])
+}
+
+model MemberKycDocument {
+  id            String               @id @default(uuid()) @db.Uuid
+  applicationId String               @db.Uuid
+  field         String
+  fileName      String
+  mimeType      String
+  size          Int
+  data          Bytes                @db.ByteA
+  createdAt     DateTime             @default(now())
+  application   MemberKycApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  @@unique([applicationId, field])
+  @@index([applicationId])
+}
+
+model ClubTable {
+  id           String         @id
+  number       String
+  name         String
+  zone         ZoneType       @default(NORMAL)
+  game         String
+  stakes       String
+  seats        Int
+  image        String
+  active       Boolean        @default(true)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  updatedBy    String?        @db.Uuid
+  requests     TableRequest[]
+  chairs       TableChair[]
+  seatBookings SeatBooking[]
+}
+
+model TableChair {
+  id           String             @id
+  tableId      String
+  chairNumber  Int
+  label        String
+  table        ClubTable          @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  bookingLinks SeatBookingChair[]
+  @@unique([tableId, chairNumber])
+  @@index([tableId])
+}
+
+model SeatBooking {
+  id              String             @id @default(uuid()) @db.Uuid
+  userId          String             @db.Uuid
+  zone            ZoneType
+  tableId         String
+  tableLabel      String
+  orderId         String?            @db.Uuid
+  totalFoodAmount Int                @default(0)
+  status          TableRequestStatus @default(APPROVED)
+  createdAt       DateTime           @default(now())
+  checkedInAt     DateTime?
+  checkedInBy     String?            @db.Uuid
+  checkedOutAt    DateTime?
+  checkedOutBy    String?            @db.Uuid
+  user            User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  table           ClubTable          @relation(fields: [tableId], references: [id], onDelete: Restrict)
+  checkInActor    User?              @relation("SeatBookingCheckInActor", fields: [checkedInBy], references: [id], onDelete: SetNull)
+  checkOutActor   User?              @relation("SeatBookingCheckOutActor", fields: [checkedOutBy], references: [id], onDelete: SetNull)
+  chairs          SeatBookingChair[]
+  @@index([userId, createdAt])
+  @@index([tableId, status])
+  @@index([checkedInAt])
+  @@index([checkedOutAt])
+}
+
+model SeatBookingChair {
+  id         String      @id @default(uuid()) @db.Uuid
+  bookingId  String      @db.Uuid
+  chairId    String
+  chairLabel String
+  activeKey  String?     @unique
+  booking    SeatBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  chair      TableChair  @relation(fields: [chairId], references: [id], onDelete: Restrict)
+  @@index([bookingId])
+  @@index([chairId])
+}
+
+model TableRequest {
+  id              String             @id @default(uuid()) @db.Uuid
+  userId          String             @db.Uuid
+  tableId         String
+  tableLabel      String
+  status          TableRequestStatus @default(PENDING_REVIEW)
+  requestedAt     DateTime           @default(now())
+  reviewedAt      DateTime?
+  reviewedBy      String?            @db.Uuid
+  checkedInAt     DateTime?
+  checkedInBy     String?            @db.Uuid
+  checkedOutAt    DateTime?
+  checkedOutBy    String?            @db.Uuid
+  user            User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  table           ClubTable          @relation(fields: [tableId], references: [id], onDelete: Restrict)
+  reviewer        User?              @relation("TableRequestReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
+  checkInActor    User?              @relation("TableCheckInActor", fields: [checkedInBy], references: [id], onDelete: SetNull)
+  checkOutActor   User?              @relation("TableCheckOutActor", fields: [checkedOutBy], references: [id], onDelete: SetNull)
+  @@index([userId, status])
+  @@index([status, requestedAt])
+  @@index([tableId, status])
+  @@index([checkedInAt])
+  @@index([checkedOutAt])
+}
+
+model CheckInAuditLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  tableRequestId String?  @db.Uuid
+  memberId       String   @db.Uuid
+  actorId        String   @db.Uuid
+  actorName      String
+  action         String
+  details        String?
+  createdAt      DateTime @default(now())
+  @@index([createdAt])
+  @@index([memberId, createdAt])
+}
+
+model MenuItem {
+  id            String       @id @default(uuid()) @db.Uuid
+  seedKey       String?      @unique
+  name          String
+  description   String       @default("")
+  category      MenuCategory
+  price         Int          @default(0)
+  imageUrl      String?
+  imageData     Bytes?       @db.ByteA
+  imageMimeType String?
+  isAvailable   Boolean      @default(true)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  createdBy     String?      @db.Uuid
+}
+
+model MemberOrder {
+  id            String      @id @default(uuid()) @db.Uuid
+  ticketNumber  Int         @unique @default(autoincrement())
+  userId        String      @db.Uuid
+  customerName  String
+  customerPhone String
+  tableLabel    String
+  seatLabel     String?
+  note          String?
+  total         Int
+  status        OrderStatus @default(NEW)
+  items         Json
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  updatedBy     String?     @db.Uuid
+  preparingAt   DateTime?
+  servedAt      DateTime?
+  completedAt   DateTime?
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([createdAt])
+}
+
+model ClubBranding {
+  id            String    @id @default("default")
+  clubName      String    @default("GT Galaxy")
+  logoData      Bytes?    @db.ByteA
+  logoMimeType  String?
+  logoUpdatedAt DateTime?
+  updatedAt     DateTime  @updatedAt
+  updatedBy     String?   @db.Uuid
+}

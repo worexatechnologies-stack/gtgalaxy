@@ -1,0 +1,499 @@
+import {
+  BadRequestException,
+  Body,
+  ConflictException,
+  Controller,
+  Delete,
+  Get,
+  NotFoundException,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+  StreamableFile,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
+} from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
+import { memoryStorage } from "multer";
+import { hashPassword } from "./auth.service";
+import { CacheService } from "./cache.service";
+import { PrismaService } from "./prisma.service";
+import { BRANDING_CACHE_KEY } from "./public.controller";
+import { RealtimeService } from "./realtime.service";
+import { AuthRequest, Roles, RolesGuard, SessionGuard } from "./security";
+
+const KYC_DOCUMENT_FIELDS = ["photo", "pan", "aadhaar", "drivingLicense", "passport"] as const;
+const MAX_LOGO_BYTES = 3 * 1024 * 1024;
+const ALLOWED_LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
+type UploadedLogoFile = { originalname: string; mimetype: string; size: number; buffer: Buffer };
+
+function hasValidImageMagic(buffer: Buffer, mimeType: string) {
+  if (mimeType === "image/png") {
+    return (
+      buffer.length >= 8 &&
+      buffer[0] === 0x89 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x4e &&
+      buffer[3] === 0x47
+    );
+  }
+  if (mimeType === "image/jpeg") {
+    return buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  }
+  if (mimeType === "image/webp") {
+    return (
+      buffer.length >= 12 &&
+      buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
+      buffer.subarray(8, 12).toString("ascii") === "WEBP"
+    );
+  }
+  return false;
+}
+const MANAGED_STAFF_ROLES = ["RECEPTIONIST", "KITCHEN_STAFF"] as const;
+type ManagedStaffRole = (typeof MANAGED_STAFF_ROLES)[number];
+
+const STAFF_SELECT = {
+  id: true,
+  fullName: true,
+  email: true,
+  phone: true,
+  role: true,
+  employeeId: true,
+  shift: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
+function isValidEmail(email: string) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+@Controller("api/admin")
+@UseGuards(SessionGuard, RolesGuard)
+@Roles("SUPER_ADMIN")
+export class AdminController {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cache: CacheService,
+    private readonly realtime: RealtimeService
+  ) {}
+
+  @Get("overview")
+  async overview() {
+    const [members, pendingKyc, pendingTableRequests, openOrders] = await Promise.all([
+      this.prisma.user.count({ where: { role: "PLAYER" } }),
+      this.prisma.memberKycApplication.count({ where: { status: "PENDING_REVIEW" } }),
+      this.prisma.tableRequest.count({ where: { status: "PENDING_REVIEW" } }),
+      this.prisma.memberOrder.count({ where: { status: { not: "COMPLETED" } } }),
+    ]);
+    return { members, pendingKyc, pendingTableRequests, openOrders };
+  }
+
+  @Get("staff")
+  async listStaff() {
+    const rows = await this.prisma.user.findMany({
+      where: {
+        role: { in: ["SUPER_ADMIN", "RECEPTIONIST", "KITCHEN_STAFF"] },
+      },
+      select: STAFF_SELECT,
+      orderBy: [{ role: "asc" }, { createdAt: "desc" }],
+    });
+    return {
+      staff: rows.map((row) => ({
+        id: row.id,
+        fullName: row.fullName,
+        email: row.email ?? "",
+        phone: row.phone ?? "",
+        role: row.role,
+        employeeId: row.employeeId ?? "",
+        shift: row.shift ?? "",
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+      })),
+    };
+  }
+
+  @Post("staff")
+  async createStaff(
+    @Body()
+    body: {
+      fullName?: string;
+      email?: string;
+      password?: string;
+      role?: string;
+      phone?: string;
+      shift?: string;
+    }
+  ) {
+    const fullName = body.fullName?.trim() ?? "";
+    const email = body.email?.trim().toLowerCase() ?? "";
+    const password = body.password ?? "";
+    const role = body.role?.trim().toUpperCase() as ManagedStaffRole;
+    const phone = body.phone?.trim().replace(/\D/g, "").slice(-10) || null;
+    const shift =
+      body.shift?.trim() ||
+      (role === "RECEPTIONIST" ? "Front Desk & Check-In" : "Kitchen Service");
+
+    if (fullName.length < 2) {
+      throw new BadRequestException("Enter a full name (at least 2 characters).");
+    }
+    if (!isValidEmail(email)) {
+      throw new BadRequestException("Enter a valid email address.");
+    }
+    if (password.length < 4 || password.length > 128) {
+      throw new BadRequestException("Password must be between 4 and 128 characters.");
+    }
+    if (!MANAGED_STAFF_ROLES.includes(role)) {
+      throw new BadRequestException("Role must be Receptionist or Kitchen Staff.");
+    }
+
+    const existingEmail = await this.prisma.user.findUnique({ where: { email } });
+    if (existingEmail) {
+      throw new ConflictException("An account with this email already exists.");
+    }
+    if (phone) {
+      const existingPhone = await this.prisma.user.findUnique({ where: { phone } });
+      if (existingPhone) {
+        throw new ConflictException("An account with this mobile number already exists.");
+      }
+    }
+
+    const count = await this.prisma.user.count({ where: { role } });
+    const employeeId = `${role === "RECEPTIONIST" ? "REC" : "KIT"}-${String(count + 1).padStart(3, "0")}`;
+    const passwordHash = await hashPassword(password);
+
+    const created = await this.prisma.user.create({
+      data: {
+        fullName,
+        email,
+        phone,
+        role,
+        employeeId,
+        shift,
+        passwordHash,
+      },
+      select: STAFF_SELECT,
+    });
+
+    this.realtime.publish("staff.updated");
+    return {
+      staff: {
+        id: created.id,
+        fullName: created.fullName,
+        email: created.email ?? "",
+        phone: created.phone ?? "",
+        role: created.role,
+        employeeId: created.employeeId ?? "",
+        shift: created.shift ?? "",
+        createdAt: created.createdAt.toISOString(),
+        updatedAt: created.updatedAt.toISOString(),
+      },
+    };
+  }
+
+  @Patch("staff/:id")
+  async updateStaff(
+    @Param("id") id: string,
+    @Body()
+    body: {
+      fullName?: string;
+      email?: string;
+      password?: string;
+      role?: string;
+      phone?: string;
+      shift?: string;
+    }
+  ) {
+    const existing = await this.prisma.user.findUnique({ where: { id } });
+    if (!existing || !MANAGED_STAFF_ROLES.includes(existing.role as ManagedStaffRole)) {
+      throw new NotFoundException("Staff account was not found.");
+    }
+
+    const data: {
+      fullName?: string;
+      email?: string;
+      passwordHash?: string;
+      role?: ManagedStaffRole;
+      phone?: string | null;
+      shift?: string;
+    } = {};
+
+    if (body.fullName !== undefined) {
+      const fullName = body.fullName.trim();
+      if (fullName.length < 2) {
+        throw new BadRequestException("Enter a full name (at least 2 characters).");
+      }
+      data.fullName = fullName;
+    }
+
+    if (body.email !== undefined) {
+      const email = body.email.trim().toLowerCase();
+      if (!isValidEmail(email)) {
+        throw new BadRequestException("Enter a valid email address.");
+      }
+      if (email !== existing.email) {
+        const conflict = await this.prisma.user.findUnique({ where: { email } });
+        if (conflict) {
+          throw new ConflictException("An account with this email already exists.");
+        }
+      }
+      data.email = email;
+    }
+
+    if (body.role !== undefined) {
+      const role = body.role.trim().toUpperCase() as ManagedStaffRole;
+      if (!MANAGED_STAFF_ROLES.includes(role)) {
+        throw new BadRequestException("Role must be Receptionist or Kitchen Staff.");
+      }
+      data.role = role;
+    }
+
+    if (body.phone !== undefined) {
+      const phone = body.phone.trim().replace(/\D/g, "").slice(-10) || null;
+      if (phone && phone !== existing.phone) {
+        const conflict = await this.prisma.user.findUnique({ where: { phone } });
+        if (conflict) {
+          throw new ConflictException("An account with this mobile number already exists.");
+        }
+      }
+      data.phone = phone;
+    }
+
+    if (body.shift !== undefined) {
+      data.shift = body.shift.trim();
+    }
+
+    if (body.password && body.password.length > 0) {
+      if (body.password.length < 4 || body.password.length > 128) {
+        throw new BadRequestException("Password must be between 4 and 128 characters.");
+      }
+      data.passwordHash = await hashPassword(body.password);
+    }
+
+    const updated = await this.prisma.user.update({
+      where: { id },
+      data,
+      select: STAFF_SELECT,
+    });
+
+    this.realtime.publish("staff.updated");
+    return {
+      staff: {
+        id: updated.id,
+        fullName: updated.fullName,
+        email: updated.email ?? "",
+        phone: updated.phone ?? "",
+        role: updated.role,
+        employeeId: updated.employeeId ?? "",
+        shift: updated.shift ?? "",
+        createdAt: updated.createdAt.toISOString(),
+        updatedAt: updated.updatedAt.toISOString(),
+      },
+    };
+  }
+
+  @Delete("staff/:id")
+  async deleteStaff(@Param("id") id: string, @Req() request: AuthRequest) {
+    if (id === request.user.id) {
+      throw new BadRequestException("You cannot delete your own account.");
+    }
+    const existing = await this.prisma.user.findUnique({ where: { id } });
+    if (!existing || !MANAGED_STAFF_ROLES.includes(existing.role as ManagedStaffRole)) {
+      throw new NotFoundException("Staff account was not found.");
+    }
+    await this.prisma.user.delete({ where: { id } });
+    this.realtime.publish("staff.updated");
+    return { success: true };
+  }
+
+  @Get("kyc")
+  async listKyc() {
+    const rows = await this.prisma.memberKycApplication.findMany({
+      orderBy: { submittedAt: "desc" },
+      include: {
+        user: { select: { profilePhotoUrl: true } },
+        uploadedDocuments: {
+          select: { field: true, fileName: true, mimeType: true, size: true },
+        },
+      },
+    });
+    return {
+      applications: rows.map((row) => {
+        const documents = Object.fromEntries(
+          row.uploadedDocuments.map((document) => [
+            document.field,
+            {
+              fileName: document.fileName,
+              mimeType: document.mimeType,
+              size: document.size,
+              url: `/api/admin/kyc/${row.userId}/documents/${document.field}`,
+            },
+          ])
+        );
+        return {
+          id: row.userId,
+          mobileNumber: row.phone,
+          fullName: row.fullName,
+          email: row.email,
+          panNumber: row.panNumber,
+          address: row.address,
+          profilePhotoUrl: row.user?.profilePhotoUrl ?? undefined,
+          documents,
+          status: row.status,
+          submittedAt: row.submittedAt.toISOString(),
+          reviewedAt: row.reviewedAt?.toISOString(),
+          reviewedBy: row.reviewedBy ?? undefined,
+        };
+      }),
+    };
+  }
+
+  @Get("kyc/:id/documents/:type")
+  async downloadKycDocument(@Param("id") id: string, @Param("type") type: string, @Query("inline") inline?: string) {
+    if (!KYC_DOCUMENT_FIELDS.includes(type as (typeof KYC_DOCUMENT_FIELDS)[number])) throw new NotFoundException("KYC document was not found.");
+    const application = await this.prisma.memberKycApplication.findUnique({ where: { userId: id }, select: { id: true } });
+    const document = application ? await this.prisma.memberKycDocument.findUnique({ where: { applicationId_field: { applicationId: application.id, field: type } } }) : null;
+    if (!document) throw new NotFoundException("KYC document was not found.");
+    const fileName = document.fileName.replace(/[\r\n\"']/g, "_").replace(/[^\x20-\x7E]/g, "_");
+    return new StreamableFile(Buffer.from(document.data), { type: document.mimeType, disposition: `${inline === "1" ? "inline" : "attachment"}; filename="${fileName}"` });
+  }
+
+  @Patch("kyc/:id")
+  async reviewKyc(@Param("id") id: string, @Body() body: { status?: string }, @Req() request: AuthRequest) {
+    if (!["APPROVED", "REJECTED"].includes(body.status ?? "")) throw new BadRequestException("Invalid KYC review request.");
+    await this.prisma.$transaction(async (tx) => {
+      const changed = await tx.memberKycApplication.updateMany({ where: { userId: id, status: "PENDING_REVIEW" }, data: { status: body.status as "APPROVED" | "REJECTED", reviewedAt: new Date(), reviewedBy: request.user.id } });
+      if (!changed.count) throw new ConflictException("This application is no longer pending review.");
+      await tx.user.update({ where: { id }, data: { kycStatus: body.status as "APPROVED" | "REJECTED" } });
+    });
+    await this.cache.del("reception:bookings");
+    this.realtime.publish("member.kyc.updated");
+    this.realtime.publish("booking.updated");
+    return { success: true };
+  }
+
+  @Post("branding/logo")
+  @UseInterceptors(
+    FileInterceptor("logo", {
+      storage: memoryStorage(),
+      limits: { fileSize: MAX_LOGO_BYTES },
+    })
+  )
+  async uploadClubLogo(
+    @UploadedFile() file: UploadedLogoFile | undefined,
+    @Req() request: AuthRequest
+  ) {
+    if (!file || !file.buffer?.length) {
+      throw new BadRequestException("Select a PNG, JPG, or WebP logo image to upload.");
+    }
+    if (file.size > MAX_LOGO_BYTES) {
+      throw new BadRequestException("Logo image must be 3 MB or smaller.");
+    }
+    if (!ALLOWED_LOGO_TYPES.includes(file.mimetype as (typeof ALLOWED_LOGO_TYPES)[number])) {
+      throw new BadRequestException("Upload a PNG, JPG, or WebP image for the club logo.");
+    }
+    if (!hasValidImageMagic(file.buffer, file.mimetype)) {
+      throw new BadRequestException("The uploaded file does not appear to be a valid PNG, JPG, or WebP image.");
+    }
+
+    const now = new Date();
+    const updated = await this.prisma.clubBranding.upsert({
+      where: { id: "default" },
+      create: {
+        id: "default",
+        clubName: "GT Galaxy",
+        logoData: new Uint8Array(file.buffer),
+        logoMimeType: file.mimetype,
+        logoUpdatedAt: now,
+        updatedBy: request.user.id,
+      },
+      update: {
+        logoData: new Uint8Array(file.buffer),
+        logoMimeType: file.mimetype,
+        logoUpdatedAt: now,
+        updatedBy: request.user.id,
+      },
+      select: { clubName: true, logoUpdatedAt: true },
+    });
+
+    await this.cache.del(BRANDING_CACHE_KEY);
+    this.realtime.publish("branding.updated");
+
+    const updatedAt = updated.logoUpdatedAt ?? now;
+    return {
+      clubName: updated.clubName,
+      logoUrl: `/api/public/logo?v=${updatedAt.getTime()}`,
+      updatedAt: updatedAt.toISOString(),
+    };
+  }
+
+  @Delete("branding/logo")
+  async removeClubLogo(@Req() request: AuthRequest) {
+    const updated = await this.prisma.clubBranding.upsert({
+      where: { id: "default" },
+      create: {
+        id: "default",
+        clubName: "GT Galaxy",
+        logoData: null,
+        logoMimeType: null,
+        logoUpdatedAt: null,
+        updatedBy: request.user.id,
+      },
+      update: {
+        logoData: null,
+        logoMimeType: null,
+        logoUpdatedAt: null,
+        updatedBy: request.user.id,
+      },
+      select: { clubName: true },
+    });
+
+    await this.cache.del(BRANDING_CACHE_KEY);
+    this.realtime.publish("branding.updated");
+
+    return {
+      clubName: updated.clubName,
+      logoUrl: null,
+      updatedAt: null,
+    };
+  }
+
+  @Patch("branding")
+  async updateClubBranding(
+    @Body() body: { clubName?: string },
+    @Req() request: AuthRequest
+  ) {
+    const clubName = body.clubName?.trim() ?? "";
+    if (clubName.length < 2 || clubName.length > 80) {
+      throw new BadRequestException("Club name must be between 2 and 80 characters.");
+    }
+
+    const updated = await this.prisma.clubBranding.upsert({
+      where: { id: "default" },
+      create: {
+        id: "default",
+        clubName,
+        updatedBy: request.user.id,
+      },
+      update: {
+        clubName,
+        updatedBy: request.user.id,
+      },
+      select: { clubName: true, logoUpdatedAt: true },
+    });
+
+    await this.cache.del(BRANDING_CACHE_KEY);
+    this.realtime.publish("branding.updated");
+
+    return {
+      clubName: updated.clubName,
+      logoUrl: updated.logoUpdatedAt
+        ? `/api/public/logo?v=${updated.logoUpdatedAt.getTime()}`
+        : null,
+      updatedAt: updated.logoUpdatedAt?.toISOString() ?? null,
+    };
+  }
+}

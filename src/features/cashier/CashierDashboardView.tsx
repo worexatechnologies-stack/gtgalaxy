@@ -1,0 +1,574 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import {
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  Eye,
+  HandCoins,
+  History,
+  Landmark,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+} from "lucide-react";
+import { toast } from "sonner";
+import {
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  DataTable,
+  type DataTableColumn,
+  EmptyState,
+  Input,
+  LoadingState,
+  PageHeader,
+  Select,
+  StatusBadge,
+  SummaryCard,
+} from "@/components/ui";
+import {
+  CHIP_TX_STATUS_META,
+  ChipHandoverConfirmModal,
+  ChipReceiptConfirmModal,
+  ChipTransactionDetailsModal,
+} from "@/features/chips";
+import { canAccessRoute } from "@/lib/roles";
+import { useAuthStore, useChipsCashierStore } from "@/store";
+import type { ChipWorkflowTransaction } from "@/types";
+import { cn, formatINR } from "@/utils";
+import { CashierVerificationModal } from "./CashierVerificationModal";
+
+type CashierTabId =
+  | "pending"
+  | "verification"
+  | "approved"
+  | "handover"
+  | "history";
+
+export function CashierDashboardView() {
+  const user = useAuthStore((s) => s.user);
+  const transactions = useChipsCashierStore((s) => s.transactions);
+  const hasHydrated = useChipsCashierStore((s) => s.hasHydrated);
+  const resetDemoChipsAndCashier = useChipsCashierStore(
+    (s) => s.resetDemoChipsAndCashier
+  );
+
+  const [activeTab, setActiveTab] = React.useState<CashierTabId>("pending");
+  const [search, setSearch] = React.useState("");
+  const [methodFilter, setMethodFilter] = React.useState("ALL");
+
+  const [verifyTarget, setVerifyTarget] =
+    React.useState<ChipWorkflowTransaction | null>(null);
+  const [receiptTarget, setReceiptTarget] =
+    React.useState<ChipWorkflowTransaction | null>(null);
+  const [handoverTarget, setHandoverTarget] =
+    React.useState<ChipWorkflowTransaction | null>(null);
+  const [detailsTarget, setDetailsTarget] =
+    React.useState<ChipWorkflowTransaction | null>(null);
+
+  const canOpenChips = user ? canAccessRoute(user.role, "/chips") : false;
+
+  const buckets = React.useMemo(() => {
+    const pending = transactions.filter((t) => t.status === "PENDING_CASHIER");
+    const approved = transactions.filter((t) => t.status === "APPROVED");
+    const receiptConfirmed = transactions.filter(
+      (t) => t.status === "RECEIPT_CONFIRMED"
+    );
+    const handoverQueue = [...approved, ...receiptConfirmed];
+    const completed = transactions.filter((t) => t.status === "COMPLETED");
+    const settledVolume = completed.reduce((sum, t) => sum + t.totalValue, 0);
+
+    return {
+      pending,
+      approved,
+      receiptConfirmed,
+      handoverQueue,
+      completed,
+      settledVolume,
+    };
+  }, [transactions]);
+
+  const historyList = React.useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return transactions.filter((t) => {
+      const matchesMethod =
+        methodFilter === "ALL" || t.paymentMethod === methodFilter;
+      const matchesSearch =
+        !q ||
+        t.id.toLowerCase().includes(q) ||
+        t.playerName.toLowerCase().includes(q) ||
+        t.playerId.toLowerCase().includes(q) ||
+        (t.paymentReference ?? "").toLowerCase().includes(q);
+      return matchesMethod && matchesSearch;
+    });
+  }, [transactions, search, methodFilter]);
+
+  const tabs: {
+    id: CashierTabId;
+    label: string;
+    count?: number;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
+    {
+      id: "pending",
+      label: "1. Pending Chip Requests",
+      count: buckets.pending.length,
+      icon: Clock,
+    },
+    {
+      id: "verification",
+      label: "2. Payment Verification",
+      count: buckets.pending.length,
+      icon: CreditCard,
+    },
+    {
+      id: "approved",
+      label: "3. Approved Requests",
+      count: buckets.approved.length,
+      icon: ShieldCheck,
+    },
+    {
+      id: "handover",
+      label: "4. Chip Handover",
+      count: buckets.handoverQueue.length,
+      icon: HandCoins,
+    },
+    {
+      id: "history",
+      label: "5. Transaction History",
+      count: transactions.length,
+      icon: History,
+    },
+  ];
+
+  const baseColumns: DataTableColumn<ChipWorkflowTransaction>[] = [
+    {
+      key: "id",
+      header: "Request ID",
+      render: (r) => (
+        <div>
+          <p className="font-mono text-xs font-semibold text-[#92505B]">
+            {r.id}
+          </p>
+          <p className="font-mono text-[11px] text-[#A18B8C]">
+            {r.requestedAt}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "player",
+      header: "Player & Table",
+      render: (r) => (
+        <div>
+          <p className="text-xs font-semibold text-[#49363A]">
+            {r.playerName}{" "}
+            <span className="font-mono text-[#806C6D]">({r.playerId})</span>
+          </p>
+          <p className="text-[11px] text-[#806C6D]">
+            Table #{r.tableNumber} · {r.tableName} · Seat {r.seatNumber}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "chips",
+      header: "Chips & Value",
+      align: "right",
+      render: (r) => (
+        <div className="text-right">
+          <p className="font-mono text-xs font-bold text-[#49363A] tabular-nums">
+            {formatINR(r.totalValue)}
+          </p>
+          <p className="font-mono text-[11px] text-[#806C6D] tabular-nums">
+            {r.quantity} × {formatINR(r.denomination)}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "payment",
+      header: "Payment Method & Ref",
+      render: (r) =>
+        r.paymentMethod ? (
+          <div>
+            <StatusBadge
+              label={r.paymentMethod}
+              variant={r.paymentMethod === "UPI" ? "info" : "success"}
+              dot={false}
+            />
+            <p className="mt-1 font-mono text-[11px] text-[#806C6D]">
+              {r.paymentReference}
+            </p>
+          </div>
+        ) : (
+          <span className="text-xs text-[#A18B8C]">Not recorded</span>
+        ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      render: (r) => {
+        const meta = CHIP_TX_STATUS_META[r.status];
+        return <StatusBadge label={meta.label} variant={meta.variant} />;
+      },
+    },
+    {
+      key: "actions",
+      header: "Actions",
+      align: "right",
+      render: (r) => (
+        <div className="flex items-center justify-end gap-1.5">
+          {r.status === "PENDING_CASHIER" && (
+            <Button
+              variant="gold"
+              size="sm"
+              leftIcon={<CreditCard className="h-3.5 w-3.5" />}
+              onClick={() => setVerifyTarget(r)}
+            >
+              Verify & Approve
+            </Button>
+          )}
+          {r.status === "APPROVED" && (
+            <Button
+              variant="primary"
+              size="sm"
+              leftIcon={<CheckCircle2 className="h-3.5 w-3.5 text-[#B76E79]" />}
+              onClick={() => setReceiptTarget(r)}
+            >
+              Confirm Receipt
+            </Button>
+          )}
+          {r.status === "RECEIPT_CONFIRMED" && (
+            <Button
+              variant="gold"
+              size="sm"
+              leftIcon={<HandCoins className="h-3.5 w-3.5" />}
+              onClick={() => setHandoverTarget(r)}
+            >
+              Confirm Handover
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            leftIcon={<Eye className="h-3.5 w-3.5" />}
+            onClick={() => setDetailsTarget(r)}
+          >
+            Audit
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
+  if (!hasHydrated) {
+    return (
+      <LoadingState
+        title="Loading Cashier Cage"
+        description="Synchronizing pending chip requests and payment logs..."
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Cashier Cage & Chip Approvals"
+        description="Verify Cash & UPI payments, approve Receptionist chip requests, track chip handover, and audit transaction history."
+        breadcrumbs={[
+          { label: "Cage & Settlements" },
+          { label: "Cashier" },
+        ]}
+        badge={
+          <StatusBadge
+            label={`${buckets.pending.length} Pending Verification`}
+            variant="gold"
+          />
+        }
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+              onClick={() => {
+                resetDemoChipsAndCashier();
+                toast.info("Cashier demo queue restored.");
+              }}
+            >
+              Reset Demo
+            </Button>
+            {canOpenChips && (
+              <Link href="/chips">
+                <Button variant="primary" size="sm">
+                  Vault Chip Inventory
+                </Button>
+              </Link>
+            )}
+          </>
+        }
+      />
+
+      {/* KPI Summary Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <SummaryCard
+          title="Pending Chip Requests"
+          value={buckets.pending.length}
+          subtitle={formatINR(
+            buckets.pending.reduce((s, t) => s + t.totalValue, 0)
+          )}
+          icon={<Clock className="h-4.5 w-4.5" />}
+          accent="gold"
+        />
+        <SummaryCard
+          title="Approved Requests"
+          value={buckets.approved.length}
+          subtitle="Awaiting manager chip receipt"
+          icon={<ShieldCheck className="h-4.5 w-4.5" />}
+        />
+        <SummaryCard
+          title="In Handover Queue"
+          value={buckets.handoverQueue.length}
+          subtitle={`${buckets.receiptConfirmed.length} ready for player handover`}
+          icon={<HandCoins className="h-4.5 w-4.5" />}
+          accent="gold"
+        />
+        <SummaryCard
+          title="Completed Volume"
+          value={formatINR(buckets.settledVolume)}
+          subtitle={`${buckets.completed.length} completed handovers`}
+          icon={<Landmark className="h-4.5 w-4.5" />}
+        />
+      </div>
+
+      {/* 5-Section Navigation Bar */}
+      <div className="border-b border-[#E8D5CF] overflow-x-auto">
+        <div className="flex items-center gap-1 min-w-max">
+          {tabs.map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={cn(
+                  "inline-flex items-center gap-2 border-b-2 px-3.5 py-2.5 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap cursor-pointer",
+                  isActive
+                    ? "border-[#B76E79] text-[#92505B] font-semibold"
+                    : "border-transparent text-[#806C6D] hover:border-[#E8C6BE] hover:text-[#49363A]"
+                )}
+              >
+                <Icon
+                  className={cn(
+                    "h-4 w-4",
+                    isActive ? "text-[#92505B]" : "text-[#A18B8C]"
+                  )}
+                />
+                <span>{tab.label}</span>
+                {typeof tab.count === "number" && (
+                  <span
+                    className={cn(
+                      "rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums",
+                      isActive
+                        ? "bg-[#92505B] text-white"
+                        : "bg-[#F5EBDD] text-[#806C6D]"
+                    )}
+                  >
+                    {tab.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* TAB 1: PENDING CHIP REQUESTS */}
+      {activeTab === "pending" && (
+        <DataTable
+          data={buckets.pending}
+          columns={baseColumns}
+          keyExtractor={(r) => r.id}
+          emptyTitle="No pending chip requests"
+          emptyDescription="New Receptionist chip requests will appear here for Cash or UPI verification."
+        />
+      )}
+
+      {/* TAB 2: PAYMENT VERIFICATION */}
+      {activeTab === "verification" && (
+        <div className="space-y-4">
+          {buckets.pending.length === 0 ? (
+            <EmptyState
+              icon={<CreditCard className="h-5 w-5 text-[#92505B]" />}
+              title="All payments verified"
+              description="There are no unverified chip requests awaiting Cash or UPI payment confirmation."
+            />
+          ) : (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {buckets.pending.map((tx) => (
+                <Card key={tx.id}>
+                  <CardHeader className="sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <CardTitle>
+                        {tx.id} · {tx.playerName}
+                      </CardTitle>
+                      <CardDescription>
+                        {tx.playerId} · Table #{tx.tableNumber} ({tx.tableName})
+                        · Seat {tx.seatNumber}
+                      </CardDescription>
+                    </div>
+                    <StatusBadge label="Awaiting Payment" variant="warning" />
+                  </CardHeader>
+                  <CardContent className="space-y-4 text-xs">
+                    <div className="flex items-center justify-between rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/70 px-4 py-3">
+                      <div>
+                        <p className="text-[#806C6D]">Requested Chips</p>
+                        <p className="font-mono font-semibold text-[#49363A]">
+                          {tx.quantity} × {formatINR(tx.denomination)}
+                        </p>
+                      </div>
+                      <p className="font-mono text-lg font-bold text-[#92505B] tabular-nums">
+                        {formatINR(tx.totalValue)}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center justify-between text-[#806C6D]">
+                      <span>Requested by {tx.requestedBy}</span>
+                      <span className="font-mono">{tx.requestedAt}</span>
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2 border-t border-[#F5EBDD] pt-3">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setDetailsTarget(tx)}
+                      >
+                        View Timeline
+                      </Button>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        leftIcon={<CreditCard className="h-3.5 w-3.5" />}
+                        onClick={() => setVerifyTarget(tx)}
+                      >
+                        Verify Payment (Cash / UPI)
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: APPROVED REQUESTS */}
+      {activeTab === "approved" && (
+        <DataTable
+          data={buckets.approved}
+          columns={baseColumns}
+          keyExtractor={(r) => r.id}
+          emptyTitle="No approved requests awaiting pickup"
+          emptyDescription="Once Cashier approves a request, it moves here until Manager confirms chip receipt."
+        />
+      )}
+
+      {/* TAB 4: CHIP HANDOVER */}
+      {activeTab === "handover" && (
+        <DataTable
+          data={buckets.handoverQueue}
+          columns={baseColumns}
+          keyExtractor={(r) => r.id}
+          emptyTitle="No active chip handovers"
+          emptyDescription="Approved requests move through Manager Receipt Confirmation and Player Handover here."
+          toolbar={
+            <div>
+              <h2 className="text-sm font-semibold text-[#49363A]">
+                Active Chip Handover Pipeline
+              </h2>
+              <p className="text-xs text-[#806C6D]">
+                Step 7: Confirm Manager Receipt → Step 8: Confirm Player Handover → Step 9: Completed
+              </p>
+            </div>
+          }
+        />
+      )}
+
+      {/* TAB 5: TRANSACTION HISTORY */}
+      {activeTab === "history" && (
+        <DataTable
+          data={historyList}
+          columns={baseColumns}
+          keyExtractor={(r) => r.id}
+          emptyTitle="No transactions found"
+          emptyDescription="Adjust your search or payment method filter."
+          toolbar={
+            <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-sm font-semibold text-[#49363A]">
+                  Complete Transaction Audit History ({historyList.length})
+                </h2>
+                <p className="text-xs text-[#806C6D]">
+                  Immutable demo ledger of all chip requests, approvals, rejections, and handovers
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  leftIcon={<Search className="h-4 w-4" />}
+                  placeholder="Search ID, player, ref..."
+                  containerClassName="w-56"
+                />
+                <Select
+                  aria-label="Filter by payment method"
+                  value={methodFilter}
+                  onChange={(e) => setMethodFilter(e.target.value)}
+                  containerClassName="w-40"
+                  options={[
+                    { value: "ALL", label: "All Methods" },
+                    { value: "Cash", label: "Cash" },
+                    { value: "UPI", label: "UPI" },
+                  ]}
+                />
+              </div>
+            </div>
+          }
+        />
+      )}
+
+      {/* Modals */}
+      <CashierVerificationModal
+        open={Boolean(verifyTarget)}
+        onClose={() => setVerifyTarget(null)}
+        transaction={verifyTarget}
+      />
+
+      <ChipReceiptConfirmModal
+        open={Boolean(receiptTarget)}
+        onClose={() => setReceiptTarget(null)}
+        transaction={receiptTarget}
+      />
+
+      <ChipHandoverConfirmModal
+        open={Boolean(handoverTarget)}
+        onClose={() => setHandoverTarget(null)}
+        transaction={handoverTarget}
+      />
+
+      <ChipTransactionDetailsModal
+        transaction={detailsTarget}
+        onClose={() => setDetailsTarget(null)}
+      />
+    </div>
+  );
+}

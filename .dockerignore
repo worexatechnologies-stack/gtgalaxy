@@ -1,0 +1,9 @@
+node_modules
+.next
+.git
+.env*
+backend/node_modules
+backend/dist
+backend/.env
+mobile
+npm-debug.log*

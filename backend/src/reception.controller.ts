@@ -1,0 +1,755 @@
+import {
+  ConflictException,
+  Controller,
+  Get,
+  NotFoundException,
+  Param,
+  Post,
+  Req,
+  UseGuards,
+} from "@nestjs/common";
+import { CacheService } from "./cache.service";
+import { PrismaService } from "./prisma.service";
+import { QueueService } from "./queue.service";
+import { RealtimeService } from "./realtime.service";
+import { AuthRequest, Roles, RolesGuard, SessionGuard } from "./security";
+
+const RECEPTION_CACHE_KEY = "reception:bookings";
+
+const DOC_FIELD_LABELS: Record<string, string> = {
+  pan: "PAN card",
+  aadhaar: "Aadhaar card",
+  drivingLicense: "Driving licence",
+  passport: "Passport",
+  photo: "Profile photo",
+};
+
+function mapKycDocuments(
+  userId: string,
+  docs: Array<{ field: string; fileName: string; mimeType: string; size: number }> = []
+) {
+  return docs
+    .filter((d) => d.field !== "photo")
+    .map((d) => ({
+      field: d.field,
+      label: DOC_FIELD_LABELS[d.field] ?? d.field,
+      fileName: d.fileName,
+      mimeType: d.mimeType,
+      size: d.size,
+      url: `/api/admin/kyc/${userId}/documents/${d.field}?inline=1`,
+    }));
+}
+
+@Controller("api/reception")
+@UseGuards(SessionGuard, RolesGuard)
+export class ReceptionController {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cache: CacheService,
+    private readonly queue: QueueService,
+    private readonly realtime: RealtimeService
+  ) {}
+
+  @Get("players")
+  @Roles("RECEPTIONIST", "SUPER_ADMIN", "ADMIN")
+  async listRegisteredPlayers(@Req() request: AuthRequest) {
+    const canViewDocuments =
+      request.user.role === "SUPER_ADMIN" || request.user.role === "ADMIN";
+    const members = await this.prisma.user.findMany({
+      where: { role: "PLAYER" },
+      include: {
+        kycApplication: {
+          include: {
+            uploadedDocuments: {
+              select: {
+                field: true,
+                fileName: true,
+                mimeType: true,
+                size: true,
+                createdAt: true,
+              },
+            },
+          },
+        },
+        seatBookings: {
+          orderBy: { createdAt: "desc" },
+          take: 10,
+          include: { chairs: { orderBy: { chairLabel: "asc" } } },
+        },
+        memberOrders: {
+          orderBy: { createdAt: "desc" },
+          take: 25,
+        },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    const players = members.map((u, idx) => {
+      const app = u.kycApplication;
+      const latestBooking = u.seatBookings.find((b) => !b.checkedOutAt) ?? null;
+      const docs = app?.uploadedDocuments ?? [];
+      const primaryDoc =
+        docs.find((d) => d.field !== "photo") ?? docs[0] ?? null;
+
+      const docTypeMap: Record<
+        string,
+        "NATIONAL_ID" | "DRIVERS_LICENSE" | "PASSPORT"
+      > = {
+        pan: "NATIONAL_ID",
+        aadhaar: "NATIONAL_ID",
+        drivingLicense: "DRIVERS_LICENSE",
+        passport: "PASSPORT",
+      };
+
+      const kycStatus =
+        u.kycStatus === "APPROVED"
+          ? "VERIFIED"
+          : u.kycStatus === "REJECTED"
+            ? "REJECTED"
+            : "PENDING";
+
+      const playerStatus = latestBooking?.checkedInAt
+        ? "SEATED"
+        : latestBooking?.zone === "VIP"
+          ? "VIP"
+          : "ACTIVE";
+
+      const suffix = u.phone ? u.phone.slice(-4) : String(1001 + idx);
+      const regIso = (app?.submittedAt ?? u.createdAt).toISOString();
+
+      return {
+        id: u.id,
+        playerId: u.employeeId || `PK-${suffix}`,
+        fullName: app?.fullName || u.fullName || "Registered Member",
+        mobileNumber: u.phone ? `+91 ${u.phone}` : "",
+        email: app?.email || u.email || "",
+        dateOfBirth: "",
+        address: app?.address || "",
+        profilePhotoUrl: u.profilePhotoUrl ?? null,
+        kycStatus,
+        playerStatus,
+        registrationDate: regIso.slice(0, 10),
+        loyaltyTier: "Silver" as const,
+        notes: latestBooking
+          ? `${latestBooking.tableLabel}${latestBooking.chairs.length ? ` (${latestBooking.chairs.map((c) => c.chairLabel).join(", ")})` : ""}`
+          : undefined,
+        uploadedDocuments: canViewDocuments ? mapKycDocuments(u.id, docs) : [],
+        activeBooking: latestBooking
+          ? {
+              id: latestBooking.id,
+              zone: latestBooking.zone,
+              tableLabel: latestBooking.tableLabel,
+              chairs: latestBooking.chairs.map((c) => c.chairLabel),
+              checkedInAt: latestBooking.checkedInAt?.toISOString() ?? null,
+              createdAt: latestBooking.createdAt.toISOString(),
+            }
+          : null,
+        foodOrders: u.memberOrders.map((order) => ({
+          id: order.id,
+          ticketNumber: order.ticketNumber,
+          tableLabel: order.tableLabel,
+          seatLabel: order.seatLabel,
+          status: order.status,
+          note: order.note,
+          createdAt: order.createdAt.toISOString(),
+          items: order.items,
+        })),
+        document: {
+          documentType: primaryDoc
+            ? (docTypeMap[primaryDoc.field] ?? "NATIONAL_ID")
+            : "NATIONAL_ID",
+          documentNumber: canViewDocuments ? app?.panNumber || "" : "",
+          fileName: canViewDocuments ? primaryDoc?.fileName || "" : "",
+          fileSize:
+            canViewDocuments && primaryDoc
+              ? `${Math.max(1, Math.round(primaryDoc.size / 1024))} KB`
+              : "—",
+          fileType: primaryDoc?.mimeType || "image/jpeg",
+          uploadedAt: (primaryDoc?.createdAt ?? app?.submittedAt ?? u.createdAt)
+            .toISOString()
+            .replace("T", " ")
+            .slice(0, 16),
+          previewDataUrl: u.profilePhotoUrl ?? undefined,
+        },
+        kycHistory: [
+          {
+            id: `kyc-${u.id}`,
+            status: kycStatus,
+            actionLabel:
+              kycStatus === "VERIFIED"
+                ? "Member KYC Approved"
+                : kycStatus === "REJECTED"
+                  ? "Member KYC Declined"
+                  : "Member KYC Submitted",
+            reviewerName: "Club Verification",
+            reviewerRole: "Super Admin",
+            timestamp: (app?.reviewedAt ?? app?.submittedAt ?? u.createdAt)
+              .toISOString()
+              .replace("T", " ")
+              .slice(0, 16),
+          },
+        ],
+        clubVisits: u.seatBookings
+          .filter((b) => b.checkedInAt || b.checkedOutAt)
+          .map((b) => ({
+            id: b.id,
+            checkInAt: (b.checkedInAt ?? b.createdAt)
+              .toISOString()
+              .replace("T", " ")
+              .slice(0, 16),
+            ...(b.checkedOutAt
+              ? {
+                  checkOutAt: b.checkedOutAt
+                    .toISOString()
+                    .replace("T", " ")
+                    .slice(0, 16),
+                }
+              : {}),
+            entryType: b.zone === "VIP" ? "VIP Pass" : "Member",
+            deskStaff: "Reception",
+            status: b.checkedOutAt ? "Completed" : "Active",
+          })),
+        gameSessions: [],
+        chipTransactions: [],
+        payments: [],
+        settlementHistory: [],
+      };
+    });
+
+    return { players };
+  }
+
+  @Get("bookings")
+  @Roles("RECEPTIONIST", "SUPER_ADMIN")
+  async listBookings(@Req() request: AuthRequest) {
+    const canViewDocuments = request.user.role === "SUPER_ADMIN";
+    const redactForRole = <
+      T extends { bookings: Array<Record<string, unknown>> },
+    >(
+      data: T
+    ) => {
+      if (canViewDocuments) return data;
+      return {
+        ...data,
+        bookings: data.bookings.map((b) => ({
+          ...b,
+          panNumber: "",
+          documents: [],
+        })),
+      };
+    };
+
+    const cached = await this.cache.get<{
+      bookings: Array<Record<string, unknown>>;
+      auditLogs: unknown[];
+      stats: unknown;
+    }>(RECEPTION_CACHE_KEY);
+    if (cached) {
+      return { ...redactForRole(cached), cached: true };
+    }
+
+    const [seatBookings, legacyRequests, recentOrders, auditLogs] =
+      await Promise.all([
+        this.prisma.seatBooking.findMany({
+          include: {
+            user: {
+              select: {
+                id: true,
+                fullName: true,
+                phone: true,
+                email: true,
+                profilePhotoUrl: true,
+                kycStatus: true,
+                kycApplication: {
+                  select: {
+                    panNumber: true,
+                    address: true,
+                    uploadedDocuments: {
+                      select: {
+                        field: true,
+                        fileName: true,
+                        mimeType: true,
+                        size: true,
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            table: {
+              select: {
+                id: true,
+                number: true,
+                name: true,
+                zone: true,
+                game: true,
+                stakes: true,
+              },
+            },
+            chairs: { orderBy: { chairLabel: "asc" } },
+            checkInActor: { select: { id: true, fullName: true } },
+            checkOutActor: { select: { id: true, fullName: true } },
+          },
+          orderBy: [{ checkedOutAt: "asc" }, { checkedInAt: "asc" }, { createdAt: "desc" }],
+          take: 100,
+        }),
+        this.prisma.tableRequest.findMany({
+          where: { status: { in: ["PENDING_REVIEW", "APPROVED"] } },
+          include: {
+            user: {
+              select: {
+                id: true,
+                fullName: true,
+                phone: true,
+                email: true,
+                profilePhotoUrl: true,
+                kycStatus: true,
+                kycApplication: {
+                  select: {
+                    panNumber: true,
+                    address: true,
+                    uploadedDocuments: {
+                      select: {
+                        field: true,
+                        fileName: true,
+                        mimeType: true,
+                        size: true,
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            table: {
+              select: {
+                id: true,
+                number: true,
+                name: true,
+                zone: true,
+                game: true,
+                stakes: true,
+              },
+            },
+            checkInActor: { select: { id: true, fullName: true } },
+            checkOutActor: { select: { id: true, fullName: true } },
+          },
+          orderBy: [{ checkedOutAt: "asc" }, { checkedInAt: "asc" }, { requestedAt: "desc" }],
+          take: 100,
+        }),
+        this.prisma.memberOrder.findMany({
+          orderBy: { createdAt: "desc" },
+          take: 500,
+        }),
+        this.prisma.checkInAuditLog.findMany({
+          orderBy: { createdAt: "desc" },
+          take: 20,
+        }),
+      ]);
+
+    const ordersById = new Map(recentOrders.map((o) => [o.id, o]));
+    const ordersByUser = new Map<string, typeof recentOrders>();
+    for (const order of recentOrders) {
+      const list = ordersByUser.get(order.userId) ?? [];
+      list.push(order);
+      ordersByUser.set(order.userId, list);
+    }
+
+    const mappedSeatBookings = seatBookings.map((b) => {
+      const startMs = b.createdAt.getTime() - 60_000;
+      const endMs = b.checkedOutAt ? b.checkedOutAt.getTime() + 60_000 : null;
+      const matched = new Map<string, (typeof recentOrders)[number]>();
+      const linkedOrder = b.orderId ? ordersById.get(b.orderId) : undefined;
+      if (linkedOrder) {
+        matched.set(linkedOrder.id, linkedOrder);
+      }
+      for (const order of ordersByUser.get(b.userId) ?? []) {
+        const t = order.createdAt.getTime();
+        if (t >= startMs && (endMs === null || t <= endMs)) {
+          matched.set(order.id, order);
+        }
+      }
+      const userOrders = Array.from(matched.values()).sort(
+        (a, c) => c.createdAt.getTime() - a.createdAt.getTime()
+      );
+      return {
+        id: b.id,
+        kind: "SEAT_BOOKING" as const,
+        userId: b.userId,
+        fullName: b.user.fullName || "Club Member",
+        phone: b.user.phone ?? "",
+        email: b.user.email ?? "",
+        kycStatus: b.user.kycStatus,
+        panNumber: b.user.kycApplication?.panNumber || "",
+        address: b.user.kycApplication?.address || "",
+        documents: mapKycDocuments(
+          b.userId,
+          b.user.kycApplication?.uploadedDocuments ?? []
+        ),
+        profilePhotoUrl: b.user.profilePhotoUrl ?? null,
+        zone: b.zone,
+        tableId: b.tableId,
+        tableNumber: b.table.number,
+        tableName: b.table.name,
+        game: b.table.game,
+        stakes: b.table.stakes,
+        tableLabel: b.tableLabel,
+        chairs: b.chairs.map((c) => c.chairLabel),
+        bookingStatus: b.status,
+        requestedAt: b.createdAt.toISOString(),
+        checkedInAt: b.checkedInAt?.toISOString() ?? null,
+        checkedInByName: b.checkInActor?.fullName ?? null,
+        checkedOutAt: b.checkedOutAt?.toISOString() ?? null,
+        checkedOutByName: b.checkOutActor?.fullName ?? null,
+        checkInStatus: b.checkedOutAt
+          ? ("CHECKED_OUT" as const)
+          : b.checkedInAt
+            ? ("CHECKED_IN" as const)
+            : ("PENDING" as const),
+        foodOrders: userOrders.map((order) => ({
+          id: order.id,
+          status: order.status,
+          total: order.total,
+          note: order.note,
+          createdAt: order.createdAt.toISOString(),
+          items: order.items,
+        })),
+      };
+    });
+
+    const mappedLegacy = legacyRequests.map((req) => {
+      const startMs = req.requestedAt.getTime() - 60_000;
+      const endMs = req.checkedOutAt ? req.checkedOutAt.getTime() + 60_000 : null;
+      const userOrders = (ordersByUser.get(req.userId) ?? []).filter((order) => {
+        const t = order.createdAt.getTime();
+        return t >= startMs && (endMs === null || t <= endMs);
+      });
+      return {
+        id: req.id,
+        kind: "TABLE_REQUEST" as const,
+        userId: req.userId,
+        fullName: req.user.fullName || "Club Member",
+        phone: req.user.phone ?? "",
+        email: req.user.email ?? "",
+        kycStatus: req.user.kycStatus,
+        panNumber: req.user.kycApplication?.panNumber || "",
+        address: req.user.kycApplication?.address || "",
+        documents: mapKycDocuments(
+          req.userId,
+          req.user.kycApplication?.uploadedDocuments ?? []
+        ),
+        profilePhotoUrl: req.user.profilePhotoUrl ?? null,
+        zone: req.table.zone,
+        tableId: req.tableId,
+        tableNumber: req.table.number,
+        tableName: req.table.name,
+        game: req.table.game,
+        stakes: req.table.stakes,
+        tableLabel: req.tableLabel,
+        chairs: [] as string[],
+        bookingStatus: req.status,
+        requestedAt: req.requestedAt.toISOString(),
+        checkedInAt: req.checkedInAt?.toISOString() ?? null,
+        checkedInByName: req.checkInActor?.fullName ?? null,
+        checkedOutAt: req.checkedOutAt?.toISOString() ?? null,
+        checkedOutByName: req.checkOutActor?.fullName ?? null,
+        checkInStatus: req.checkedOutAt
+          ? ("CHECKED_OUT" as const)
+          : req.checkedInAt
+            ? ("CHECKED_IN" as const)
+            : ("PENDING" as const),
+        foodOrders: userOrders.map((order) => ({
+          id: order.id,
+          status: order.status,
+          total: order.total,
+          note: order.note,
+          createdAt: order.createdAt.toISOString(),
+          items: order.items,
+        })),
+      };
+    });
+
+    // Hide legacy TableRequest rows when the same player already has an active SeatBooking
+    const seatBookingUserIds = new Set(
+      mappedSeatBookings
+        .filter((b) => b.checkInStatus !== "CHECKED_OUT")
+        .map((b) => b.userId)
+    );
+    const dedupedLegacy = mappedLegacy.filter(
+      (req) =>
+        req.checkInStatus === "CHECKED_OUT" || !seatBookingUserIds.has(req.userId)
+    );
+    const bookings = [...mappedSeatBookings, ...dedupedLegacy];
+    const activeBookings = bookings.filter(
+      (b) => b.checkInStatus !== "CHECKED_OUT"
+    );
+
+    const stats = {
+      totalBookings: activeBookings.length,
+      pendingCheckIn: activeBookings.filter(
+        (b) => b.bookingStatus === "APPROVED" && b.checkInStatus === "PENDING"
+      ).length,
+      checkedIn: activeBookings.filter((b) => b.checkInStatus === "CHECKED_IN")
+        .length,
+      checkedOut: bookings.filter((b) => b.checkInStatus === "CHECKED_OUT")
+        .length,
+      awaitingTableApproval: activeBookings.filter(
+        (b) => b.bookingStatus === "PENDING_REVIEW"
+      ).length,
+      withFoodOrders: activeBookings.filter((b) => b.foodOrders.length > 0)
+        .length,
+    };
+
+    const payload = {
+      bookings,
+      auditLogs: auditLogs.map((log) => ({
+        id: log.id,
+        action: log.action,
+        actorName: log.actorName,
+        details: log.details,
+        createdAt: log.createdAt.toISOString(),
+      })),
+      stats,
+    };
+
+    await this.cache.set(RECEPTION_CACHE_KEY, payload, 30);
+    return { ...redactForRole(payload), cached: false };
+  }
+
+  @Post("bookings/:id/check-in")
+  @Roles("RECEPTIONIST")
+  async checkInBooking(
+    @Param("id") id: string,
+    @Req() request: AuthRequest
+  ) {
+    const now = new Date();
+    const seatBooking = await this.prisma.seatBooking.findUnique({
+      where: { id },
+      include: {
+        user: { select: { id: true, fullName: true } },
+        chairs: true,
+      },
+    });
+
+    if (seatBooking) {
+      if (seatBooking.checkedOutAt) {
+        throw new ConflictException(
+          `This guest was already checked out at ${seatBooking.checkedOutAt.toLocaleTimeString()}.`
+        );
+      }
+      if (seatBooking.checkedInAt) {
+        throw new ConflictException(
+          `This guest was already checked in at ${seatBooking.checkedInAt.toLocaleTimeString()}.`
+        );
+      }
+      const updated = await this.prisma.seatBooking.updateMany({
+        where: { id, checkedInAt: null, checkedOutAt: null },
+        data: { checkedInAt: now, checkedInBy: request.user.id },
+      });
+      if (!updated.count) {
+        throw new ConflictException(
+          "Another receptionist already checked in this guest."
+        );
+      }
+
+      await this.cache.del(RECEPTION_CACHE_KEY, "floor:plan");
+      this.realtime.publish("checkin.updated");
+      this.realtime.publish("booking.updated");
+      this.realtime.publish("seat.updated");
+
+      void this.queue.enqueueCheckInNotification({
+        tableRequestId: seatBooking.id,
+        memberId: seatBooking.userId,
+        memberName: seatBooking.user.fullName || "Club Member",
+        tableLabel: `${seatBooking.zone} · ${seatBooking.tableLabel} (${seatBooking.chairs.map((c) => c.chairLabel).join(", ")})`,
+        actorId: request.user.id,
+        actorName: request.user.fullName || "Receptionist",
+        action: "CHECKED_IN",
+      });
+
+      return {
+        success: true,
+        checkedInAt: now.toISOString(),
+        checkedInByName: request.user.fullName || "Receptionist",
+      };
+    }
+
+    const legacy = await this.prisma.tableRequest.findUnique({
+      where: { id },
+      include: { user: { select: { id: true, fullName: true } } },
+    });
+    if (!legacy) {
+      throw new NotFoundException("Booking was not found.");
+    }
+    if (legacy.status !== "APPROVED") {
+      throw new ConflictException(
+        "Approve the table booking before marking this guest as checked in."
+      );
+    }
+    if (legacy.checkedOutAt) {
+      throw new ConflictException(
+        `This guest was already checked out at ${legacy.checkedOutAt.toLocaleTimeString()}.`
+      );
+    }
+    if (legacy.checkedInAt) {
+      throw new ConflictException(
+        `This guest was already checked in at ${legacy.checkedInAt.toLocaleTimeString()}.`
+      );
+    }
+    const updatedLegacy = await this.prisma.tableRequest.updateMany({
+      where: { id, status: "APPROVED", checkedInAt: null, checkedOutAt: null },
+      data: { checkedInAt: now, checkedInBy: request.user.id },
+    });
+    if (!updatedLegacy.count) {
+      throw new ConflictException(
+        "Another receptionist already checked in this guest."
+      );
+    }
+
+    await this.cache.del(RECEPTION_CACHE_KEY);
+    this.realtime.publish("checkin.updated");
+    this.realtime.publish("booking.updated");
+    this.realtime.publish("table.requests.updated");
+
+    void this.queue.enqueueCheckInNotification({
+      tableRequestId: legacy.id,
+      memberId: legacy.userId,
+      memberName: legacy.user.fullName || "Club Member",
+      tableLabel: legacy.tableLabel,
+      actorId: request.user.id,
+      actorName: request.user.fullName || "Receptionist",
+      action: "CHECKED_IN",
+    });
+
+    return {
+      success: true,
+      checkedInAt: now.toISOString(),
+      checkedInByName: request.user.fullName || "Receptionist",
+    };
+  }
+
+  @Post("bookings/:id/check-out")
+  @Roles("RECEPTIONIST")
+  async checkOutBooking(
+    @Param("id") id: string,
+    @Req() request: AuthRequest
+  ) {
+    const now = new Date();
+
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      const seatBooking = await tx.seatBooking.findUnique({
+        where: { id },
+        include: {
+          user: { select: { id: true, fullName: true } },
+          chairs: { orderBy: { chairLabel: "asc" } },
+        },
+      });
+
+      if (seatBooking) {
+        if (seatBooking.checkedOutAt) {
+          throw new ConflictException(
+            `This guest was already checked out at ${seatBooking.checkedOutAt.toLocaleTimeString()}.`
+          );
+        }
+        if (!seatBooking.checkedInAt) {
+          throw new ConflictException(
+            "Only checked-in guests can be checked out."
+          );
+        }
+
+        const updated = await tx.seatBooking.updateMany({
+          where: { id, checkedInAt: { not: null }, checkedOutAt: null },
+          data: { checkedOutAt: now, checkedOutBy: request.user.id },
+        });
+        if (!updated.count) {
+          throw new ConflictException(
+            "Another receptionist already checked out this guest."
+          );
+        }
+
+        await tx.seatBookingChair.updateMany({
+          where: { bookingId: id, activeKey: { not: null } },
+          data: { activeKey: null },
+        });
+
+        const chairLabels = seatBooking.chairs.map((c) => c.chairLabel);
+        return {
+          kind: "SEAT_BOOKING" as const,
+          bookingId: seatBooking.id,
+          memberId: seatBooking.userId,
+          memberName: seatBooking.user.fullName || "Club Member",
+          tableLabel: chairLabels.length
+            ? `${seatBooking.zone} · ${seatBooking.tableLabel} (${chairLabels.join(", ")})`
+            : `${seatBooking.zone} · ${seatBooking.tableLabel}`,
+          chairs: chairLabels,
+        };
+      }
+
+      const legacy = await tx.tableRequest.findUnique({
+        where: { id },
+        include: { user: { select: { id: true, fullName: true } } },
+      });
+      if (!legacy) {
+        throw new NotFoundException("Booking was not found.");
+      }
+      if (legacy.checkedOutAt) {
+        throw new ConflictException(
+          `This guest was already checked out at ${legacy.checkedOutAt.toLocaleTimeString()}.`
+        );
+      }
+      if (!legacy.checkedInAt) {
+        throw new ConflictException(
+          "Only checked-in guests can be checked out."
+        );
+      }
+
+      const updatedLegacy = await tx.tableRequest.updateMany({
+        where: { id, checkedInAt: { not: null }, checkedOutAt: null },
+        data: { checkedOutAt: now, checkedOutBy: request.user.id },
+      });
+      if (!updatedLegacy.count) {
+        throw new ConflictException(
+          "Another receptionist already checked out this guest."
+        );
+      }
+
+      return {
+        kind: "TABLE_REQUEST" as const,
+        bookingId: legacy.id,
+        memberId: legacy.userId,
+        memberName: legacy.user.fullName || "Club Member",
+        tableLabel: legacy.tableLabel,
+        chairs: [] as string[],
+      };
+    });
+
+    await this.cache.del(
+      RECEPTION_CACHE_KEY,
+      "floor:plan",
+      "club:tables:staff",
+      "club:tables:member",
+      "public:overview"
+    );
+    this.realtime.publish("checkin.updated");
+    this.realtime.publish("booking.updated");
+    this.realtime.publish("seat.updated");
+    this.realtime.publish("table.requests.updated");
+    this.realtime.publish("club.tables.updated");
+
+    void this.queue.enqueueCheckInNotification({
+      tableRequestId: outcome.bookingId,
+      memberId: outcome.memberId,
+      memberName: outcome.memberName,
+      tableLabel: outcome.tableLabel,
+      actorId: request.user.id,
+      actorName: request.user.fullName || "Receptionist",
+      action: "CHECKED_OUT",
+    });
+
+    return {
+      success: true,
+      checkedOutAt: now.toISOString(),
+      checkedOutByName: request.user.fullName || "Receptionist",
+      releasedChairs: outcome.chairs,
+    };
+  }
+}

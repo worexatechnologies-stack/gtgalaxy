@@ -1,0 +1,193 @@
+@import "tailwindcss";
+
+:root {
+  /* Primary Rose Gold Palette */
+  --rose-gold: #B76E79;
+  --rose-gold-dark: #92505B;
+  --rose-gold-light: #D9A0A8;
+  --champagne-rose: #E8C6BE;
+
+  /* Cream & Surface Palette */
+  --background: #FFF8F0;
+  --background-secondary: #F5EBDD;
+  --surface: #FFFCF8;
+  --surface-elevated: #FFFFFF;
+  --surface-muted: #F5EBDD;
+
+  /* Text Palette */
+  --foreground: #49363A;
+  --foreground-secondary: #806C6D;
+  --muted-foreground: #A18B8C;
+
+  /* Borders & Effects */
+  --border: #E8D5CF;
+  --border-rose: #E8C6BE;
+  --border-strong: #D9A0A8;
+  --focus-border: #B76E79;
+  --shadow-rose: rgba(146, 80, 91, 0.10);
+
+  /* Unified Warm Rose-Cocoa Scale */
+  --navy-950: #49363A;
+  --navy-900: #92505B;
+  --navy-800: #7E434D;
+  --navy-700: #B76E79;
+  --navy-600: #B76E79;
+
+  /* Unified Champagne-Rose Gold Scale */
+  --gold-50: #FFF8F0;
+  --gold-100: #F5EBDD;
+  --gold-200: #E8D5CF;
+  --gold-300: #E8C6BE;
+  --gold-400: #D9A0A8;
+  --gold-500: #B76E79;
+  --gold-600: #92505B;
+  --gold-700: #7A3F49;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-background-secondary: var(--background-secondary);
+  --color-surface: var(--surface);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-surface-muted: var(--surface-muted);
+  --color-foreground: var(--foreground);
+  --color-foreground-secondary: var(--foreground-secondary);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-border-rose: var(--border-rose);
+  --color-border-strong: var(--border-strong);
+
+  --color-rose-gold: var(--rose-gold);
+  --color-rose-gold-dark: var(--rose-gold-dark);
+  --color-rose-gold-light: var(--rose-gold-light);
+  --color-champagne: var(--champagne-rose);
+  --color-cream: var(--background);
+  --color-cream-secondary: var(--background-secondary);
+  --color-cream-card: var(--surface);
+
+  /* Override cool neutrals cleanly with Cream & Cocoa-Plum neutrals */
+  --color-slate-50: #FFF8F0;
+  --color-slate-100: #F5EBDD;
+  --color-slate-200: #E8D5CF;
+  --color-slate-300: #E8C6BE;
+  --color-slate-400: #A18B8C;
+  --color-slate-500: #806C6D;
+  --color-slate-600: #806C6D;
+  --color-slate-700: #5E474C;
+  --color-slate-800: #49363A;
+  --color-slate-900: #49363A;
+  --color-slate-950: #3A292D;
+
+  /* Map legacy brand tokens seamlessly onto Rose Gold & Dark Rose Gold */
+  --color-navy-950: var(--navy-950);
+  --color-navy-900: var(--navy-900);
+  --color-navy-800: var(--navy-800);
+  --color-navy-700: var(--navy-700);
+  --color-navy-600: var(--navy-600);
+
+  --color-gold-50: var(--gold-50);
+  --color-gold-100: var(--gold-100);
+  --color-gold-200: var(--gold-200);
+  --color-gold-300: var(--gold-300);
+  --color-gold-400: var(--gold-400);
+  --color-gold-500: var(--gold-500);
+  --color-gold-600: var(--gold-600);
+  --color-gold-700: var(--gold-700);
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system,
+    BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo,
+    Monaco, Consolas, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  * {
+    border-color: var(--border);
+  }
+
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 5rem;
+  }
+
+  button,
+  a,
+  input,
+  textarea,
+  select {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--rose-gold);
+    outline-offset: 2px;
+  }
+}
+
+.shadow-rose-subtle {
+  box-shadow: 0 6px 24px -6px rgba(146, 80, 91, 0.10);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #FFF8F0;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #E8C6BE;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #B76E79;
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb {
+  background: rgba(183, 110, 121, 0.28);
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(146, 80, 91, 0.48);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+  }
+  aside,
+  header,
+  .no-print {
+    display: none !important;
+  }
+  main {
+    padding: 0 !important;
+  }
+}
