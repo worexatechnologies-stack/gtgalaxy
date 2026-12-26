@@ -16,6 +16,7 @@ import { RolesGuard, SessionGuard } from "./security";
 import { RealtimeService } from "./realtime.service";
 import { CacheService } from "./cache.service";
 import { QueueService } from "./queue.service";
+import { SeatHoldService } from "./seat-hold.service";
 
 function sessionSecret() {
   const value = process.env.AUTH_SECRET;
@@ -27,6 +28,6 @@ function sessionSecret() {
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true, envFilePath: [".env"] }), JwtModule.register({ global: true, secret: sessionSecret(), signOptions: { algorithm: "HS256" } })],
   controllers: [AuthController, MemberController, AdminController, TablesController, OrdersController, HealthController, PublicController, ReceptionController, BookingsController],
-  providers: [PrismaService, AuthService, SessionGuard, RolesGuard, RealtimeService, CacheService, QueueService],
+  providers: [PrismaService, AuthService, SessionGuard, RolesGuard, RealtimeService, CacheService, QueueService, SeatHoldService],
 })
 export class AppModule {}

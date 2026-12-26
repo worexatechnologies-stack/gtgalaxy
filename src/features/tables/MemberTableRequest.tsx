@@ -1,11 +1,14 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
+import { gsap } from "gsap";
 import {
   ArrowLeft,
   ArrowRight,
   Box,
   CheckCircle2,
+  Clock,
   Coffee,
   Crown,
   MapPin,
@@ -31,12 +34,23 @@ import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { readUrlParam, setUrlParams } from "@/hooks/useUrlQueryState";
 import { FoodThumbnail } from "@/features/orders/FoodThumbnail";
 import { type MenuItem } from "@/features/orders/types";
+import { formatINR } from "@/utils";
 import { BookedSeatMap, formatChairReadable } from "./BookedSeatMap";
-import {
-  Poker3DSeatSelector,
-  type FloorChair,
-  type FloorTable,
-} from "./Poker3DSeatSelector";
+import type { FloorChair, FloorTable } from "./Poker3DSeatSelector";
+
+const Poker3DSeatSelector = dynamic(
+  () =>
+    import("./Poker3DSeatSelector").then((mod) => mod.Poker3DSeatSelector),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-[310px] w-full flex-col items-center justify-center gap-2.5 rounded-2xl border border-[#D9A0A8] bg-[#2a231f]/85 text-sm font-medium text-[#fff7e8] sm:h-[420px] lg:h-[500px]">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#e6b95a]/30 border-t-[#e6b95a]" />
+        <span>Loading 3D seating environment…</span>
+      </div>
+    ),
+  }
+);
 
 export type ClubTableSummary = {
   id: string;
@@ -95,6 +109,18 @@ export function MemberTableRequest({
     tableLabel: string;
     chairs: FloorChair[];
   }>({ tableId: "", tableLabel: "", chairs: [] });
+  const [venueName, setVenueName] = React.useState("GT Galaxy · Gandhi Bazaar");
+  const [maxSeatsPerBooking, setMaxSeatsPerBooking] = React.useState(4);
+  const [holdExpiresAt, setHoldExpiresAt] = React.useState<string | null>(null);
+  const [holdNowMs, setHoldNowMs] = React.useState<number>(0);
+  const [holdingSeats, setHoldingSeats] = React.useState(false);
+  const [confirmationPulseIds, setConfirmationPulseIds] = React.useState<string[]>([]);
+  const [inspectedChair, setInspectedChair] = React.useState<{
+    tableName: string;
+    chair: FloorChair;
+  } | null>(null);
+  const summaryPanelRef = React.useRef<HTMLDivElement | null>(null);
+  const holdAbortRef = React.useRef<AbortController | null>(null);
 
   React.useEffect(() => {
     const syncFromUrl = () => {
@@ -106,12 +132,23 @@ export function MemberTableRequest({
     return () => window.removeEventListener("popstate", syncFromUrl);
   }, []);
 
+  const releaseServerHolds = React.useCallback(async () => {
+    try {
+      await fetch("/api/bookings/holds", { method: "DELETE" });
+    } catch {
+      // Non-blocking cleanup
+    }
+    setHoldExpiresAt(null);
+  }, []);
+
   const changeZone = React.useCallback((next: "VIP" | "NORMAL") => {
     setZone(next);
     setBookingStep("SEATS");
+    setInspectedChair(null);
     setSelectedChairs({ tableId: "", tableLabel: "", chairs: [] });
+    void releaseServerHolds();
     setUrlParams({ zone: next === "VIP" ? null : next, step: null });
-  }, [setSelectedChairs]);
+  }, [releaseServerHolds]);
 
   const changeStep = React.useCallback((next: "SEATS" | "FOOD") => {
     setBookingStep(next);
@@ -142,6 +179,8 @@ export function MemberTableRequest({
       cache: "no-store",
     });
     const result = (await response.json()) as {
+      venueName?: string;
+      maxSeatsPerBooking?: number;
       vipTables?: FloorTable[];
       normalTables?: FloorTable[];
       menu?: MenuItem[];
@@ -154,6 +193,13 @@ export function MemberTableRequest({
     const nextVip = result.vipTables ?? [];
     const nextNormal = result.normalTables ?? [];
     const nextBookings = result.myBookings ?? [];
+    if (result.venueName) setVenueName(result.venueName);
+    if (
+      typeof result.maxSeatsPerBooking === "number" &&
+      result.maxSeatsPerBooking >= 1
+    ) {
+      setMaxSeatsPerBooking(result.maxSeatsPerBooking);
+    }
     setVipTables(nextVip);
     setNormalTables(nextNormal);
     setMenu(result.menu ?? []);
@@ -161,7 +207,7 @@ export function MemberTableRequest({
     setLoadError(false);
     toast.dismiss("floor-plan-error");
 
-    // Drop any selected chairs if user already has an active booking or chairs were booked
+    // Reconcile locally selected chairs against live bookings & holds
     const allTables = [...nextVip, ...nextNormal];
     setSelectedChairs((prev) => {
       if (nextBookings.length > 0) {
@@ -170,17 +216,32 @@ export function MemberTableRequest({
       if (!prev.chairs.length) return prev;
       const t = allTables.find((item) => item.id === prev.tableId);
       if (!t) return { tableId: "", tableLabel: "", chairs: [] };
-      const stillFree = prev.chairs.filter((ch) => {
-        const live = t.chairs.find((c) => c.id === ch.id);
-        return live && live.status === "AVAILABLE";
-      });
+      const stillFree = prev.chairs
+        .map((ch) => t.chairs.find((c) => c.id === ch.id))
+        .filter((live): live is FloorChair =>
+          Boolean(live && live.status === "AVAILABLE")
+        );
       if (stillFree.length !== prev.chairs.length) {
-        toast.info("A chair in your selection was just booked by another guest.");
+        toast.info(
+          "A chair in your selection was just held or booked by another guest."
+        );
       }
       return stillFree.length
         ? { ...prev, chairs: stillFree }
         : { tableId: "", tableLabel: "", chairs: [] };
     });
+
+    // Hydrate hold timer if server already holds seats for this user
+    if (nextBookings.length === 0) {
+      const myHeld = allTables
+        .flatMap((t) => t.chairs)
+        .find((c) => c.heldByMe && c.holdExpiresAt);
+      if (myHeld?.holdExpiresAt) {
+        setHoldExpiresAt(myHeld.holdExpiresAt);
+      }
+    } else {
+      setHoldExpiresAt(null);
+    }
 
     const summaries: ClubTableSummary[] = allTables.map((t) => ({
       id: t.id,
@@ -264,6 +325,100 @@ export function MemberTableRequest({
   const activeBooking = myBookings[0] ?? null;
   const hasActiveBooking = Boolean(activeBooking);
 
+  // GSAP subtle entrance animation for booking summary panel when selection changes
+  React.useEffect(() => {
+    if (!summaryPanelRef.current) return;
+    gsap.fromTo(
+      summaryPanelRef.current,
+      { y: 6, opacity: 0.92 },
+      { y: 0, opacity: 1, duration: 0.32, ease: "power2.out", clearProps: "transform" }
+    );
+  }, [selectedChairs.chairs.length, bookingStep, hasActiveBooking]);
+
+  // Live temporary hold countdown timer
+  const holdRemainingLabel = React.useMemo(() => {
+    if (!holdExpiresAt || selectedChairs.chairs.length === 0 || holdNowMs === 0) {
+      return null;
+    }
+    const ms = Date.parse(holdExpiresAt) - holdNowMs;
+    if (!Number.isFinite(ms) || ms <= 0) return null;
+    const totalSec = Math.ceil(ms / 1000);
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${mins}:${secs.toString().padStart(2, "0")}`;
+  }, [holdExpiresAt, selectedChairs.chairs.length, holdNowMs]);
+
+  React.useEffect(() => {
+    if (!holdExpiresAt || selectedChairs.chairs.length === 0) {
+      return;
+    }
+    const tick = () => {
+      const now = Date.now();
+      setHoldNowMs(now);
+      const ms = Date.parse(holdExpiresAt) - now;
+      if (!Number.isFinite(ms) || ms <= 0) {
+        setHoldExpiresAt(null);
+        setSelectedChairs({ tableId: "", tableLabel: "", chairs: [] });
+        toast.info("Your temporary seat hold expired. Please re-select seats.");
+        void load();
+      }
+    };
+    const initTimer = window.setTimeout(tick, 0);
+    const timer = window.setInterval(tick, 1000);
+    return () => {
+      window.clearTimeout(initTimer);
+      window.clearInterval(timer);
+    };
+  }, [holdExpiresAt, selectedChairs.chairs.length, load]);
+
+  // Release temporary holds cleanly if user navigates away before confirming
+  React.useEffect(() => {
+    return () => {
+      holdAbortRef.current?.abort();
+    };
+  }, []);
+
+  const syncSeatHolds = React.useCallback(
+    async (chairIds: string[]) => {
+      holdAbortRef.current?.abort();
+      const controller = new AbortController();
+      holdAbortRef.current = controller;
+      setHoldingSeats(true);
+      try {
+        const response = await fetch("/api/bookings/holds", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ chairIds }),
+          signal: controller.signal,
+        });
+        const data = (await response.json()) as {
+          expiresAt?: string | null;
+          error?: string;
+        };
+        if (!response.ok) {
+          throw new Error(data.error || "Could not hold selected seats.");
+        }
+        setHoldExpiresAt(data.expiresAt ?? null);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Selected seat is no longer available.";
+        // Don't block browsing if user isn't KYC approved yet; only warn on real conflicts
+        if (!message.toLowerCase().includes("kyc")) {
+          toast.error(message);
+        }
+        await load().catch(() => undefined);
+      } finally {
+        if (!controller.signal.aborted) {
+          setHoldingSeats(false);
+        }
+      }
+    },
+    [load]
+  );
+
   const handleToggleChair = (table: FloorTable, chair: FloorChair) => {
     if (hasActiveBooking && activeBooking) {
       toast.info(
@@ -276,13 +431,39 @@ export function MemberTableRequest({
       toast.error(`${chair.label} is already booked.`);
       return;
     }
+    if (chair.status === "RESERVED") {
+      toast.error(`${chair.label} is temporarily held by another guest.`);
+      return;
+    }
+    if (chair.status === "UNAVAILABLE") {
+      toast.error(`${chair.label} is currently unavailable.`);
+      return;
+    }
 
     setSelectedChairs((prev) => {
-      const exists = prev.chairs.some((c) => c.id === chair.id);
-      if (!exists && prev.chairs.length > 0) {
-        toast.info(`One seat per person. Selection changed to ${chair.label}.`);
+      const sameTable = prev.tableId === table.id;
+      const exists = sameTable && prev.chairs.some((c) => c.id === chair.id);
+
+      let nextChairs: FloorChair[];
+      if (exists) {
+        nextChairs = prev.chairs.filter((c) => c.id !== chair.id);
+        setInspectedChair(null);
+      } else if (!sameTable && prev.chairs.length > 0) {
+        toast.info(`Switched selection to ${table.name}.`);
+        nextChairs = [chair];
+        setInspectedChair({ tableName: table.name, chair });
+      } else if (prev.chairs.length >= maxSeatsPerBooking) {
+        toast.info(
+          `You can select up to ${maxSeatsPerBooking} seat${maxSeatsPerBooking === 1 ? "" : "s"} per booking.`
+        );
+        return prev;
+      } else {
+        nextChairs = [...prev.chairs, chair];
+        setInspectedChair({ tableName: table.name, chair });
       }
-      const nextChairs = exists ? [] : [chair];
+
+      void syncSeatHolds(nextChairs.map((c) => c.id));
+
       return {
         tableId: nextChairs.length ? table.id : "",
         tableLabel: nextChairs.length ? `${table.number} · ${table.name}` : "",
@@ -314,17 +495,18 @@ export function MemberTableRequest({
     }
 
     if (selectedChairs.chairs.length === 0) {
-      toast.error("Select one available chair for your seat.");
+      toast.error("Select at least one available chair.");
       return;
     }
 
+    const bookedIds = selectedChairs.chairs.map((c) => c.id);
     setSubmitting(true);
     try {
       const response = await fetch("/api/bookings/checkout", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          chairIds: selectedChairs.chairs.map((c) => c.id),
+          chairIds: bookedIds,
           foodItems: foodEntries.map((e) => ({
             menuItemId: e.item.id,
             quantity: e.quantity,
@@ -340,14 +522,18 @@ export function MemberTableRequest({
         throw new Error(result.error || "Could not confirm booking.");
       }
 
+      setConfirmationPulseIds(bookedIds);
+      setHoldExpiresAt(null);
+      setInspectedChair(null);
       setSelectedChairs({ tableId: "", tableLabel: "", chairs: [] });
       setFoodCart({});
       setNote("");
       changeStep("SEATS");
       await load();
       toast.success(
-        `Booked seat ${result.booking?.chairs.join(", ")} at ${result.booking?.tableLabel}!`
+        `Booked seat${bookedIds.length === 1 ? "" : "s"} ${result.booking?.chairs.join(", ")} at ${result.booking?.tableLabel}!`
       );
+      window.setTimeout(() => setConfirmationPulseIds([]), 2400);
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "Booking failed. Please try again."
@@ -391,6 +577,22 @@ export function MemberTableRequest({
   const normalSeatCount = normalTables.reduce((sum, table) => sum + table.seats, 0);
 
   const activeTables = zone === "VIP" ? vipTables : normalTables;
+  const activeOpenCount = activeTables.reduce(
+    (sum, t) => sum + t.chairs.filter((c) => c.status === "AVAILABLE").length,
+    0
+  );
+  const activeBookedCount = activeTables.reduce(
+    (sum, t) => sum + t.chairs.filter((c) => c.status === "BOOKED").length,
+    0
+  );
+  const activeReservedCount = activeTables.reduce(
+    (sum, t) => sum + t.chairs.filter((c) => c.status === "RESERVED").length,
+    0
+  );
+  const totalSelectedSeatAmount = selectedChairs.chairs.reduce(
+    (sum, c) => sum + (c.price ?? 0),
+    0
+  );
   const visibleMenu =
     foodFilter === "ALL"
       ? menu
@@ -542,17 +744,27 @@ export function MemberTableRequest({
       aria-labelledby="zone-booking-heading"
       className={`space-y-4 ${selectedChairs.chairs.length > 0 ? "pb-24 lg:pb-2" : ""}`}
     >
-      {/* Area Location Header */}
+      {/* Venue Header with Live Seat Counts */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E8D5CF] bg-[#FFFCF8] px-4 py-2.5 text-xs shadow-2xs">
         <div className="inline-flex items-center gap-2 font-semibold text-[#49363A]">
           <span className="grid h-6 w-6 place-items-center rounded-lg bg-[#F5EBDD] text-[#92505B]">
             <MapPin className="h-3.5 w-3.5" />
           </span>
-          <span>GT Galaxy · Gandhi Bazaar</span>
+          <span>{venueName}</span>
         </div>
-        <span className="rounded-full border border-[#E8C6BE] bg-[#F5EBDD] px-2.5 py-0.5 text-[11px] font-medium text-[#92505B]">
-          Gandhi Bazaar Area
-        </span>
+        <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium">
+          <span className="rounded-full border border-[#8d5c42]/40 bg-[#F5EBDD] px-2.5 py-0.5 text-[#5e3d2b]">
+            {activeOpenCount} Available
+          </span>
+          {activeReservedCount > 0 && (
+            <span className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-amber-800">
+              {activeReservedCount} Held
+            </span>
+          )}
+          <span className="rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-slate-700">
+            {activeBookedCount} Booked
+          </span>
+        </div>
       </div>
 
       {/* Simple Zone Picker (VIP vs Normal) */}
@@ -668,7 +880,8 @@ export function MemberTableRequest({
                       {zone === "VIP" ? "VIP Zone" : "Normal Zone"} — {activeTables.length} table{activeTables.length === 1 ? "" : "s"} ({activeTables.reduce((sum, table) => sum + table.seats, 0)} seats)
                     </CardTitle>
                     <CardDescription className="text-xs text-[#806C6D]">
-                      Choose one available chair in 3D or use the quick buttons below.
+                      Orbit, zoom &amp; click up to {maxSeatsPerBooking} available chair
+                      {maxSeatsPerBooking === 1 ? "" : "s"} in 3D, or use the quick picker below.
                     </CardDescription>
                   </div>
                   <StatusBadge
@@ -676,8 +889,8 @@ export function MemberTableRequest({
                       hasActiveBooking
                         ? "Booking Active"
                         : selectedChairs.chairs.length
-                          ? "1 seat selected"
-                          : "Choose 1 seat"
+                          ? `${selectedChairs.chairs.length}/${maxSeatsPerBooking} selected`
+                          : `Select up to ${maxSeatsPerBooking}`
                     }
                     variant={
                       hasActiveBooking
@@ -691,7 +904,7 @@ export function MemberTableRequest({
               </CardHeader>
               <CardContent className="p-3 sm:p-4">
                 {loading ? (
-                  <div className="h-[280px] animate-pulse rounded-2xl bg-[#F5EBDD]" />
+                  <div className="h-[310px] animate-pulse rounded-2xl bg-[#F5EBDD] sm:h-[420px] lg:h-[500px]" />
                 ) : (
                   <Poker3DSeatSelector
                     key={zone}
@@ -699,7 +912,14 @@ export function MemberTableRequest({
                     tables={activeTables}
                     selectedChairIds={selectedChairs.chairs.map((c) => c.id)}
                     bookingLocked={hasActiveBooking}
+                    maxSelectable={maxSeatsPerBooking}
+                    confirmationPulseIds={confirmationPulseIds}
                     onToggleChair={handleToggleChair}
+                    onInspectChair={(table, chair) =>
+                      setInspectedChair(
+                        chair ? { tableName: table.name, chair } : null
+                      )
+                    }
                   />
                 )}
               </CardContent>
@@ -814,8 +1034,8 @@ export function MemberTableRequest({
           )}
         </div>
 
-        {/* Always-Visible Summary & Checkout Card */}
-        <div className="min-w-0 lg:col-span-4 lg:sticky lg:top-20">
+        {/* Always-Visible Modern Booking Panel */}
+        <div ref={summaryPanelRef} className="min-w-0 lg:col-span-4 lg:sticky lg:top-20">
           {hasActiveBooking && activeBooking ? (
             <Card className="border-[#D9A0A8] bg-[#FFFCF8] shadow-sm">
               <CardHeader className="border-[#D9A0A8] bg-[#F5EBDD]/70 py-3.5">
@@ -917,10 +1137,16 @@ export function MemberTableRequest({
               <CardContent className="space-y-3.5 p-4 text-xs">
                 <div className="space-y-2 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] p-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[#806C6D]">Area</span>
-                    <span className="inline-flex items-center gap-1 font-semibold text-[#92505B]">
-                      <MapPin className="h-3 w-3" />
-                      Gandhi Bazaar
+                    <span className="text-[#806C6D]">Venue</span>
+                    <span className="inline-flex items-center gap-1 truncate font-semibold text-[#92505B]">
+                      <MapPin className="h-3 w-3 shrink-0" />
+                      {venueName}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#806C6D]">Available Seats</span>
+                    <span className="font-mono font-semibold text-[#244a3a]">
+                      {activeOpenCount} open
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
@@ -930,34 +1156,92 @@ export function MemberTableRequest({
                     </span>
                   </div>
 
+                  {holdRemainingLabel && selectedChairs.chairs.length > 0 && (
+                    <div className="flex items-center justify-between rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Clock className="h-3.5 w-3.5" />
+                        Seats held for you
+                      </span>
+                      <span className="font-mono tabular-nums">
+                        {holdRemainingLabel}
+                      </span>
+                    </div>
+                  )}
+
+                  {inspectedChair && (
+                    <div className="rounded-lg border border-[#D9A0A8]/60 bg-white/80 px-2.5 py-1.5 text-[11px] text-[#49363A]">
+                      <span className="font-semibold">Focused:</span>{" "}
+                      Seat {inspectedChair.chair.chairNumber} ({inspectedChair.tableName})
+                    </div>
+                  )}
+
                   <div>
-                    <span className="text-[#806C6D]">Selected Seat</span>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[#806C6D]">
+                        Selected Seats ({selectedChairs.chairs.length})
+                      </span>
+                      {selectedChairs.chairs.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedChairs({
+                              tableId: "",
+                              tableLabel: "",
+                              chairs: [],
+                            });
+                            setInspectedChair(null);
+                            void releaseServerHolds();
+                          }}
+                          className="text-[10px] font-semibold text-[#92505B] hover:underline cursor-pointer"
+                        >
+                          Clear all
+                        </button>
+                      )}
+                    </div>
                     {selectedChairs.chairs.length > 0 ? (
-                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      <div className="mt-1.5 space-y-1.5">
                         {selectedChairs.chairs
                           .slice()
                           .sort((a, b) => a.chairNumber - b.chairNumber)
                           .map((chair) => (
-                            <button
+                            <div
                               key={chair.id}
-                              type="button"
-                              onClick={() => {
-                                const tbl = activeTables.find(
-                                  (t) => t.id === selectedChairs.tableId
-                                );
-                                if (tbl) handleToggleChair(tbl, chair);
-                              }}
-                              title={`Remove ${chair.label}`}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#D9A0A8] bg-[#F5EBDD] px-2 py-1 font-mono text-[11px] font-semibold text-[#92505B] hover:bg-[#E8C6BE]/60 cursor-pointer"
+                              className="flex items-center justify-between rounded-lg border border-[#D9A0A8] bg-[#F5EBDD] px-2.5 py-1.5"
                             >
-                              {chair.label}
-                              <X className="h-3 w-3 text-[#92505B]" />
-                            </button>
+                              <div className="min-w-0">
+                                <p className="truncate font-mono text-[11px] font-bold text-[#92505B]">
+                                  {chair.label}
+                                </p>
+                                <p className="text-[10px] text-[#806C6D]">
+                                  Seat {chair.chairNumber}
+                                  {holdingSeats ? " · holding…" : ""}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono text-[11px] font-semibold text-[#49363A]">
+                                  {chair.price ? formatINR(chair.price) : "Free"}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const tbl = activeTables.find(
+                                      (t) => t.id === selectedChairs.tableId
+                                    );
+                                    if (tbl) handleToggleChair(tbl, chair);
+                                  }}
+                                  title={`Remove ${chair.label}`}
+                                  aria-label={`Remove ${chair.label}`}
+                                  className="rounded p-0.5 text-[#92505B] hover:bg-[#E8C6BE]/70 cursor-pointer"
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
                           ))}
                       </div>
                     ) : (
                       <p className="mt-1 text-[#806C6D]">
-                        Tap one available chair to select your seat.
+                        Click one or more available chairs in 3D to select seats.
                       </p>
                     )}
                   </div>
@@ -1020,9 +1304,19 @@ export function MemberTableRequest({
                   )}
                 </div>
 
-                <div className="flex items-center justify-between border-t border-[#E8D5CF] pt-2 text-xs font-semibold">
-                  <span className="text-[#806C6D]">Food &amp; Drinks</span>
-                  <span className="text-[#92505B]">Complimentary (Free)</span>
+                <div className="space-y-1.5 border-t border-[#E8D5CF] pt-2 text-xs">
+                  <div className="flex items-center justify-between font-medium">
+                    <span className="text-[#806C6D]">Food &amp; Drinks</span>
+                    <span className="text-[#92505B]">Complimentary (Free)</span>
+                  </div>
+                  <div className="flex items-center justify-between text-sm font-bold">
+                    <span className="text-[#49363A]">Total Booking Amount</span>
+                    <span className="font-mono text-[#244a3a] tabular-nums">
+                      {totalSelectedSeatAmount > 0
+                        ? formatINR(totalSelectedSeatAmount)
+                        : "Free"}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="space-y-2">
@@ -1051,7 +1345,7 @@ export function MemberTableRequest({
                       ? "Confirming…"
                       : selectedChairs.chairs.length === 0
                         ? "Select a Seat First"
-                        : `Confirm Seat${foodEntries.length ? " + Food" : ""}`}
+                        : `Continue to Booking (${selectedChairs.chairs.length})`}
                   </Button>
                 </div>
               </CardContent>

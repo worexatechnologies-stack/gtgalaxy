@@ -43,7 +43,7 @@ export function BookedSeatMap({
     key: string;
     chairNumber: number;
     label: string;
-    status: "HIGHLIGHTED" | "OTHER_BOOKED" | "AVAILABLE";
+    status: "HIGHLIGHTED" | "OTHER_BOOKED" | "RESERVED" | "AVAILABLE";
   }> = React.useMemo(() => {
     const source: FloorChair[] =
       table && table.chairs.length > 0
@@ -74,7 +74,9 @@ export function BookedSeatMap({
         status:
           chair.status === "BOOKED"
             ? ("OTHER_BOOKED" as const)
-            : ("AVAILABLE" as const),
+            : chair.status === "RESERVED"
+              ? ("RESERVED" as const)
+              : ("AVAILABLE" as const),
       };
     });
   }, [table, zone, highlightedChairLabels, highlightedNumbers]);
@@ -163,6 +165,7 @@ export function BookedSeatMap({
             const y = cy + Math.sin(angle) * chairRy;
             const isHighlighted = chair.status === "HIGHLIGHTED";
             const isOtherBooked = chair.status === "OTHER_BOOKED";
+            const isReserved = chair.status === "RESERVED";
 
             return (
               <g key={chair.key}>
@@ -185,15 +188,19 @@ export function BookedSeatMap({
                     isHighlighted
                       ? "#C73543"
                       : isOtherBooked
-                        ? "#E56870"
-                        : "#FFFFFF"
+                        ? "#6B7280"
+                        : isReserved
+                          ? "#D97706"
+                          : "#FFFFFF"
                   }
                   stroke={
                     isHighlighted
                       ? "#8D2631"
                       : isOtherBooked
-                        ? "#C73543"
-                        : "#B76E79"
+                        ? "#4B5563"
+                        : isReserved
+                          ? "#B45309"
+                          : "#B76E79"
                   }
                   strokeWidth={isHighlighted ? 2.5 : 1.75}
                 />
@@ -202,11 +209,9 @@ export function BookedSeatMap({
                   y={y + 4}
                   textAnchor="middle"
                   fill={
-                    isHighlighted
+                    isHighlighted || isOtherBooked || isReserved
                       ? "#FFFFFF"
-                      : isOtherBooked
-                        ? "#FFFFFF"
-                        : "#49363A"
+                      : "#49363A"
                   }
                   fontSize={isHighlighted ? 11.5 : 10.5}
                   fontWeight="700"

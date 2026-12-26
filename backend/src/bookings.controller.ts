@@ -18,7 +18,21 @@ import { CacheService } from "./cache.service";
 import { PrismaService } from "./prisma.service";
 import { QueueService } from "./queue.service";
 import { RealtimeService } from "./realtime.service";
+import { SeatHoldService } from "./seat-hold.service";
 import { AuthRequest, Roles, RolesGuard, SessionGuard } from "./security";
+
+function getSeatPrice(zone: "VIP" | "NORMAL"): number {
+  const raw =
+    zone === "VIP" ? process.env.VIP_SEAT_PRICE : process.env.NORMAL_SEAT_PRICE;
+  const parsed = Number.parseInt(raw ?? "", 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+}
+
+function getMaxSeatsPerBooking(): number {
+  const parsed = Number.parseInt(process.env.MAX_SEATS_PER_BOOKING ?? "", 10);
+  if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 12) return parsed;
+  return 4;
+}
 
 @Controller("api/bookings")
 @UseGuards(SessionGuard, RolesGuard)
@@ -27,7 +41,8 @@ export class BookingsController {
     private readonly prisma: PrismaService,
     private readonly cache: CacheService,
     private readonly queue: QueueService,
-    private readonly realtime: RealtimeService
+    private readonly realtime: RealtimeService,
+    private readonly seatHolds: SeatHoldService
   ) {}
 
   private async invalidateAll() {
@@ -157,25 +172,78 @@ export class BookingsController {
       take: 10,
     });
 
-    const tablesWithMine = cachedFloor.tables.map((t) => ({
-      ...t,
-      chairs: t.chairs.map((c) => ({
-        id: c.id,
-        chairNumber: c.chairNumber,
-        label: c.label,
-        status: c.status,
-        bookedByMe: c.bookedByUserId === request.user.id,
-        bookedByUserId: c.bookedByUserId,
-        bookedByName: c.bookedByName,
-        bookedByPhotoUrl: c.bookedByPhotoUrl,
-        bookedByPhone:
-          request.user.role === "PLAYER" && c.bookedByUserId !== request.user.id
-            ? null
-            : c.bookedByPhone,
-      })),
-    }));
+    const allChairIds = cachedFloor.tables.flatMap((t) =>
+      t.chairs.map((c) => c.id)
+    );
+    const activeHolds = await this.seatHolds.getActiveHolds(allChairIds);
+
+    let totalSeats = 0;
+    let availableSeats = 0;
+    let bookedSeats = 0;
+    let reservedSeats = 0;
+    let unavailableSeats = 0;
+
+    const tablesWithMine = cachedFloor.tables.map((t) => {
+      const seatPrice = getSeatPrice(t.zone);
+      return {
+        ...t,
+        seatPrice,
+        chairs: t.chairs.map((c) => {
+          totalSeats += 1;
+          const hold = activeHolds.get(c.id);
+          const heldByMe = Boolean(hold && hold.userId === request.user.id);
+          const heldByOther = Boolean(hold && hold.userId !== request.user.id);
+
+          let status: "AVAILABLE" | "BOOKED" | "RESERVED" | "UNAVAILABLE";
+          if (!t.active) {
+            status = "UNAVAILABLE";
+            unavailableSeats += 1;
+          } else if (c.status === "BOOKED") {
+            status = "BOOKED";
+            bookedSeats += 1;
+          } else if (heldByOther) {
+            status = "RESERVED";
+            reservedSeats += 1;
+          } else {
+            status = "AVAILABLE";
+            availableSeats += 1;
+          }
+
+          return {
+            id: c.id,
+            chairNumber: c.chairNumber,
+            label: c.label,
+            status,
+            price: seatPrice,
+            holdExpiresAt:
+              hold && status !== "BOOKED"
+                ? new Date(hold.expiresAtMs).toISOString()
+                : null,
+            heldByMe: heldByMe && status !== "BOOKED",
+            bookedByMe: c.bookedByUserId === request.user.id,
+            bookedByUserId: c.bookedByUserId,
+            bookedByName: c.bookedByName,
+            bookedByPhotoUrl: c.bookedByPhotoUrl,
+            bookedByPhone:
+              request.user.role === "PLAYER" && c.bookedByUserId !== request.user.id
+                ? null
+                : c.bookedByPhone,
+          };
+        }),
+      };
+    });
 
     return {
+      venueName: "GT Galaxy · Gandhi Bazaar",
+      holdTtlSeconds: this.seatHolds.getTtlSeconds(),
+      maxSeatsPerBooking: getMaxSeatsPerBooking(),
+      stats: {
+        totalSeats,
+        availableSeats,
+        bookedSeats,
+        reservedSeats,
+        unavailableSeats,
+      },
       vipTables: tablesWithMine.filter((t) => t.zone === "VIP"),
       normalTables: tablesWithMine.filter((t) => t.zone === "NORMAL"),
       menu,
@@ -190,6 +258,126 @@ export class BookingsController {
         createdAt: b.createdAt.toISOString(),
       })),
     };
+  }
+
+  @Post("holds")
+  @Roles("PLAYER")
+  async holdSeats(
+    @Req() request: AuthRequest,
+    @Body() body: { chairIds?: string[] }
+  ) {
+    const application = await this.prisma.memberKycApplication.findUnique({
+      where: { userId: request.user.id },
+    });
+    if (!application || application.status !== "APPROVED") {
+      throw new ConflictException(
+        "KYC approval is required before holding seats."
+      );
+    }
+
+    const chairIds = [
+      ...new Set((body.chairIds ?? []).map((c) => c.trim()).filter(Boolean)),
+    ];
+    if (chairIds.length === 0) {
+      await this.seatHolds.releaseAllForUser(request.user.id);
+      this.realtime.publish("seat.updated");
+      return { holds: [], expiresAt: null };
+    }
+
+    const maxSeats = getMaxSeatsPerBooking();
+    if (chairIds.length > maxSeats) {
+      throw new BadRequestException(
+        `You can hold up to ${maxSeats} seat${maxSeats === 1 ? "" : "s"} at a time.`
+      );
+    }
+
+    await ensureFloorPlanSeeded(this.prisma);
+
+    const lockKeys = chairIds.sort().map((id) => `lock:chair:${id}`);
+    const lockToken = await this.cache.acquireLocks(lockKeys, 8_000);
+    if (!lockToken) {
+      throw new ConflictException(
+        "One or more seats are being updated right now. Please try again."
+      );
+    }
+
+    try {
+      const chairs = await this.prisma.tableChair.findMany({
+        where: { id: { in: chairIds } },
+        include: { table: true },
+      });
+      if (chairs.length !== chairIds.length) {
+        throw new NotFoundException("One or more selected seats do not exist.");
+      }
+      if (new Set(chairs.map((c) => c.tableId)).size > 1) {
+        throw new BadRequestException(
+          "Please hold seats from a single table per booking."
+        );
+      }
+      const table = chairs[0].table;
+      if (!table.active) {
+        throw new ConflictException("This table is currently unavailable.");
+      }
+      if (chairs.some((c) => c.chairNumber > table.seats)) {
+        throw new ConflictException(
+          "One of the selected seats is no longer within table capacity."
+        );
+      }
+
+      const booked = await this.prisma.seatBookingChair.findMany({
+        where: { chairId: { in: chairIds }, activeKey: { not: null } },
+      });
+      if (booked.length > 0) {
+        const labels = booked.map((b) => b.chairLabel).join(", ");
+        throw new ConflictException(`Seat ${labels} is already booked.`);
+      }
+
+      const activeHolds = await this.seatHolds.getActiveHolds(chairIds);
+      const conflict = chairs.find((c) => {
+        const hold = activeHolds.get(c.id);
+        return hold && hold.userId !== request.user.id;
+      });
+      if (conflict) {
+        throw new ConflictException(
+          `Seat ${conflict.label} is temporarily held by another guest.`
+        );
+      }
+
+      const result = await this.seatHolds.setUserHolds(
+        request.user.id,
+        chairIds
+      );
+      this.realtime.publish("seat.updated");
+      return result;
+    } finally {
+      await this.cache.releaseLocks(lockKeys, lockToken);
+    }
+  }
+
+  @Delete("holds")
+  @Roles("PLAYER")
+  async releaseAllHolds(@Req() request: AuthRequest) {
+    const released = await this.seatHolds.releaseAllForUser(request.user.id);
+    if (released.length > 0) {
+      this.realtime.publish("seat.updated");
+    }
+    return { success: true, released };
+  }
+
+  @Delete("holds/:chairId")
+  @Roles("PLAYER")
+  async releaseSingleHold(
+    @Param("chairId") chairId: string,
+    @Req() request: AuthRequest
+  ) {
+    const released = await this.seatHolds.releaseHold(
+      chairId.trim(),
+      request.user.id
+    );
+    if (released) {
+      this.realtime.publish("seat.updated");
+    }
+    return { success: true, released };
   }
 
   @Post("checkout")
@@ -213,8 +401,14 @@ export class BookingsController {
     }
 
     const chairIds = [...new Set((body.chairIds ?? []).map((c) => c.trim()).filter(Boolean))];
-    if (chairIds.length !== 1) {
-      throw new BadRequestException("Each person can book one seat at a time. Select exactly one chair.");
+    const maxSeats = getMaxSeatsPerBooking();
+    if (chairIds.length === 0) {
+      throw new BadRequestException("Select at least one available chair.");
+    }
+    if (chairIds.length > maxSeats) {
+      throw new BadRequestException(
+        `You can book up to ${maxSeats} seat${maxSeats === 1 ? "" : "s"} per booking.`
+      );
     }
 
     const foodInput = body.foodItems ?? [];
@@ -300,8 +494,19 @@ export class BookingsController {
         if (!table.active) {
           throw new ConflictException("This table is currently inactive.");
         }
-        if (chairs[0].chairNumber > table.seats) {
-          throw new ConflictException("This seat is no longer within the table’s capacity. Refresh and choose an open seat.");
+        if (chairs.some((c) => c.chairNumber > table.seats)) {
+          throw new ConflictException("One of the selected seats is no longer within the table’s capacity. Refresh and choose an open seat.");
+        }
+
+        const activeHolds = await this.seatHolds.getActiveHolds(chairIds);
+        const heldByOther = chairs.find((c) => {
+          const hold = activeHolds.get(c.id);
+          return hold && hold.userId !== request.user.id;
+        });
+        if (heldByOther) {
+          throw new ConflictException(
+            `Chair ${heldByOther.label} is temporarily held by another player. Please choose another seat.`
+          );
         }
 
         const alreadyBooked = await tx.seatBookingChair.findMany({
@@ -397,6 +602,7 @@ export class BookingsController {
         };
       });
 
+      await this.seatHolds.releaseChairs(chairIds);
       await this.invalidateAll();
       this.realtime.publish("seat.updated");
       this.realtime.publish("booking.updated");
@@ -416,6 +622,7 @@ export class BookingsController {
         totalFoodAmount: result.totalFoodAmount,
       });
 
+      const seatPrice = getSeatPrice(result.table.zone);
       return {
         success: true,
         booking: {
@@ -423,6 +630,8 @@ export class BookingsController {
           zone: result.table.zone,
           tableLabel: result.booking.tableLabel,
           chairs: result.chairLabels,
+          seatPrice,
+          totalSeatAmount: seatPrice * result.chairLabels.length,
           totalFoodAmount: result.totalFoodAmount,
         },
       };

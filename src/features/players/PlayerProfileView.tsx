@@ -12,7 +12,6 @@ import {
   FileText,
   Grid2x2,
   LayoutGrid,
-  Mail,
   MapPin,
   Phone,
   ShieldCheck,
@@ -310,14 +309,6 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
                   </p>
                   <p className="mt-1 font-mono font-medium text-[#49363A]">
                     {player.mobileNumber || "Not provided"}
-                  </p>
-                </div>
-                <div>
-                  <p className="flex items-center gap-1.5 text-xs text-[#806C6D]">
-                    <Mail className="h-3.5 w-3.5 text-[#B76E79]" /> Email
-                  </p>
-                  <p className="mt-1 truncate font-medium text-[#49363A]">
-                    {player.email || "Not provided"}
                   </p>
                 </div>
                 {canViewDocuments && panNumber && (
