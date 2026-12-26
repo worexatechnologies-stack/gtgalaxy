@@ -25,6 +25,7 @@ const DEMO_PLAYER_RECORD_IDS = new Set([
   "plr-11",
   "plr-12",
 ]);
+const SERVER_PLAYER_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export interface RegisterPlayerPayload {
   fullName: string;
@@ -172,7 +173,9 @@ export const usePlayersStore = create<PlayersState>()(
               settlementHistory: local.settlementHistory,
             };
           });
-          const localOnly = state.players.filter((p) => !serverById.has(p.id));
+          const localOnly = state.players.filter(
+            (p) => !serverById.has(p.id) && !SERVER_PLAYER_ID_PATTERN.test(p.id)
+          );
           return { players: [...mergedServer, ...localOnly] };
         }),
 

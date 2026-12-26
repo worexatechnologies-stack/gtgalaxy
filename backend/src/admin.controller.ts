@@ -388,13 +388,6 @@ export class AdminController {
       await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${id}::uuid FOR UPDATE`;
       const lockedMember = await tx.user.findUnique({ where: { id }, select: { id: true, role: true, phone: true } });
       if (!lockedMember || lockedMember.role !== "PLAYER") throw new NotFoundException("Member profile was not found.");
-      const [activeSeatBooking, activeTableRequest, openOrder] = await Promise.all([
-        tx.seatBooking.findFirst({ where: { userId: id, checkedOutAt: null }, select: { id: true } }),
-        tx.tableRequest.findFirst({ where: { userId: id, checkedOutAt: null, status: { in: ["PENDING_REVIEW", "APPROVED"] } }, select: { id: true } }),
-        tx.memberOrder.findFirst({ where: { userId: id, status: { not: "COMPLETED" } }, select: { id: true } }),
-      ]);
-      if (activeSeatBooking || activeTableRequest) throw new ConflictException("Check out or release this member’s active table booking before deleting the profile.");
-      if (openOrder) throw new ConflictException("Complete this member’s open food order before deleting the profile.");
 
       await tx.passwordReset.deleteMany({ where: { userId: id } });
       await tx.checkInAuditLog.deleteMany({ where: { memberId: id } });

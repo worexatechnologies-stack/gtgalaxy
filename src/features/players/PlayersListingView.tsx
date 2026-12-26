@@ -420,7 +420,7 @@ export function PlayersListingView() {
         isLoading={deleting}
         tone="danger"
         title="Delete this member profile?"
-        description={pendingDelete ? `This permanently deletes ${pendingDelete.fullName}’s profile, uploaded KYC documents, and stored booking and food-order history. Active bookings or open food orders must be cleared first. This cannot be undone.` : "This permanently deletes the member profile and associated records."}
+        description={pendingDelete ? `This permanently deletes ${pendingDelete.fullName}’s profile, uploaded KYC documents, table bookings, and all food-order history. Open orders will also be removed from the kitchen queue. This cannot be undone.` : "This permanently deletes the member profile and associated records."}
         confirmLabel="Delete profile"
       />
     </div>
