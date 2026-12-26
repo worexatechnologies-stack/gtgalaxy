@@ -62,6 +62,7 @@ export class BookingsController {
           bookedByUserId: string | null;
           bookedByName: string | null;
           bookedByPhotoUrl: string | null;
+          bookedByPhone: string | null;
           status: "AVAILABLE" | "BOOKED";
         }>;
       }>;
@@ -76,13 +77,13 @@ export class BookingsController {
         }),
         this.prisma.seatBookingChair.findMany({
           where: { activeKey: { not: null } },
-          include: { booking: { select: { userId: true, user: { select: { fullName: true, profilePhotoUrl: true } } } } },
+          include: { booking: { select: { userId: true, user: { select: { fullName: true, profilePhotoUrl: true, phone: true } } } } },
         }),
       ]);
 
       const bookedChairMap = new Map(activeLinks.map((link) => [
         link.chairId,
-        { userId: link.booking.userId, fullName: link.booking.user.fullName, profilePhotoUrl: link.booking.user.profilePhotoUrl },
+        { userId: link.booking.userId, fullName: link.booking.user.fullName, profilePhotoUrl: link.booking.user.profilePhotoUrl, phone: link.booking.user.phone },
       ]));
 
       cachedFloor = {
@@ -104,6 +105,7 @@ export class BookingsController {
               bookedByUserId: bookedBy?.userId ?? null,
               bookedByName: bookedBy?.fullName ?? null,
               bookedByPhotoUrl: bookedBy?.profilePhotoUrl ?? null,
+              bookedByPhone: bookedBy?.phone ?? null,
               status: bookedBy ? "BOOKED" : "AVAILABLE",
             };
           }),
@@ -166,6 +168,10 @@ export class BookingsController {
         bookedByUserId: c.bookedByUserId,
         bookedByName: c.bookedByName,
         bookedByPhotoUrl: c.bookedByPhotoUrl,
+        bookedByPhone:
+          request.user.role === "PLAYER" && c.bookedByUserId !== request.user.id
+            ? null
+            : c.bookedByPhone,
       })),
     }));
 

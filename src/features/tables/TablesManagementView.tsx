@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import Image from "next/image";
 import {
   Box,
@@ -61,6 +62,7 @@ type ReceptionBookingSummary = {
   userId: string;
   fullName: string;
   profilePhotoUrl: string | null;
+  phone: string;
   tableId: string;
   chairs: string[];
   checkInStatus: "PENDING" | "CHECKED_IN" | "CHECKED_OUT";
@@ -84,7 +86,7 @@ export function TablesManagementView() {
   const [tables, setTables] = React.useState<ClubTableRow[]>([]);
   const [floorMap, setFloorMap] = React.useState<Record<string, FloorTable>>({});
   const [occupantsByChair, setOccupantsByChair] = React.useState<
-    Record<string, { userId: string; fullName: string; profilePhotoUrl: string | null; checkedIn: boolean }>
+    Record<string, { userId: string; fullName: string; profilePhotoUrl: string | null; phone: string; checkedIn: boolean }>
   >({});
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
@@ -104,6 +106,7 @@ export function TablesManagementView() {
     userId: string;
     fullName: string;
     profilePhotoUrl: string | null;
+    phone: string;
     chairLabel: string;
     tableName: string;
     checkedIn: boolean;
@@ -160,7 +163,7 @@ export function TablesManagementView() {
       };
       const nextOccupants: Record<
         string,
-        { userId: string; fullName: string; profilePhotoUrl: string | null; checkedIn: boolean }
+        { userId: string; fullName: string; profilePhotoUrl: string | null; phone: string; checkedIn: boolean }
       > = {};
       for (const b of bookingsData.bookings ?? []) {
         if (b.checkInStatus === "CHECKED_OUT") continue;
@@ -169,6 +172,7 @@ export function TablesManagementView() {
             userId: b.userId,
             fullName: b.fullName,
             profilePhotoUrl: b.profilePhotoUrl,
+            phone: b.phone,
             checkedIn: b.checkInStatus === "CHECKED_IN",
           };
         }
@@ -733,7 +737,7 @@ export function TablesManagementView() {
                           <button
                             type="button"
                             disabled={!occupant?.userId}
-                            onClick={() => occupant && setMemberProfile({ userId: occupant.userId, fullName: occupant.fullName, profilePhotoUrl: occupant.profilePhotoUrl, chairLabel: label, tableName: previewTable.name, checkedIn: occupant.checkedIn })}
+                            onClick={() => occupant && setMemberProfile({ userId: occupant.userId, fullName: occupant.fullName, profilePhotoUrl: occupant.profilePhotoUrl, phone: occupant.phone, chairLabel: label, tableName: previewTable.name, checkedIn: occupant.checkedIn })}
                             className="inline-flex items-center gap-2 rounded-lg px-1.5 py-1 text-left font-bold text-[#244a3a] underline decoration-[#c99a4c] decoration-2 underline-offset-2 transition hover:bg-[#eaf0e9] disabled:no-underline disabled:opacity-60"
                           >
                             {occupant?.profilePhotoUrl ? (
@@ -813,8 +817,11 @@ export function TablesManagementView() {
               <div className="mt-5 grid grid-cols-2 gap-2 rounded-2xl border border-[#e8dcc5] bg-white/75 p-3 text-sm">
                 <span className="text-[#817766]">Table</span><span className="text-right font-semibold text-[#244a3a]">{memberProfile.tableName}</span>
                 <span className="border-t border-[#eee5d5] pt-2 text-[#817766]">Seat</span><span className="border-t border-[#eee5d5] pt-2 text-right font-semibold text-[#244a3a]">{memberProfile.chairLabel}</span>
+                <span className="border-t border-[#eee5d5] pt-2 text-[#817766]">Phone</span><span className="border-t border-[#eee5d5] pt-2 text-right font-semibold text-[#244a3a]">{memberProfile.phone ? <a href={`tel:+91${memberProfile.phone}`} className="hover:underline">+91 {memberProfile.phone}</a> : "Not provided"}</span>
               </div>
-              <p className="mt-3 text-center text-[11px] text-[#817766]">Member profile and active seat</p>
+              <Link href={`/players/${encodeURIComponent(memberProfile.userId)}`} className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-[#244a3a] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#183b32] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c99a4c]">
+                View full profile
+              </Link>
             </div>
           </div>
         </div>

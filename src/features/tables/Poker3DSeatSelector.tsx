@@ -5,8 +5,10 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { gsap } from "gsap";
+import Link from "next/link";
 import Image from "next/image";
 import { Armchair, Eye, RotateCcw, UserRound, X } from "lucide-react";
+import { useAuthStore } from "@/store";
 
 export type FloorChair = {
   id: string;
@@ -17,6 +19,7 @@ export type FloorChair = {
   bookedByUserId?: string | null;
   bookedByName?: string | null;
   bookedByPhotoUrl?: string | null;
+  bookedByPhone?: string | null;
 };
 
 export type FloorTable = {
@@ -225,14 +228,18 @@ export function Poker3DSeatSelector({
     bookedByUserId: string | null;
     bookedByName: string | null;
     bookedByPhotoUrl: string | null;
+    bookedByPhone: string | null;
   } | null>(null);
   const [memberProfile, setMemberProfile] = React.useState<{
     userId: string;
     name: string;
     photoUrl: string | null;
+    phone: string | null;
     chairLabel: string;
     tableName: string;
   } | null>(null);
+  const user = useAuthStore((state) => state.user);
+  const canViewFullProfile = ["SUPER_ADMIN", "ADMIN", "RECEPTIONIST"].includes(user?.role ?? "");
 
   const tablesRef = React.useRef(tables);
   const selectedRef = React.useRef(selectedChairIds);
@@ -715,6 +722,7 @@ export function Poker3DSeatSelector({
             liveChair.bookedByUserId ?? "",
             liveChair.bookedByName ?? "",
             liveChair.bookedByPhotoUrl ?? "",
+            liveChair.bookedByPhone ?? "",
           ].join(":");
           renderer.domElement.style.cursor =
             displayStatus === "AVAILABLE" || displayStatus === "SELECTED"
@@ -729,6 +737,7 @@ export function Poker3DSeatSelector({
               bookedByUserId: liveChair.bookedByUserId ?? null,
               bookedByName: liveChair.bookedByName ?? null,
               bookedByPhotoUrl: liveChair.bookedByPhotoUrl ?? null,
+              bookedByPhone: liveChair.bookedByPhone ?? null,
             });
           }
           return;
@@ -767,6 +776,7 @@ export function Poker3DSeatSelector({
           userId: liveChair.bookedByUserId,
           name: liveChair.bookedByName || "Club member",
           photoUrl: liveChair.bookedByPhotoUrl ?? null,
+          phone: liveChair.bookedByPhone ?? null,
           chairLabel: liveChair.label,
           tableName: liveTable.name,
         });
@@ -1083,6 +1093,7 @@ export function Poker3DSeatSelector({
                     userId: hoveredInfo.bookedByUserId,
                     name: hoveredInfo.bookedByName || "Club member",
                     photoUrl: hoveredInfo.bookedByPhotoUrl,
+                    phone: hoveredInfo.bookedByPhone,
                     chairLabel: hoveredInfo.label,
                     tableName: hoveredInfo.tableName,
                   });
@@ -1132,8 +1143,13 @@ export function Poker3DSeatSelector({
               <div className="mt-5 grid grid-cols-2 gap-2 rounded-2xl border border-[#e8dcc5] bg-white/75 p-3 text-sm">
                 <span className="text-[#817766]">Table</span><span className="text-right font-semibold text-[#244a3a]">{memberProfile.tableName}</span>
                 <span className="border-t border-[#eee5d5] pt-2 text-[#817766]">Seat</span><span className="border-t border-[#eee5d5] pt-2 text-right font-semibold text-[#244a3a]">{memberProfile.chairLabel}</span>
+                <span className="border-t border-[#eee5d5] pt-2 text-[#817766]">Phone</span><span className="border-t border-[#eee5d5] pt-2 text-right font-semibold text-[#244a3a]">{memberProfile.phone ? <a href={`tel:+91${memberProfile.phone}`} className="hover:underline">+91 {memberProfile.phone}</a> : "Not provided"}</span>
               </div>
-              <p className="mt-3 text-center text-[11px] text-[#817766]">Active booking · Profile photo and name</p>
+              {canViewFullProfile && (
+                <Link href={`/players/${encodeURIComponent(memberProfile.userId)}`} className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-[#244a3a] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#183b32] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c99a4c]">
+                  View full profile
+                </Link>
+              )}
             </div>
           </div>
         </div>
