@@ -92,7 +92,7 @@ export class BookingsController {
           stakes: t.stakes,
           seats: t.seats,
           active: t.active,
-          chairs: t.chairs.map((c) => {
+          chairs: t.chairs.filter((c) => c.chairNumber <= t.seats).map((c) => {
             const bookedByUserId = bookedChairMap.get(c.id) ?? null;
             return {
               id: c.id,
@@ -285,6 +285,9 @@ export class BookingsController {
         const table = chairs[0].table;
         if (!table.active) {
           throw new ConflictException("This table is currently inactive.");
+        }
+        if (chairs[0].chairNumber > table.seats) {
+          throw new ConflictException("This seat is no longer within the table’s capacity. Refresh and choose an open seat.");
         }
 
         const alreadyBooked = await tx.seatBookingChair.findMany({

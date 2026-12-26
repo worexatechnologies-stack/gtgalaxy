@@ -64,41 +64,21 @@ export const ZONE_TABLES = [
 ];
 
 export async function ensureFloorPlanSeeded(prisma: PrismaClient) {
-  await Promise.all(
-    ZONE_TABLES.map((t) =>
-      prisma.clubTable.upsert({
-        where: { id: t.id },
-        create: t,
-        update: {
-          zone: t.zone,
-          seats: 7,
-          number: t.number,
-          name: t.name,
-          stakes: t.stakes,
-        },
-      })
-    )
-  );
+  if ((await prisma.clubTable.count()) === 0) {
+    await prisma.clubTable.createMany({ data: ZONE_TABLES, skipDuplicates: true });
+  }
 
-  const chairRows: {
-    id: string;
-    tableId: string;
-    chairNumber: number;
-    label: string;
-  }[] = [];
-  for (const t of ZONE_TABLES) {
-    for (let c = 1; c <= 7; c += 1) {
-      const label = `${t.number}-C${c}`;
-      chairRows.push({ id: label, tableId: t.id, chairNumber: c, label });
+  const tables = await prisma.clubTable.findMany({
+    select: { id: true, number: true, seats: true },
+  });
+  for (const table of tables) {
+    const chairRows = Array.from({ length: table.seats }, (_, index) => {
+      const chairNumber = index + 1;
+      const label = `${table.number}-C${chairNumber}`;
+      return { id: label, tableId: table.id, chairNumber, label };
+    });
+    if (chairRows.length) {
+      await prisma.tableChair.createMany({ data: chairRows, skipDuplicates: true });
     }
   }
-  await Promise.all(
-    chairRows.map((ch) =>
-      prisma.tableChair.upsert({
-        where: { id: ch.id },
-        create: ch,
-        update: { label: ch.label },
-      })
-    )
-  );
 }

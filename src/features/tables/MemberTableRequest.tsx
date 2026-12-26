@@ -663,9 +663,7 @@ export function MemberTableRequest({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <CardTitle id="zone-booking-heading" className="text-base text-[#49363A]">
-                      {zone === "VIP"
-                        ? "VIP Zone — 1 Royal Table (7 Chairs)"
-                        : "Normal Zone — 5 Tables (35 Chairs)"}
+                      {zone === "VIP" ? "VIP Zone" : "Normal Zone"} — {activeTables.length} table{activeTables.length === 1 ? "" : "s"} ({activeTables.reduce((sum, table) => sum + table.seats, 0)} seats)
                     </CardTitle>
                     <CardDescription className="text-xs text-[#806C6D]">
                       Choose one available chair in 3D or use the quick buttons below.

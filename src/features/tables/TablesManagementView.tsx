@@ -6,10 +6,13 @@ import {
   Crown,
   Eye,
   Grid2x2,
+  Pencil,
+  Plus,
   Power,
   RefreshCw,
   Search,
   Spade,
+  Trash2,
   Users,
   X,
 } from "lucide-react";
@@ -18,9 +21,11 @@ import {
   Button,
   Card,
   CardContent,
+  ConfirmDialog,
   EmptyState,
   Input,
   LoadingState,
+  Modal,
   PageHeader,
   Select,
   StatusBadge,
@@ -57,11 +62,20 @@ type ReceptionBookingSummary = {
   checkInStatus: "PENDING" | "CHECKED_IN" | "CHECKED_OUT";
 };
 
+type TableEditorForm = {
+  name: string;
+  zone: "VIP" | "NORMAL";
+  game: string;
+  stakes: string;
+  seats: number;
+};
+
 export function TablesManagementView() {
   const user = useAuthStore((s) => s.user);
   const hydrated = useAuthStore((s) => s.hasHydrated);
+  const isSuperAdmin = user?.role === "SUPER_ADMIN";
   const canManage =
-    user?.role === "SUPER_ADMIN" || user?.role === "RECEPTIONIST";
+    isSuperAdmin || user?.role === "RECEPTIONIST";
 
   const [tables, setTables] = React.useState<ClubTableRow[]>([]);
   const [floorMap, setFloorMap] = React.useState<Record<string, FloorTable>>({});
@@ -82,6 +96,19 @@ export function TablesManagementView() {
     null
   );
   const [show3D, setShow3D] = React.useState(false);
+  const [tableEditor, setTableEditor] = React.useState<
+    { mode: "create" } | { mode: "edit"; table: ClubTableRow } | null
+  >(null);
+  const [tableForm, setTableForm] = React.useState<TableEditorForm>({
+    name: "",
+    zone: "NORMAL",
+    game: "Texas Hold’em",
+    stakes: "Normal",
+    seats: 7,
+  });
+  const [savingTable, setSavingTable] = React.useState(false);
+  const [deleteTable, setDeleteTable] = React.useState<ClubTableRow | null>(null);
+  const [deletingTable, setDeletingTable] = React.useState(false);
 
   const load = React.useCallback(async () => {
     const [tablesRes, floorRes, bookingsRes] = await Promise.all([
@@ -210,6 +237,58 @@ export function TablesManagementView() {
     }
   };
 
+  const openCreateTable = () => {
+    setTableForm({ name: "", zone: "NORMAL", game: "Texas Hold’em", stakes: "Normal", seats: 7 });
+    setTableEditor({ mode: "create" });
+  };
+
+  const openEditTable = (table: ClubTableRow) => {
+    setTableForm({ name: table.name, zone: table.zone, game: table.game, stakes: table.stakes, seats: table.seats });
+    setTableEditor({ mode: "edit", table });
+  };
+
+  const saveTable = async () => {
+    const editor = tableEditor;
+    if (!isSuperAdmin || !editor) return;
+    setSavingTable(true);
+    try {
+      const isCreate = editor.mode === "create";
+      const url = isCreate ? "/api/club-tables" : `/api/club-tables/${editor.table.id}`;
+      const response = await fetch(url, {
+        method: isCreate ? "POST" : "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(tableForm),
+      });
+      const result = await response.json() as { error?: string; table?: { number: string } };
+      if (!response.ok) throw new Error(result.error || "Could not save table settings.");
+      setTableEditor(null);
+      await load();
+      toast.success(isCreate ? `Added ${result.table?.number ?? "table"}.` : "Table settings saved.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save table settings.");
+    } finally {
+      setSavingTable(false);
+    }
+  };
+
+  const confirmDeleteTable = async () => {
+    if (!isSuperAdmin || !deleteTable) return;
+    setDeletingTable(true);
+    try {
+      const response = await fetch(`/api/club-tables/${deleteTable.id}`, { method: "DELETE" });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error || "Could not delete this table.");
+      const deletedName = deleteTable.name;
+      setDeleteTable(null);
+      await load();
+      toast.success(`${deletedName} deleted.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not delete this table.");
+    } finally {
+      setDeletingTable(false);
+    }
+  };
+
   const totals = React.useMemo(() => {
     const activeTables = tables.filter((t) => t.active).length;
     const totalSeats = tables.reduce((sum, t) => sum + t.seats, 0);
@@ -273,15 +352,18 @@ export function TablesManagementView() {
           />
         }
         actions={
-          <Button
-            variant="outline"
-            size="sm"
-            isLoading={refreshing}
-            leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-            onClick={() => void handleRefresh()}
-          >
-            Refresh
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {isSuperAdmin && <Button variant="primary" size="sm" leftIcon={<Plus className="h-3.5 w-3.5" />} onClick={openCreateTable}>Add table</Button>}
+            <Button
+              variant="outline"
+              size="sm"
+              isLoading={refreshing}
+              leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+              onClick={() => void handleRefresh()}
+            >
+              Refresh
+            </Button>
+          </div>
         }
       />
 
@@ -296,7 +378,7 @@ export function TablesManagementView() {
         <SummaryCard
           title="Total Chairs"
           value={totals.totalSeats}
-          subtitle="7 chairs per table"
+          subtitle={`Across ${totals.totalTables} configured tables`}
           icon={<Spade className="h-4 w-4" />}
         />
         <SummaryCard
@@ -377,7 +459,7 @@ export function TablesManagementView() {
       {filteredTables.length === 0 ? (
         <EmptyState
           title="No tables match your filters"
-          description="Clear search or zone filters to view all 6 club tables."
+          description="Clear search and filters to view all configured tables."
           action={
             <Button
               variant="outline"
@@ -501,7 +583,7 @@ export function TablesManagementView() {
                   </div>
 
                   {/* Footer Actions */}
-                  <div className="flex items-center gap-2 border-t border-[#E8D5CF] pt-3.5">
+                  <div className="flex flex-wrap items-center gap-2 border-t border-[#E8D5CF] pt-3.5">
                     <Button
                       variant="primary"
                       size="sm"
@@ -517,13 +599,17 @@ export function TablesManagementView() {
                     <Button
                       variant="outline"
                       size="sm"
-                      disabled={Boolean(togglingId)}
+                      disabled={Boolean(togglingId || savingTable || deletingTable)}
                       isLoading={isBusy}
                       leftIcon={<Power className="h-3.5 w-3.5" />}
                       onClick={() => void handleToggleTable(table)}
                     >
                       {table.active ? "Pause" : "Activate"}
                     </Button>
+                    {isSuperAdmin && <>
+                      <Button variant="outline" size="sm" disabled={Boolean(togglingId || savingTable || deletingTable)} leftIcon={<Pencil className="h-3.5 w-3.5" />} onClick={() => openEditTable(table)}>Edit</Button>
+                      <Button variant="danger" size="sm" disabled={Boolean(togglingId || savingTable || deletingTable || tables.length <= 1)} leftIcon={<Trash2 className="h-3.5 w-3.5" />} title={tables.length <= 1 ? "Keep at least one table configured" : undefined} onClick={() => setDeleteTable(table)}>Delete</Button>
+                    </>}
                   </div>
                 </CardContent>
               </Card>
@@ -649,6 +735,41 @@ export function TablesManagementView() {
           </div>
         </div>
       )}
+      <Modal
+        open={Boolean(tableEditor)}
+        onClose={() => { if (!savingTable) setTableEditor(null); }}
+        title={tableEditor?.mode === "create" ? "Add table" : "Edit table settings"}
+        description="Set the table details and seat capacity. Each table supports 2–12 seats."
+        closeOnBackdropClick={!savingTable}
+        footer={
+          <>
+            <Button variant="outline" disabled={savingTable} onClick={() => setTableEditor(null)}>Cancel</Button>
+            <Button variant="primary" isLoading={savingTable} disabled={!tableForm.name.trim() || !tableForm.game.trim() || !tableForm.stakes.trim() || tableForm.seats < 2 || tableForm.seats > 12} onClick={() => void saveTable()}>{tableEditor?.mode === "create" ? "Add table" : "Save changes"}</Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          {tableEditor?.mode === "edit" && <div className="rounded-lg border border-[#E8D5CF] bg-[#F5EBDD]/60 px-3 py-2 text-xs"><span className="text-[#806C6D]">Table code: </span><span className="font-mono font-semibold text-[#49363A]">{tableEditor.table.number}</span></div>}
+          <Input label="Table name" required maxLength={60} value={tableForm.name} onChange={(event) => setTableForm((form) => ({ ...form, name: event.target.value }))} placeholder="Example: VIP Table 2" />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Select label="Zone" value={tableForm.zone} onChange={(event) => setTableForm((form) => ({ ...form, zone: event.target.value as "VIP" | "NORMAL" }))} options={[{ value: "NORMAL", label: "Normal" }, { value: "VIP", label: "VIP" }]} />
+            <Input label="Seats" required type="number" min={2} max={12} value={String(tableForm.seats)} helperText="Between 2 and 12" onChange={(event) => setTableForm((form) => ({ ...form, seats: Number(event.target.value) }))} />
+          </div>
+          <Input label="Game" required maxLength={80} value={tableForm.game} onChange={(event) => setTableForm((form) => ({ ...form, game: event.target.value }))} placeholder="Example: Texas Hold’em" />
+          <Input label="Stakes" required maxLength={50} value={tableForm.stakes} onChange={(event) => setTableForm((form) => ({ ...form, stakes: event.target.value }))} placeholder="Example: 1/2" />
+          {tableEditor?.mode === "edit" && <p className="rounded-lg bg-[#FFF8F0] p-3 text-xs leading-relaxed text-[#806C6D]">Table name, zone, game, and stakes can be changed after current bookings are checked out. Reducing seats also requires the removed seats to be empty.</p>}
+        </div>
+      </Modal>
+      <ConfirmDialog
+        open={Boolean(deleteTable)}
+        onClose={() => { if (!deletingTable) setDeleteTable(null); }}
+        onConfirm={() => void confirmDeleteTable()}
+        isLoading={deletingTable}
+        tone="danger"
+        title="Delete this table?"
+        description={deleteTable ? `This permanently deletes ${deleteTable.name} (${deleteTable.number}) and its saved booking and check-in history. Everyone must be checked out first. At least one table must remain configured. This cannot be undone.` : "This permanently deletes this table and its saved history."}
+        confirmLabel="Delete table"
+      />
     </div>
   );
 }
