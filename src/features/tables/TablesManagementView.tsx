@@ -116,6 +116,7 @@ export function TablesManagementView() {
     profilePhotoUrl: string | null;
     phone: string;
     bookingId: string;
+    chairId: string;
     chairLabel: string;
     tableName: string;
     checkedIn: boolean;
@@ -130,6 +131,8 @@ export function TablesManagementView() {
   const [savingStaffBooking, setSavingStaffBooking] = React.useState(false);
   const [cancelBookingTarget, setCancelBookingTarget] = React.useState<{ id: string; fullName: string } | null>(null);
   const [cancellingBooking, setCancellingBooking] = React.useState(false);
+  const [unbookSeatTarget, setUnbookSeatTarget] = React.useState<{ bookingId: string; chairId: string; chairLabel: string; fullName: string } | null>(null);
+  const [unbookingSeat, setUnbookingSeat] = React.useState(false);
   const [maxSeatsPerBooking, setMaxSeatsPerBooking] = React.useState(4);
   const [tableEditor, setTableEditor] = React.useState<
     { mode: "create" } | { mode: "edit"; table: ClubTableRow } | null
@@ -437,6 +440,33 @@ export function TablesManagementView() {
       toast.error(error instanceof Error ? error.message : "Could not cancel this booking.");
     } finally {
       setCancellingBooking(false);
+    }
+  };
+
+  const handleUnbookSeat = async () => {
+    if (!unbookSeatTarget) return;
+    setUnbookingSeat(true);
+    try {
+      const response = await fetch(
+        `/api/bookings/${encodeURIComponent(unbookSeatTarget.bookingId)}/chairs/${encodeURIComponent(unbookSeatTarget.chairId)}`,
+        { method: "DELETE" }
+      );
+      const result = await response.json() as { error?: string; remainingSeats?: number };
+      if (!response.ok) throw new Error(result.error || "Could not unbook this seat.");
+      toast.success(
+        result.remainingSeats
+          ? result.remainingSeats === 1
+            ? `Unbooked ${unbookSeatTarget.chairLabel} for ${unbookSeatTarget.fullName}. Their other seat remains booked.`
+            : `Unbooked ${unbookSeatTarget.chairLabel} for ${unbookSeatTarget.fullName}. Their ${result.remainingSeats} other seats remain booked.`
+          : `Unbooked ${unbookSeatTarget.chairLabel} for ${unbookSeatTarget.fullName}. No seats remain on this booking.`
+      );
+      setUnbookSeatTarget(null);
+      setMemberProfile(null);
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not unbook this seat.");
+    } finally {
+      setUnbookingSeat(false);
     }
   };
 
@@ -843,8 +873,11 @@ export function TablesManagementView() {
                         <span className="flex items-center gap-2">
                           <button
                             type="button"
-                            disabled={!occupant?.userId}
-                            onClick={() => occupant && setMemberProfile({ bookingId: occupant.bookingId, userId: occupant.userId, fullName: occupant.fullName, profilePhotoUrl: occupant.profilePhotoUrl, phone: occupant.phone, chairLabel: label, tableName: previewTable.name, checkedIn: occupant.checkedIn })}
+                            disabled={!occupant?.userId || !previewFloorTable?.chairs.some((chair) => chair.label === label)}
+                            onClick={() => {
+                              const chairId = previewFloorTable?.chairs.find((chair) => chair.label === label)?.id;
+                              if (occupant && chairId) setMemberProfile({ bookingId: occupant.bookingId, chairId, userId: occupant.userId, fullName: occupant.fullName, profilePhotoUrl: occupant.profilePhotoUrl, phone: occupant.phone, chairLabel: label, tableName: previewTable.name, checkedIn: occupant.checkedIn });
+                            }}
                             className="inline-flex items-center gap-2 rounded-lg px-1.5 py-1 text-left font-bold text-[#244a3a] underline decoration-[#c99a4c] decoration-2 underline-offset-2 transition hover:bg-[#eaf0e9] disabled:no-underline disabled:opacity-60"
                           >
                             {occupant?.profilePhotoUrl ? (
@@ -860,6 +893,18 @@ export function TablesManagementView() {
                             }
                             variant={occupant?.checkedIn ? "success" : "gold"}
                           />
+                          {isSuperAdmin && occupant?.userId && previewFloorTable?.chairs.some((chair) => chair.label === label) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const chairId = previewFloorTable.chairs.find((chair) => chair.label === label)?.id;
+                                if (chairId) setUnbookSeatTarget({ bookingId: occupant.bookingId, chairId, chairLabel: label, fullName: occupant.fullName });
+                              }}
+                              className="rounded-lg border border-[#c73543]/35 bg-[#fff1f2] px-2.5 py-1.5 text-[11px] font-bold text-[#a52f3c] transition hover:bg-[#ffe4e6]"
+                            >
+                              Unbook seat
+                            </button>
+                          )}
                         </span>
                       </li>
                     );
@@ -1026,7 +1071,17 @@ export function TablesManagementView() {
         tone="danger"
         title="Cancel this table booking?"
         description={cancelBookingTarget ? `This releases the active seat booking for ${cancelBookingTarget.fullName}. If they are checked in, they will be checked out as part of cancellation.` : "This releases the member’s active seat booking."}
-        confirmLabel="Cancel booking"
+        confirmLabel="Cancel whole booking"
+      />
+      <ConfirmDialog
+        open={Boolean(unbookSeatTarget)}
+        onClose={() => { if (!unbookingSeat) setUnbookSeatTarget(null); }}
+        onConfirm={() => void handleUnbookSeat()}
+        isLoading={unbookingSeat}
+        tone="danger"
+        title="Unbook this seat?"
+        description={unbookSeatTarget ? `This releases ${unbookSeatTarget.chairLabel} for ${unbookSeatTarget.fullName}. Their other booked seats will remain assigned. If this is their last seat, their booking will be cancelled.` : "This releases only the selected seat from the member’s booking."}
+        confirmLabel="Unbook seat"
       />
       {memberProfile && (
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#15241f]/55 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={`${memberProfile.fullName} profile`} onClick={() => setMemberProfile(null)}>
@@ -1053,16 +1108,28 @@ export function TablesManagementView() {
                 View full profile
               </Link>
               {isSuperAdmin && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCancelBookingTarget({ id: memberProfile.bookingId, fullName: memberProfile.fullName });
-                    setMemberProfile(null);
-                  }}
-                  className="mt-2 inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-[#c73543]/35 bg-[#fff1f2] px-4 py-2.5 text-sm font-bold text-[#a52f3c] transition hover:bg-[#ffe4e6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c73543]"
-                >
-                  Cancel table booking
-                </button>
+                <div className="mt-2 grid grid-cols-1 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUnbookSeatTarget({ bookingId: memberProfile.bookingId, chairId: memberProfile.chairId, chairLabel: memberProfile.chairLabel, fullName: memberProfile.fullName });
+                      setMemberProfile(null);
+                    }}
+                    className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-[#c73543]/35 bg-[#fff1f2] px-4 py-2.5 text-sm font-bold text-[#a52f3c] transition hover:bg-[#ffe4e6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c73543]"
+                  >
+                    Unbook this seat
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCancelBookingTarget({ id: memberProfile.bookingId, fullName: memberProfile.fullName });
+                      setMemberProfile(null);
+                    }}
+                    className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-[#c73543]/35 bg-white px-4 py-2.5 text-sm font-bold text-[#a52f3c] transition hover:bg-[#fff1f2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c73543]"
+                  >
+                    Cancel whole booking
+                  </button>
+                </div>
               )}
             </div>
           </div>

@@ -849,4 +849,68 @@ export class BookingsController {
     this.realtime.publish("table.requests.updated");
     return { success: true };
   }
+
+  @Delete(":id/chairs/:chairId")
+  @Roles("SUPER_ADMIN")
+  async unbookSeat(
+    @Param("id") id: string,
+    @Param("chairId") chairId: string,
+    @Req() request: AuthRequest
+  ) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+      throw new BadRequestException("Select a valid booking.");
+    }
+
+    const lockKeys = [`lock:booking:${id}`, `lock:chair:${chairId}`];
+    const lockToken = await this.cache.acquireLocks(lockKeys, 10_000);
+    if (!lockToken) {
+      throw new ConflictException("This booking is being updated. Refresh and try again.");
+    }
+
+    try {
+      const result = await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "SeatBooking" WHERE id = ${id}::uuid FOR UPDATE`;
+        const booking = await tx.seatBooking.findUnique({
+          where: { id },
+          select: { id: true, checkedOutAt: true, user: { select: { fullName: true } } },
+        });
+        if (!booking) throw new NotFoundException("Booking was not found.");
+        if (booking.checkedOutAt) throw new ConflictException("This booking is already cancelled or checked out.");
+
+        const seat = await tx.seatBookingChair.findFirst({
+          where: { bookingId: id, chairId, activeKey: { not: null } },
+          select: { chairLabel: true },
+        });
+        if (!seat) throw new NotFoundException("This seat is not actively booked on this booking.");
+
+        const released = await tx.seatBookingChair.deleteMany({
+          where: { bookingId: id, chairId, activeKey: { not: null } },
+        });
+        if (!released.count) throw new ConflictException("This seat was already unbooked.");
+
+        const remainingSeats = await tx.seatBookingChair.count({
+          where: { bookingId: id, activeKey: { not: null } },
+        });
+        if (remainingSeats === 0) {
+          await tx.seatBooking.updateMany({
+            where: { id, checkedOutAt: null },
+            data: { status: "REJECTED", checkedOutAt: new Date(), checkedOutBy: request.user.id },
+          });
+        }
+        return {
+          memberName: booking.user.fullName || "Club Member",
+          chairLabel: seat.chairLabel,
+          remainingSeats,
+        };
+      });
+
+      await this.invalidateAll();
+      this.realtime.publish("seat.updated");
+      this.realtime.publish("booking.updated");
+      this.realtime.publish("table.requests.updated");
+      return { success: true, ...result };
+    } finally {
+      await this.cache.releaseLocks(lockKeys, lockToken);
+    }
+  }
 }
