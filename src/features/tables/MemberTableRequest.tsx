@@ -129,7 +129,7 @@ export function MemberTableRequest({
   const [loading, setLoading] = React.useState(true);
   const [submitting, setSubmitting] = React.useState(false);
   const [cancellingId, setCancellingId] = React.useState("");
-  const [showBooked3D, setShowBooked3D] = React.useState(false);
+  const [showBooked3D, setShowBooked3D] = React.useState(true);
   const [loadError, setLoadError] = React.useState(false);
 
   const onDataChangeRef = React.useRef(onDataChange);

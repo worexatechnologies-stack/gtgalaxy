@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Image from "next/image";
 import {
   Box,
   Crown,
@@ -14,6 +15,7 @@ import {
   Spade,
   Trash2,
   Users,
+  UserRound,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -56,7 +58,9 @@ type ClubTableRow = {
 
 type ReceptionBookingSummary = {
   id: string;
+  userId: string;
   fullName: string;
+  profilePhotoUrl: string | null;
   tableId: string;
   chairs: string[];
   checkInStatus: "PENDING" | "CHECKED_IN" | "CHECKED_OUT";
@@ -80,7 +84,7 @@ export function TablesManagementView() {
   const [tables, setTables] = React.useState<ClubTableRow[]>([]);
   const [floorMap, setFloorMap] = React.useState<Record<string, FloorTable>>({});
   const [occupantsByChair, setOccupantsByChair] = React.useState<
-    Record<string, { fullName: string; checkedIn: boolean }>
+    Record<string, { userId: string; fullName: string; profilePhotoUrl: string | null; checkedIn: boolean }>
   >({});
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
@@ -95,7 +99,15 @@ export function TablesManagementView() {
   const [previewTable, setPreviewTable] = React.useState<ClubTableRow | null>(
     null
   );
-  const [show3D, setShow3D] = React.useState(false);
+  const [show3D, setShow3D] = React.useState(true);
+  const [memberProfile, setMemberProfile] = React.useState<{
+    userId: string;
+    fullName: string;
+    profilePhotoUrl: string | null;
+    chairLabel: string;
+    tableName: string;
+    checkedIn: boolean;
+  } | null>(null);
   const [tableEditor, setTableEditor] = React.useState<
     { mode: "create" } | { mode: "edit"; table: ClubTableRow } | null
   >(null);
@@ -148,13 +160,15 @@ export function TablesManagementView() {
       };
       const nextOccupants: Record<
         string,
-        { fullName: string; checkedIn: boolean }
+        { userId: string; fullName: string; profilePhotoUrl: string | null; checkedIn: boolean }
       > = {};
       for (const b of bookingsData.bookings ?? []) {
         if (b.checkInStatus === "CHECKED_OUT") continue;
         for (const chairLabel of b.chairs ?? []) {
           nextOccupants[chairLabel] = {
+            userId: b.userId,
             fullName: b.fullName,
+            profilePhotoUrl: b.profilePhotoUrl,
             checkedIn: b.checkInStatus === "CHECKED_IN",
           };
         }
@@ -509,7 +523,7 @@ export function TablesManagementView() {
                             {table.zone === "VIP" ? "VIP Zone" : "Normal Zone"}
                           </span>
                         </div>
-                        <h3 className="mt-2 text-lg font-semibold text-[#49363A]">
+                        <h3 className="mt-2 text-lg font-bold tracking-tight text-[#244a3a] decoration-[#c99a4c] decoration-2 underline-offset-4">
                           {table.name}
                         </h3>
                       </div>
@@ -560,7 +574,7 @@ export function TablesManagementView() {
                             key={chair.id}
                             type="button"
                             onClick={() => {
-                              setShow3D(false);
+                              setShow3D(true);
                               setPreviewTable(table);
                             }}
                             title={
@@ -571,7 +585,7 @@ export function TablesManagementView() {
                             className={cn(
                               "inline-flex h-7 min-w-8 items-center justify-center rounded-md border px-1.5 font-mono text-[10px] font-bold transition cursor-pointer",
                               isBooked
-                                ? "border-[#92505B] bg-[#B76E79] text-white"
+                                ? "border-[#8d2631] bg-[#c73543] text-white shadow-[0_2px_10px_-3px_rgba(199,53,67,0.8)]"
                                 : "border-[#B76E79] bg-white text-[#92505B] hover:bg-[#F5EBDD]"
                             )}
                           >
@@ -590,7 +604,7 @@ export function TablesManagementView() {
                       className="flex-1"
                       leftIcon={<Eye className="h-3.5 w-3.5" />}
                       onClick={() => {
-                        setShow3D(false);
+                        setShow3D(true);
                         setPreviewTable(table);
                       }}
                     >
@@ -716,9 +730,19 @@ export function TablesManagementView() {
                           </span>
                         </span>
                         <span className="flex items-center gap-2">
-                          <span className="text-[#49363A]">
-                            {occupant?.fullName ?? "Booked Guest"}
-                          </span>
+                          <button
+                            type="button"
+                            disabled={!occupant?.userId}
+                            onClick={() => occupant && setMemberProfile({ userId: occupant.userId, fullName: occupant.fullName, profilePhotoUrl: occupant.profilePhotoUrl, chairLabel: label, tableName: previewTable.name, checkedIn: occupant.checkedIn })}
+                            className="inline-flex items-center gap-2 rounded-lg px-1.5 py-1 text-left font-bold text-[#244a3a] underline decoration-[#c99a4c] decoration-2 underline-offset-2 transition hover:bg-[#eaf0e9] disabled:no-underline disabled:opacity-60"
+                          >
+                            {occupant?.profilePhotoUrl ? (
+                              <Image src={occupant.profilePhotoUrl} alt="" width={28} height={28} unoptimized className="h-7 w-7 rounded-full border border-[#d8b66f] object-cover" />
+                            ) : (
+                              <span className="grid h-7 w-7 place-items-center rounded-full bg-[#e7eee7] text-[#42624e]"><UserRound className="h-4 w-4" /></span>
+                            )}
+                            <span>{occupant?.fullName ?? "Booked Guest"}</span>
+                          </button>
                           <StatusBadge
                             label={
                               occupant?.checkedIn ? "Checked In" : "Booked"
@@ -770,6 +794,31 @@ export function TablesManagementView() {
         description={deleteTable ? `This permanently deletes ${deleteTable.name} (${deleteTable.number}) and its saved booking and check-in history. Everyone must be checked out first. At least one table must remain configured. This cannot be undone.` : "This permanently deletes this table and its saved history."}
         confirmLabel="Delete table"
       />
+      {memberProfile && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#15241f]/55 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={`${memberProfile.fullName} profile`} onClick={() => setMemberProfile(null)}>
+          <div className="relative w-full max-w-sm overflow-hidden rounded-3xl border border-[#d8b66f] bg-[#fffaf0] shadow-[0_28px_90px_-25px_rgba(11,27,21,0.7)]" onClick={(event) => event.stopPropagation()}>
+            <div className="h-24 bg-gradient-to-br from-[#183b32] via-[#285542] to-[#bd9148]" />
+            <button type="button" aria-label="Close member profile" onClick={() => setMemberProfile(null)} className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-[#fffaf0]/90 text-[#244a3a] shadow-md transition hover:rotate-90 hover:bg-white"><X className="h-4 w-4" /></button>
+            <div className="px-6 pb-6">
+              <div className="-mt-12 flex items-end justify-between">
+                {memberProfile.profilePhotoUrl ? (
+                  <Image src={memberProfile.profilePhotoUrl} alt={`${memberProfile.fullName} profile`} width={88} height={88} unoptimized className="h-[88px] w-[88px] rounded-full border-4 border-[#fffaf0] object-cover shadow-lg" />
+                ) : (
+                  <div className="grid h-[88px] w-[88px] place-items-center rounded-full border-4 border-[#fffaf0] bg-[#e8eee5] text-[#42624e] shadow-lg"><UserRound className="h-10 w-10" /></div>
+                )}
+                <StatusBadge label={memberProfile.checkedIn ? "Checked In" : "Booked"} variant={memberProfile.checkedIn ? "success" : "gold"} />
+              </div>
+              <p className="mt-4 text-[10px] font-bold uppercase tracking-[0.2em] text-[#96733c]">GT Galaxy member</p>
+              <h2 className="mt-1 text-2xl font-bold tracking-tight text-[#244a3a]">{memberProfile.fullName}</h2>
+              <div className="mt-5 grid grid-cols-2 gap-2 rounded-2xl border border-[#e8dcc5] bg-white/75 p-3 text-sm">
+                <span className="text-[#817766]">Table</span><span className="text-right font-semibold text-[#244a3a]">{memberProfile.tableName}</span>
+                <span className="border-t border-[#eee5d5] pt-2 text-[#817766]">Seat</span><span className="border-t border-[#eee5d5] pt-2 text-right font-semibold text-[#244a3a]">{memberProfile.chairLabel}</span>
+              </div>
+              <p className="mt-3 text-center text-[11px] text-[#817766]">Member profile and active seat</p>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

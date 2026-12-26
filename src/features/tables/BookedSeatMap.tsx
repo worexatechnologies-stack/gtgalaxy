@@ -183,16 +183,16 @@ export function BookedSeatMap({
                   r={isHighlighted ? 19 : 16}
                   fill={
                     isHighlighted
-                      ? "#B76E79"
+                      ? "#C73543"
                       : isOtherBooked
-                        ? "#E8D5CF"
+                        ? "#E56870"
                         : "#FFFFFF"
                   }
                   stroke={
                     isHighlighted
-                      ? "#92505B"
+                      ? "#8D2631"
                       : isOtherBooked
-                        ? "#A18B8C"
+                        ? "#C73543"
                         : "#B76E79"
                   }
                   strokeWidth={isHighlighted ? 2.5 : 1.75}
@@ -205,7 +205,7 @@ export function BookedSeatMap({
                     isHighlighted
                       ? "#FFFFFF"
                       : isOtherBooked
-                        ? "#806C6D"
+                        ? "#FFFFFF"
                         : "#49363A"
                   }
                   fontSize={isHighlighted ? 11.5 : 10.5}
@@ -223,7 +223,7 @@ export function BookedSeatMap({
       {/* Legend */}
       <div className="flex flex-wrap items-center justify-center gap-4 text-[11px] font-medium text-[#806C6D]">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-3 w-3 rounded-full border border-[#92505B] bg-[#B76E79] ring-2 ring-[#E8C6BE]" />
+          <span className="h-3 w-3 rounded-full border border-[#8D2631] bg-[#C73543] ring-2 ring-[#F2C5C8]" />
           <span className="font-semibold text-[#49363A]">
             {highlightLegendLabel}
           </span>
@@ -233,7 +233,7 @@ export function BookedSeatMap({
           Open
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full border border-[#A18B8C] bg-[#E8D5CF]" />
+          <span className="h-2.5 w-2.5 rounded-full border border-[#C73543] bg-[#E56870]" />
           Other Booked
         </span>
       </div>

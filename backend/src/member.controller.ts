@@ -142,7 +142,17 @@ export class MemberController {
   )
   async getProfilePhoto(@Req() request: AuthRequest, @Param("userId") userId: string) {
     if (request.user.role === "PLAYER" && request.user.id !== userId) {
-      throw new ForbiddenException("You can only view your own profile photo.");
+      const hasActiveSeat = await this.prisma.seatBooking.findFirst({
+        where: {
+          userId,
+          checkedOutAt: null,
+          chairs: { some: { activeKey: { not: null } } },
+        },
+        select: { id: true },
+      });
+      if (!hasActiveSeat) {
+        throw new ForbiddenException("You can view another member’s photo while they have an active seat booking.");
+      }
     }
     const diskPath = join(PROFILE_UPLOAD_DIR, `${userId}.webp`);
     try {

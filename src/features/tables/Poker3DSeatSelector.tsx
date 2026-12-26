@@ -5,7 +5,8 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { gsap } from "gsap";
-import { Armchair, Eye, RotateCcw } from "lucide-react";
+import Image from "next/image";
+import { Armchair, Eye, RotateCcw, UserRound, X } from "lucide-react";
 
 export type FloorChair = {
   id: string;
@@ -13,6 +14,9 @@ export type FloorChair = {
   label: string;
   status: "AVAILABLE" | "BOOKED";
   bookedByMe?: boolean;
+  bookedByUserId?: string | null;
+  bookedByName?: string | null;
+  bookedByPhotoUrl?: string | null;
 };
 
 export type FloorTable = {
@@ -218,6 +222,16 @@ export function Poker3DSeatSelector({
     label: string;
     tableName: string;
     status: "AVAILABLE" | "BOOKED" | "SELECTED" | "MINE" | "LOCKED";
+    bookedByUserId: string | null;
+    bookedByName: string | null;
+    bookedByPhotoUrl: string | null;
+  } | null>(null);
+  const [memberProfile, setMemberProfile] = React.useState<{
+    userId: string;
+    name: string;
+    photoUrl: string | null;
+    chairLabel: string;
+    tableName: string;
   } | null>(null);
 
   const tablesRef = React.useRef(tables);
@@ -225,6 +239,7 @@ export function Poker3DSeatSelector({
   const bookingLockedRef = React.useRef(bookingLocked);
   const onToggleRef = React.useRef(onToggleChair);
   const chairRecordsRef = React.useRef<ChairMeshRecord[]>([]);
+  const hoveredInfoKeyRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
     tablesRef.current = tables;
@@ -694,20 +709,36 @@ export function Poker3DSeatSelector({
             : bookingLockedRef.current && state === "AVAILABLE"
               ? "LOCKED"
               : state;
+          const hoverInfoKey = [
+            liveChair.id,
+            displayStatus,
+            liveChair.bookedByUserId ?? "",
+            liveChair.bookedByName ?? "",
+            liveChair.bookedByPhotoUrl ?? "",
+          ].join(":");
           renderer.domElement.style.cursor =
             displayStatus === "AVAILABLE" || displayStatus === "SELECTED"
               ? "pointer"
               : "not-allowed";
-          setHoveredInfo({
-            label: liveChair.label,
-            tableName: liveTable.name,
-            status: displayStatus,
-          });
+          if (hoveredInfoKeyRef.current !== hoverInfoKey) {
+            hoveredInfoKeyRef.current = hoverInfoKey;
+            setHoveredInfo({
+              label: liveChair.label,
+              tableName: liveTable.name,
+              status: displayStatus,
+              bookedByUserId: liveChair.bookedByUserId ?? null,
+              bookedByName: liveChair.bookedByName ?? null,
+              bookedByPhotoUrl: liveChair.bookedByPhotoUrl ?? null,
+            });
+          }
           return;
         }
       }
       renderer.domElement.style.cursor = "grab";
-      setHoveredInfo(null);
+      if (hoveredInfoKeyRef.current !== null) {
+        hoveredInfoKeyRef.current = null;
+        setHoveredInfo(null);
+      }
     };
 
     const handlePointerDown = (e: PointerEvent) => {
@@ -731,6 +762,16 @@ export function Poker3DSeatSelector({
         tablesRef.current.find((t) => t.id === rec.table.id) ?? rec.table;
       const liveChair =
         liveTable.chairs.find((c) => c.id === rec.chair.id) ?? rec.chair;
+      if (liveChair.status === "BOOKED" && liveChair.bookedByUserId) {
+        setMemberProfile({
+          userId: liveChair.bookedByUserId,
+          name: liveChair.bookedByName || "Club member",
+          photoUrl: liveChair.bookedByPhotoUrl ?? null,
+          chairLabel: liveChair.label,
+          tableName: liveTable.name,
+        });
+        return;
+      }
       onToggleRef.current(liveTable, liveChair);
       if (liveChair.status === "AVAILABLE" && !bookingLockedRef.current) {
         const tableOrigin = tablePositions.get(liveTable.id) ?? new THREE.Vector3();
@@ -744,8 +785,11 @@ export function Poker3DSeatSelector({
       }
     };
 
-    const handlePointerLeave = () => {
+    const handlePointerLeave = (event: PointerEvent) => {
       hoveredChairId = null;
+      const nextTarget = event.relatedTarget;
+      if (nextTarget instanceof Node && container.parentElement?.contains(nextTarget)) return;
+      hoveredInfoKeyRef.current = null;
       setHoveredInfo(null);
     };
 
@@ -805,14 +849,14 @@ export function Poker3DSeatSelector({
           gsap.killTweensOf(rec.group.position);
           gsap.killTweensOf(ringMat);
 
-          const booked = visualState === "BOOKED";
-          seatMat.color.setHex(booked ? 0x767b7c : 0x754d3c);
-          backMat.color.setHex(booked ? 0x777b7a : 0x674638);
+          const booked = visualState === "BOOKED" || visualState === "MINE";
+          seatMat.color.setHex(booked ? 0xc73543 : 0x754d3c);
+          backMat.color.setHex(booked ? 0x8d2631 : 0x674638);
           ringMat.color.setHex(
-            visualState === "SELECTED" || visualState === "MINE"
+            visualState === "SELECTED"
               ? 0xf2c96d
-              : visualState === "BOOKED"
-                ? 0x989b97
+              : visualState === "BOOKED" || visualState === "MINE"
+                ? 0xef3340
                 : visualState === "LOCKED"
                   ? 0x8d8c86
                   : 0xc99a4c
@@ -984,6 +1028,10 @@ export function Poker3DSeatSelector({
         className={`relative overflow-hidden rounded-2xl border border-[#D9A0A8] bg-[#F5EBDD] shadow-[0_10px_28px_-8px_rgba(146,80,91,0.16)] ${
           show3DMobile ? "block" : "hidden sm:block"
         }`}
+        onPointerLeave={() => {
+          hoveredInfoKeyRef.current = null;
+          setHoveredInfo(null);
+        }}
       >
         <div
           ref={mountRef}
@@ -1016,39 +1064,80 @@ export function Poker3DSeatSelector({
         </div>
 
         {hoveredInfo && (
-          <div className="pointer-events-none absolute right-2.5 top-2.5 rounded-xl border border-[#D9A0A8] bg-[#FFFCF8]/95 px-3 py-1.5 text-xs text-[#49363A] shadow-md sm:right-3 sm:top-3 sm:px-3.5 sm:py-2">
-            <p className="font-mono font-bold text-[#92505B]">
-              {hoveredInfo.label}
-            </p>
-            <p className="text-[11px] text-[#806C6D]">
-              {hoveredInfo.tableName} ·{" "}
-              <span
-                className={
-                  hoveredInfo.status === "MINE"
-                    ? "text-[#92505B]"
-                    : hoveredInfo.status === "BOOKED" ||
-                        hoveredInfo.status === "LOCKED"
-                      ? "text-[#806C6D]"
-                      : hoveredInfo.status === "SELECTED"
-                        ? "text-[#92505B]"
-                        : "text-[#B76E79]"
-                }
-              >
-                {hoveredInfo.status === "MINE"
-                  ? "Your Booked Seat"
-                  : hoveredInfo.status === "LOCKED"
-                    ? "1 active booking limit"
-                    : hoveredInfo.status === "BOOKED"
-                      ? "Already Booked"
-                      : hoveredInfo.status === "SELECTED"
-                        ? "Selected (Click to remove)"
-                        : "Available (Click to select)"}
+          <div className="pointer-events-auto absolute right-2.5 top-12 min-w-48 rounded-2xl border border-[#d8b66f] bg-[#fffaf0]/97 p-3 text-xs text-[#283b34] shadow-[0_12px_35px_-12px_rgba(18,37,30,0.45)] backdrop-blur-md sm:right-3 sm:top-14 sm:p-3.5">
+            <div className="mb-2 flex items-center justify-between gap-3 border-b border-[#e8dcc5] pb-2">
+              <p className="font-mono text-[11px] font-bold tracking-wide text-[#806431]">
+                {hoveredInfo.label}
+              </p>
+              <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${hoveredInfo.status === "BOOKED" || hoveredInfo.status === "MINE" ? "bg-[#c73543] text-white" : hoveredInfo.status === "SELECTED" ? "bg-[#c99a4c] text-[#33291a]" : "bg-[#e9efe8] text-[#42624e]"}`}>
+                {hoveredInfo.status === "MINE" ? "YOUR SEAT" : hoveredInfo.status}
               </span>
-            </p>
-            <p className="text-[10px] font-medium text-[#806C6D]">Seat fee · Free</p>
+            </div>
+            {hoveredInfo.status === "BOOKED" || hoveredInfo.status === "MINE" ? (
+              <button
+                type="button"
+                disabled={!hoveredInfo.bookedByUserId}
+                onClick={() => {
+                  if (!hoveredInfo.bookedByUserId) return;
+                  setMemberProfile({
+                    userId: hoveredInfo.bookedByUserId,
+                    name: hoveredInfo.bookedByName || "Club member",
+                    photoUrl: hoveredInfo.bookedByPhotoUrl,
+                    chairLabel: hoveredInfo.label,
+                    tableName: hoveredInfo.tableName,
+                  });
+                }}
+                className="flex w-full items-center gap-2.5 rounded-xl text-left transition hover:bg-[#edf1e9] disabled:cursor-default"
+              >
+                {hoveredInfo.bookedByPhotoUrl ? (
+                  <Image src={hoveredInfo.bookedByPhotoUrl} alt="" width={42} height={42} unoptimized className="h-10 w-10 shrink-0 rounded-full border-2 border-[#d8b66f] object-cover" />
+                ) : (
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border-2 border-[#d8b66f] bg-[#e9efe8] text-[#42624e]"><UserRound className="h-5 w-5" /></span>
+                )}
+                <span className="min-w-0">
+                  <span className="block text-[9px] font-bold uppercase tracking-[0.15em] text-[#8c7040]">Booked by</span>
+                  <span className="block max-w-40 truncate text-sm font-bold text-[#244a3a] underline decoration-[#c99a4c] decoration-2 underline-offset-2">{hoveredInfo.bookedByName || "Club member"}</span>
+                  <span className="block truncate text-[10px] text-[#776d5d]">Click to view member</span>
+                </span>
+              </button>
+            ) : (
+              <>
+                <p className="font-semibold text-[#244a3a]">{hoveredInfo.tableName}</p>
+                <p className="mt-0.5 text-[11px] text-[#6c7169]">
+                  {hoveredInfo.status === "LOCKED" ? "Release your active booking first" : hoveredInfo.status === "SELECTED" ? "Selected · click to remove" : "Available · click to select"}
+                </p>
+                <p className="mt-1.5 text-[10px] font-medium text-[#806431]">Seat fee · Free</p>
+              </>
+            )}
           </div>
         )}
       </div>
+
+      {memberProfile && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[#15241f]/55 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={`${memberProfile.name} member profile`} onClick={() => setMemberProfile(null)}>
+          <div className="relative w-full max-w-sm overflow-hidden rounded-3xl border border-[#d8b66f] bg-[#fffaf0] shadow-[0_28px_90px_-25px_rgba(11,27,21,0.7)]" onClick={(event) => event.stopPropagation()}>
+            <div className="h-24 bg-gradient-to-br from-[#183b32] via-[#285542] to-[#bd9148]" />
+            <button type="button" aria-label="Close member profile" onClick={() => setMemberProfile(null)} className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-[#fffaf0]/90 text-[#244a3a] shadow-md transition hover:rotate-90 hover:bg-white"><X className="h-4 w-4" /></button>
+            <div className="px-6 pb-6">
+              <div className="-mt-12 flex items-end justify-between">
+                {memberProfile.photoUrl ? (
+                  <Image src={memberProfile.photoUrl} alt={`${memberProfile.name} profile`} width={88} height={88} unoptimized className="h-[88px] w-[88px] rounded-full border-4 border-[#fffaf0] object-cover shadow-lg" />
+                ) : (
+                  <div className="grid h-[88px] w-[88px] place-items-center rounded-full border-4 border-[#fffaf0] bg-[#e8eee5] text-[#42624e] shadow-lg"><UserRound className="h-10 w-10" /></div>
+                )}
+                <span className="mb-2 rounded-full bg-[#c73543] px-3 py-1 text-[10px] font-extrabold tracking-wider text-white">SEAT BOOKED</span>
+              </div>
+              <p className="mt-4 text-[10px] font-bold uppercase tracking-[0.2em] text-[#96733c]">GT Galaxy member</p>
+              <h2 className="mt-1 text-2xl font-bold tracking-tight text-[#244a3a]">{memberProfile.name}</h2>
+              <div className="mt-5 grid grid-cols-2 gap-2 rounded-2xl border border-[#e8dcc5] bg-white/75 p-3 text-sm">
+                <span className="text-[#817766]">Table</span><span className="text-right font-semibold text-[#244a3a]">{memberProfile.tableName}</span>
+                <span className="border-t border-[#eee5d5] pt-2 text-[#817766]">Seat</span><span className="border-t border-[#eee5d5] pt-2 text-right font-semibold text-[#244a3a]">{memberProfile.chairLabel}</span>
+              </div>
+              <p className="mt-3 text-center text-[11px] text-[#817766]">Active booking · Profile photo and name</p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Synced Quick Chair Grid (one-tap on any screen ratio) */}
       <div className="space-y-2.5 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] p-3">
@@ -1085,7 +1174,7 @@ export function Poker3DSeatSelector({
                     onClick={() => focusCamera(t.id)}
                     className="min-w-0 text-left hover:underline cursor-pointer"
                   >
-                    <p className="truncate text-xs font-semibold text-[#49363A]">
+                    <p className="truncate text-xs font-bold text-[#244a3a] decoration-[#c99a4c] decoration-2 underline-offset-2">
                       {t.number} · {t.name}
                     </p>
                     <p className="truncate text-[11px] text-[#806C6D]">
@@ -1119,9 +1208,9 @@ export function Poker3DSeatSelector({
                         }
                         className={`flex flex-col items-center justify-center rounded-lg border py-1.5 text-[10px] font-bold transition ${
                           isMine
-                            ? "cursor-default border-[#92505B] bg-[#B76E79] text-white shadow-2xs"
+                            ? "cursor-default border-[#8d2631] bg-[#c73543] text-white shadow-[0_2px_10px_-3px_rgba(199,53,67,0.8)]"
                             : booked
-                              ? "cursor-not-allowed border-[#E8D5CF] bg-[#F5EBDD] text-[#A18B8C]"
+                              ? "cursor-not-allowed border-[#8d2631] bg-[#c73543] text-white shadow-[0_2px_10px_-3px_rgba(199,53,67,0.8)]"
                               : bookingLocked
                                 ? "cursor-not-allowed border-[#E8D5CF] bg-[#FFF8F0] text-[#A18B8C]"
                                 : selected
