@@ -187,13 +187,21 @@ export function MemberKycView() {
           const result = (await response.json()) as {
             application?: MemberKycApplication | null;
           };
-          if (response.ok && result.application?.status === "APPROVED") {
+          if (
+            response.ok &&
+            result.application &&
+            result.application.status !== "PENDING_REVIEW"
+          ) {
             setApplication(result.application);
-            updateMemberKycStatus("APPROVED", {
+            updateMemberKycStatus(result.application.status, {
               fullName: result.application.fullName,
               email: result.application.email,
             });
-            router.replace("/member-dashboard");
+            if (result.application.status === "APPROVED") {
+              router.replace("/member-dashboard");
+            } else {
+              toast.error("Your application was declined. Review the details and submit it again.");
+            }
           }
         })
         .catch((error: unknown) =>
@@ -329,16 +337,7 @@ export function MemberKycView() {
       setApplication(submittedApplication);
       setIsVerifyingDocs(false);
 
-      if (existingPhotoUrl || submittedApplication.profilePhotoUrl) {
-        updateMemberKycStatus("APPROVED", {
-          fullName: submittedApplication.fullName,
-          email: submittedApplication.email,
-        });
-        toast.success("Identity verified! You can now book your table.");
-        router.replace("/member-dashboard?view=tables");
-      } else {
-        toast.success("Document verified! Now add your profile photo to continue.");
-      }
+      toast.success("KYC submitted for Super Admin review. You can book after approval.");
     } catch (error) {
       console.error("Could not submit member KYC.", error);
       toast.error(
@@ -410,20 +409,20 @@ export function MemberKycView() {
                   {verifyStage === 0
                     ? "Uploading your document…"
                     : verifyStage === 1
-                      ? "Verifying your identity…"
-                      : "Identity Verified!"}
+                      ? "Submitting for review…"
+                      : "Submission received"}
                 </h2>
                 <p className="mt-1 text-sm text-[#806C6D]">
                   {verifyStage === 2
-                    ? "Almost done — next, add your profile photo to unlock table booking."
-                    : "Please wait a moment while we verify your submitted document."}
+                    ? "A Super Admin will review your documents before granting access."
+                    : "Please wait while we securely submit your documents."}
                 </p>
               </div>
               <div className="mx-auto max-w-xs space-y-2 text-left text-xs">
                 {[
                   "Uploading ID document securely",
-                  "Checking details & approving account",
-                  "Ready for profile photo & table booking",
+                  "Submitting to the Super Admin review queue",
+                  "Waiting for an approval decision",
                 ].map((label, idx) => (
                   <div
                     key={label}
@@ -481,10 +480,10 @@ export function MemberKycView() {
         ) : application?.status === "PENDING_REVIEW" ? (
           <Card className="rounded-2xl border-[#E8D5CF] bg-[#FFFCF8] shadow-[0_6px_24px_-6px_rgba(146,80,91,0.10)]">
             <CardHeader className="gap-2 border-[#E8D5CF]">
-              <StatusBadge label="Finishing Verification" variant="gold" />
-              <CardTitle className="mt-2">Your document is uploaded</CardTitle>
+              <StatusBadge label="Awaiting Admin Review" variant="gold" />
+              <CardTitle className="mt-2">Your application is under review</CardTitle>
               <CardDescription>
-                Add your profile photo to unlock table booking.
+                A Super Admin will review your documents. You can optionally add a profile photo while you wait.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4 p-5">
@@ -506,7 +505,7 @@ export function MemberKycView() {
               )}
               <div className="flex items-start gap-2.5 text-xs text-[#806C6D]">
                 <Clock3 className="mt-0.5 h-4 w-4 shrink-0 text-[#B76E79]" />
-                <p>Checking status automatically for {application.fullName}.</p>
+                <p>Checking approval status automatically for {application.fullName}.</p>
               </div>
             </CardContent>
           </Card>

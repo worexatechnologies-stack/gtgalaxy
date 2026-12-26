@@ -177,7 +177,7 @@ export class MemberController {
     let photoBase64: string | null = null;
 
     const now = new Date();
-    const data = { phone: request.user.phone ?? "", fullName, email, panNumber, address, status: "APPROVED" as const, submittedAt: now, reviewedAt: now, reviewedBy: null };
+    const data = { phone: request.user.phone ?? "", fullName, email, panNumber, address, status: "PENDING_REVIEW" as const, submittedAt: now, reviewedAt: null, reviewedBy: null };
     const application = await this.prisma.$transaction(async (tx) => {
       const row = await tx.memberKycApplication.upsert({ where: { userId: request.user.id }, create: { userId: request.user.id, ...data }, update: data });
       for (const file of files) {
@@ -195,7 +195,7 @@ export class MemberController {
         data: {
           fullName,
           email,
-          kycStatus: "APPROVED",
+          kycStatus: "PENDING_REVIEW",
           ...(initialPhotoUrl ? { profilePhotoUrl: initialPhotoUrl } : {}),
         },
       });
