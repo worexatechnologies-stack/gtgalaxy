@@ -650,24 +650,199 @@ export class BookingsController {
     }
   }
 
-  @Delete(":id")
-  @Roles("PLAYER")
-  async cancelBooking(@Param("id") id: string, @Req() request: AuthRequest) {
-    const existing = await this.prisma.seatBooking.findUnique({
-      where: { id },
-    });
-    if (!existing || existing.userId !== request.user.id) {
-      throw new NotFoundException("Booking not found.");
+  @Post("staff")
+  @Roles("SUPER_ADMIN", "RECEPTIONIST")
+  async bookForMember(
+    @Req() request: AuthRequest,
+    @Body() body: { memberId?: string; chairIds?: string[] }
+  ) {
+    const memberId = typeof body?.memberId === "string" ? body.memberId.trim() : "";
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(memberId)) {
+      throw new BadRequestException("Select a valid member.");
     }
-    if (existing.checkedOutAt) {
-      throw new ConflictException("This booking has already been checked out.");
+
+    const requestedChairIds = Array.isArray(body?.chairIds) ? body.chairIds : [];
+    if (requestedChairIds.some((chairId) => typeof chairId !== "string")) {
+      throw new BadRequestException("Select valid seats.");
     }
-    if (existing.checkedInAt) {
-      throw new ConflictException(
-        "Checked-in bookings cannot be cancelled online. See Reception."
+    const chairIds = [...new Set(requestedChairIds.map((chairId) => chairId.trim()).filter(Boolean))].sort();
+    const maxSeats = getMaxSeatsPerBooking();
+    if (chairIds.length === 0) {
+      throw new BadRequestException("Select at least one available seat.");
+    }
+    if (chairIds.length > maxSeats) {
+      throw new BadRequestException(
+        `You can book up to ${maxSeats} seat${maxSeats === 1 ? "" : "s"} per booking.`
       );
     }
-    await this.prisma.seatBooking.delete({ where: { id } });
+
+    await ensureFloorPlanSeeded(this.prisma);
+    const lockKeys = [`lock:user:${memberId}`, ...chairIds.map((chairId) => `lock:chair:${chairId}`)];
+    const lockToken = await this.cache.acquireLocks(lockKeys, 10_000);
+    if (!lockToken) {
+      throw new ConflictException("This member or one of these seats is being updated. Please refresh and try again.");
+    }
+
+    try {
+      const result = await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${memberId}::uuid FOR UPDATE`;
+        const member = await tx.user.findUnique({
+          where: { id: memberId },
+          select: { id: true, role: true, fullName: true },
+        });
+        if (!member || member.role !== "PLAYER") {
+          throw new NotFoundException("Member account was not found.");
+        }
+
+        const existingSeatBooking = await tx.seatBooking.findFirst({
+          where: {
+            userId: memberId,
+            checkedOutAt: null,
+            chairs: { some: { activeKey: { not: null } } },
+          },
+          select: { tableLabel: true },
+        });
+        if (existingSeatBooking) {
+          throw new ConflictException(`${member.fullName} already has an active booking at ${existingSeatBooking.tableLabel}. Cancel it before assigning another table.`);
+        }
+
+        const existingLegacyBooking = await tx.tableRequest.findFirst({
+          where: {
+            userId: memberId,
+            checkedOutAt: null,
+            status: { in: ["PENDING_REVIEW", "APPROVED"] },
+          },
+          select: { tableLabel: true },
+        });
+        if (existingLegacyBooking) {
+          throw new ConflictException(`${member.fullName} already has an active table request at ${existingLegacyBooking.tableLabel}. Cancel it before assigning another table.`);
+        }
+
+        await tx.$queryRaw`SELECT id FROM "TableChair" WHERE id IN (${Prisma.join(chairIds)}) FOR UPDATE`;
+        const chairs = await tx.tableChair.findMany({
+          where: { id: { in: chairIds } },
+          include: { table: true },
+        });
+        if (chairs.length !== chairIds.length) {
+          throw new NotFoundException("One or more selected seats do not exist.");
+        }
+        if (new Set(chairs.map((chair) => chair.tableId)).size !== 1) {
+          throw new BadRequestException("Select seats from one table per booking.");
+        }
+        const table = chairs[0].table;
+        if (!table.active) {
+          throw new ConflictException("This table is inactive.");
+        }
+        if (chairs.some((chair) => chair.chairNumber > table.seats)) {
+          throw new ConflictException("A selected seat is outside this table’s current capacity.");
+        }
+
+        const activeHolds = await this.seatHolds.getActiveHolds(chairIds);
+        const heldChair = chairs.find((chair) => activeHolds.has(chair.id));
+        if (heldChair) {
+          throw new ConflictException(`${heldChair.label} is temporarily held. Ask the member to release it or try again after the hold expires.`);
+        }
+        const alreadyBooked = await tx.seatBookingChair.findMany({
+          where: { chairId: { in: chairIds }, activeKey: { not: null } },
+          select: { chairLabel: true },
+        });
+        if (alreadyBooked.length > 0) {
+          throw new ConflictException(`${alreadyBooked.map((chair) => chair.chairLabel).join(", ")} is already booked.`);
+        }
+
+        const chairLabels = chairs
+          .sort((left, right) => left.chairNumber - right.chairNumber)
+          .map((chair) => chair.label);
+        const booking = await tx.seatBooking.create({
+          data: {
+            userId: memberId,
+            zone: table.zone,
+            tableId: table.id,
+            tableLabel: table.name,
+            status: "APPROVED",
+            chairs: {
+              create: chairs.map((chair) => ({
+                chairLabel: chair.label,
+                chairId: chair.id,
+                activeKey: chair.id,
+              })),
+            },
+          },
+        });
+        return { booking, table, chairLabels, memberName: member.fullName };
+      });
+
+      await this.invalidateAll();
+      this.realtime.publish("seat.updated");
+      this.realtime.publish("booking.updated");
+      this.realtime.publish("table.requests.updated");
+      return {
+        success: true,
+        booking: {
+          id: result.booking.id,
+          memberName: result.memberName,
+          tableLabel: result.table.name,
+          chairs: result.chairLabels,
+        },
+      };
+    } finally {
+      await this.cache.releaseLocks(lockKeys, lockToken);
+    }
+  }
+
+  @Delete(":id")
+  @Roles("PLAYER", "SUPER_ADMIN", "RECEPTIONIST")
+  async cancelBooking(@Param("id") id: string, @Req() request: AuthRequest) {
+    const staffCanManage = request.user.role === "SUPER_ADMIN" || request.user.role === "RECEPTIONIST";
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.seatBooking.findUnique({ where: { id } });
+      if (existing) {
+        if (!staffCanManage && existing.userId !== request.user.id) {
+          throw new NotFoundException("Booking not found.");
+        }
+        if (existing.checkedOutAt) {
+          throw new ConflictException("This booking has already been checked out or cancelled.");
+        }
+        if (existing.checkedInAt && !staffCanManage) {
+          throw new ConflictException("Checked-in bookings cannot be cancelled online. See Reception.");
+        }
+        if (existing.checkedInAt) {
+          const updated = await tx.seatBooking.updateMany({
+            where: { id, checkedOutAt: null },
+            data: { status: "REJECTED", checkedOutAt: now, checkedOutBy: request.user.id },
+          });
+          if (!updated.count) throw new ConflictException("This booking has already been updated.");
+          await tx.seatBookingChair.updateMany({
+            where: { bookingId: id, activeKey: { not: null } },
+            data: { activeKey: null },
+          });
+        } else {
+          await tx.seatBooking.delete({ where: { id } });
+        }
+        return;
+      }
+
+      const legacy = await tx.tableRequest.findUnique({ where: { id } });
+      if (!legacy || (!staffCanManage && legacy.userId !== request.user.id)) {
+        throw new NotFoundException("Booking not found.");
+      }
+      if (legacy.checkedOutAt) {
+        throw new ConflictException("This booking has already been checked out or cancelled.");
+      }
+      if (legacy.checkedInAt && !staffCanManage) {
+        throw new ConflictException("Checked-in bookings cannot be cancelled online. See Reception.");
+      }
+      if (legacy.checkedInAt) {
+        const updated = await tx.tableRequest.updateMany({
+          where: { id, checkedOutAt: null },
+          data: { status: "REJECTED", checkedOutAt: now, checkedOutBy: request.user.id },
+        });
+        if (!updated.count) throw new ConflictException("This booking has already been updated.");
+      } else {
+        await tx.tableRequest.delete({ where: { id } });
+      }
+    });
     await this.invalidateAll();
     this.realtime.publish("seat.updated");
     this.realtime.publish("booking.updated");

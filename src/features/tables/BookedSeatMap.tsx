@@ -186,18 +186,18 @@ export function BookedSeatMap({
                   r={isHighlighted ? 19 : 16}
                   fill={
                     isHighlighted
-                      ? "#C73543"
+                      ? "#DC2626"
                       : isOtherBooked
-                        ? "#6B7280"
+                        ? "#DC2626"
                         : isReserved
                           ? "#D97706"
                           : "#FFFFFF"
                   }
                   stroke={
                     isHighlighted
-                      ? "#8D2631"
+                      ? "#991B1B"
                       : isOtherBooked
-                        ? "#4B5563"
+                        ? "#991B1B"
                         : isReserved
                           ? "#B45309"
                           : "#B76E79"
@@ -238,7 +238,7 @@ export function BookedSeatMap({
           Open
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full border border-[#C73543] bg-[#E56870]" />
+          <span className="h-2.5 w-2.5 rounded-full border border-[#991B1B] bg-[#DC2626]" />
           Other Booked
         </span>
       </div>

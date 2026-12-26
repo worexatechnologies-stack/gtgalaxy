@@ -392,12 +392,12 @@ export function createChairSharedAssets(
       shell: makeShell(0xebe1d5, 0.34),
       armPad: makeLeather(0x4a2e20, false, 0.42),
     },
-    // Booked: clearly distinguishable cool muted slate-grey chair
+    // Booked: full crimson red across seat, backrest, outer frame & armrests
     BOOKED: {
-      seat: makeLeather(0x6d7074, false, 0.78),
-      back: makeLeather(0x62666b, true, 0.78),
-      shell: makeShell(0x909498, 0.58),
-      armPad: makeLeather(0x484b4f, false, 0.64),
+      seat: makeLeather(0xdc2626, false, 0.56),
+      back: makeLeather(0xc81e1e, true, 0.58),
+      shell: makeShell(0x991b1b, 0.44),
+      armPad: makeLeather(0x7f1d1d, false, 0.48),
     },
     // Reserved / Temporarily Held: distinct warm amber-bronze tinted upholstery
     RESERVED: {
@@ -415,11 +415,15 @@ export function createChairSharedAssets(
     },
   };
 
-  // Subtle emissive cues on Selected & Reserved so they pop under realistic lighting
+  // Subtle emissive cues so Selected, Booked, and Reserved pop cleanly
   states.SELECTED.back.emissive.setHex(0x3d2410);
   states.SELECTED.back.emissiveIntensity = 0.28;
   states.SELECTED.seat.emissive.setHex(0x3d2410);
   states.SELECTED.seat.emissiveIntensity = 0.24;
+  states.BOOKED.back.emissive.setHex(0x5a0b0b);
+  states.BOOKED.back.emissiveIntensity = 0.22;
+  states.BOOKED.seat.emissive.setHex(0x5a0b0b);
+  states.BOOKED.seat.emissiveIntensity = 0.2;
   states.RESERVED.back.emissive.setHex(0x3b2600);
   states.RESERVED.back.emissiveIntensity = 0.22;
 
@@ -477,8 +481,8 @@ export function createChairSharedAssets(
 export function getPaletteKeyForState(
   state: ChairVisualState
 ): keyof ChairSharedAssets["materials"]["states"] {
-  if (state === "SELECTED" || state === "MINE") return "SELECTED";
-  if (state === "BOOKED") return "BOOKED";
+  if (state === "SELECTED") return "SELECTED";
+  if (state === "BOOKED" || state === "MINE") return "BOOKED";
   if (state === "RESERVED" || state === "HELD_BY_ME") return "RESERVED";
   if (state === "UNAVAILABLE" || state === "LOCKED") return "UNAVAILABLE";
   return "AVAILABLE";
@@ -494,11 +498,11 @@ export function getRingVisuals(state: ChairVisualState): {
     case "SELECTED":
       return { color: 0xf4c869, haloColor: 0xffdd94, opacity: 0.96, haloOpacity: 0.42 };
     case "MINE":
-      return { color: 0xd9a0a8, haloColor: 0xf4c869, opacity: 0.95, haloOpacity: 0.38 };
+      return { color: 0xef4444, haloColor: 0xfca5a5, opacity: 0.95, haloOpacity: 0.38 };
     case "HOVERED":
       return { color: 0xecc478, haloColor: 0xf6deab, opacity: 0.88, haloOpacity: 0.25 };
     case "BOOKED":
-      return { color: 0x6b7280, haloColor: 0x4b5563, opacity: 0.55, haloOpacity: 0.1 };
+      return { color: 0xef4444, haloColor: 0xdc2626, opacity: 0.78, haloOpacity: 0.24 };
     case "RESERVED":
       return { color: 0xf59e0b, haloColor: 0xfbbf24, opacity: 0.88, haloOpacity: 0.3 };
     case "HELD_BY_ME":

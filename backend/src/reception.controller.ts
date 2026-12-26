@@ -219,6 +219,50 @@ export class ReceptionController {
     return { players };
   }
 
+  @Get("booking-members")
+  @Roles("RECEPTIONIST", "SUPER_ADMIN")
+  async listMembersForStaffBooking() {
+    const members = await this.prisma.user.findMany({
+      where: { role: "PLAYER" },
+      select: {
+        id: true,
+        fullName: true,
+        phone: true,
+        seatBookings: {
+          where: {
+            checkedOutAt: null,
+            chairs: { some: { activeKey: { not: null } } },
+          },
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          select: { tableLabel: true },
+        },
+        tableRequests: {
+          where: {
+            checkedOutAt: null,
+            status: { in: ["PENDING_REVIEW", "APPROVED"] },
+          },
+          orderBy: { requestedAt: "desc" },
+          take: 1,
+          select: { tableLabel: true },
+        },
+      },
+      orderBy: [{ fullName: "asc" }, { createdAt: "desc" }],
+    });
+
+    return {
+      members: members.map((member) => ({
+        id: member.id,
+        fullName: member.fullName || "Club Member",
+        phone: member.phone ?? "",
+        activeBookingLabel:
+          member.seatBookings[0]?.tableLabel ??
+          member.tableRequests[0]?.tableLabel ??
+          null,
+      })),
+    };
+  }
+
   @Get("bookings")
   @Roles("RECEPTIONIST", "SUPER_ADMIN")
   async listBookings(@Req() request: AuthRequest) {

@@ -71,6 +71,8 @@ type ChairMeshRecord = {
   lowerShellMesh: THREE.Mesh;
   armPadLeft: THREE.Mesh;
   armPadRight: THREE.Mesh;
+  armFrameLeft: THREE.Mesh;
+  armFrameRight: THREE.Mesh;
   ringMesh: THREE.Mesh;
   haloMesh: THREE.Mesh;
   visualState: ChairVisualState;
@@ -484,17 +486,18 @@ export function Poker3DSeatSelector({
         backFrontMesh.receiveShadow = true;
         chairGroup.add(backFrontMesh);
 
-        // Swept armrests: walnut/dark brown frame + polished chrome outer spine + dark brown leather pad
+        // Swept armrests: walnut/dark brown frame (turns full red when booked) + polished chrome outer spine + leather pad
+        const isInitialBooked = initialState === "BOOKED" || initialState === "MINE";
         const armFrameLeft = new THREE.Mesh(
           chairAssets.geometries.armFrameLeft,
-          chairAssets.materials.walnutArm
+          isInitialBooked ? palette.armPad : chairAssets.materials.walnutArm
         );
         armFrameLeft.castShadow = true;
         chairGroup.add(armFrameLeft);
 
         const armFrameRight = new THREE.Mesh(
           chairAssets.geometries.armFrameRight,
-          chairAssets.materials.walnutArm
+          isInitialBooked ? palette.armPad : chairAssets.materials.walnutArm
         );
         armFrameRight.castShadow = true;
         chairGroup.add(armFrameRight);
@@ -566,6 +569,8 @@ export function Poker3DSeatSelector({
           lowerShellMesh,
           armPadLeft,
           armPadRight,
+          armFrameLeft,
+          armFrameRight,
           ringMesh,
           haloMesh,
           visualState: initialState,
@@ -894,6 +899,7 @@ export function Poker3DSeatSelector({
 
           const palette =
             chairAssets.materials.states[getPaletteKeyForState(nextState)];
+          const isBookedVisual = nextState === "BOOKED" || nextState === "MINE";
           rec.seatMesh.material = palette.seat;
           rec.backFrontMesh.material = palette.back;
           rec.backRearMesh.material = palette.back;
@@ -901,6 +907,12 @@ export function Poker3DSeatSelector({
           rec.lowerShellMesh.material = palette.shell;
           rec.armPadLeft.material = palette.armPad;
           rec.armPadRight.material = palette.armPad;
+          rec.armFrameLeft.material = isBookedVisual
+            ? palette.armPad
+            : chairAssets.materials.walnutArm;
+          rec.armFrameRight.material = isBookedVisual
+            ? palette.armPad
+            : chairAssets.materials.walnutArm;
 
           const ringMat = rec.ringMesh.material as THREE.MeshBasicMaterial;
           const haloMat = rec.haloMesh.material as THREE.MeshBasicMaterial;
@@ -1079,9 +1091,8 @@ export function Poker3DSeatSelector({
   const statusBadgeClass = (status: ChairVisualState) => {
     switch (status) {
       case "BOOKED":
-        return "bg-[#6b7280] text-white";
       case "MINE":
-        return "bg-[#B76E79] text-white";
+        return "bg-[#dc2626] text-white";
       case "SELECTED":
         return "bg-[#c99a4c] text-[#281e12]";
       case "RESERVED":
@@ -1159,7 +1170,7 @@ export function Poker3DSeatSelector({
             {readOnlyLabel ?? "Selected"}
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#6b7280]" />
+            <span className="h-2.5 w-2.5 rounded-full bg-[#dc2626]" />
             Booked
           </span>
           <span className="inline-flex items-center gap-1.5">
@@ -1326,7 +1337,7 @@ export function Poker3DSeatSelector({
                     <UserRound className="h-10 w-10" />
                   </div>
                 )}
-                <span className="mb-2 rounded-full bg-[#6b7280] px-3 py-1 text-[10px] font-extrabold tracking-wider text-white">
+                <span className="mb-2 rounded-full bg-[#dc2626] px-3 py-1 text-[10px] font-extrabold tracking-wider text-white">
                   SEAT BOOKED
                 </span>
               </div>
@@ -1471,9 +1482,9 @@ export function Poker3DSeatSelector({
                         }
                         className={`flex flex-col items-center justify-center rounded-lg border py-1.5 text-[10px] font-bold transition ${
                           isMine
-                            ? "cursor-default border-[#92505B] bg-[#B76E79] text-white"
+                            ? "cursor-default border-[#991b1b] bg-[#dc2626] text-white shadow-[0_2px_10px_-3px_rgba(220,38,38,0.85)]"
                             : isBooked
-                              ? "cursor-not-allowed border-[#525860] bg-[#6b7280] text-white"
+                              ? "cursor-not-allowed border-[#991b1b] bg-[#dc2626] text-white shadow-[0_2px_10px_-3px_rgba(220,38,38,0.85)]"
                               : isReserved
                                 ? "cursor-not-allowed border-[#b45309] bg-[#d97706] text-white"
                                 : isUnavailable

@@ -761,7 +761,7 @@ export function MemberTableRequest({
               {activeReservedCount} Held
             </span>
           )}
-          <span className="rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-slate-700">
+          <span className="rounded-full border border-red-300 bg-red-50 px-2.5 py-0.5 text-red-700">
             {activeBookedCount} Booked
           </span>
         </div>

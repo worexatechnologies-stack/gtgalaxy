@@ -16,6 +16,7 @@ import {
   Spade,
   Trash2,
   Users,
+  UserPlus,
   UserRound,
   X,
 } from "lucide-react";
@@ -36,7 +37,7 @@ import {
 } from "@/components/ui";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { useAuthStore } from "@/store";
-import { cn } from "@/utils";
+import { cn, formatINR } from "@/utils";
 import { BookedSeatMap, formatChairReadable } from "./BookedSeatMap";
 import {
   Poker3DSeatSelector,
@@ -68,6 +69,13 @@ type ReceptionBookingSummary = {
   checkInStatus: "PENDING" | "CHECKED_IN" | "CHECKED_OUT";
 };
 
+type StaffBookingMember = {
+  id: string;
+  fullName: string;
+  phone: string;
+  activeBookingLabel: string | null;
+};
+
 type TableEditorForm = {
   name: string;
   zone: "VIP" | "NORMAL";
@@ -86,7 +94,7 @@ export function TablesManagementView() {
   const [tables, setTables] = React.useState<ClubTableRow[]>([]);
   const [floorMap, setFloorMap] = React.useState<Record<string, FloorTable>>({});
   const [occupantsByChair, setOccupantsByChair] = React.useState<
-    Record<string, { userId: string; fullName: string; profilePhotoUrl: string | null; phone: string; checkedIn: boolean }>
+    Record<string, { bookingId: string; userId: string; fullName: string; profilePhotoUrl: string | null; phone: string; checkedIn: boolean }>
   >({});
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
@@ -107,10 +115,22 @@ export function TablesManagementView() {
     fullName: string;
     profilePhotoUrl: string | null;
     phone: string;
+    bookingId: string;
     chairLabel: string;
     tableName: string;
     checkedIn: boolean;
   } | null>(null);
+  const [staffBookingOpen, setStaffBookingOpen] = React.useState(false);
+  const [staffBookingMembers, setStaffBookingMembers] = React.useState<StaffBookingMember[]>([]);
+  const [loadingStaffMembers, setLoadingStaffMembers] = React.useState(false);
+  const [staffMemberSearch, setStaffMemberSearch] = React.useState("");
+  const [staffBookingMemberId, setStaffBookingMemberId] = React.useState("");
+  const [staffBookingTableId, setStaffBookingTableId] = React.useState("");
+  const [staffBookingChairIds, setStaffBookingChairIds] = React.useState<string[]>([]);
+  const [savingStaffBooking, setSavingStaffBooking] = React.useState(false);
+  const [cancelBookingTarget, setCancelBookingTarget] = React.useState<{ id: string; fullName: string } | null>(null);
+  const [cancellingBooking, setCancellingBooking] = React.useState(false);
+  const [maxSeatsPerBooking, setMaxSeatsPerBooking] = React.useState(4);
   const [tableEditor, setTableEditor] = React.useState<
     { mode: "create" } | { mode: "edit"; table: ClubTableRow } | null
   >(null);
@@ -146,7 +166,11 @@ export function TablesManagementView() {
       const floorData = (await floorRes.json()) as {
         vipTables?: FloorTable[];
         normalTables?: FloorTable[];
+        maxSeatsPerBooking?: number;
       };
+      if (typeof floorData.maxSeatsPerBooking === "number" && floorData.maxSeatsPerBooking > 0) {
+        setMaxSeatsPerBooking(floorData.maxSeatsPerBooking);
+      }
       const nextMap: Record<string, FloorTable> = {};
       for (const t of [
         ...(floorData.vipTables ?? []),
@@ -163,12 +187,13 @@ export function TablesManagementView() {
       };
       const nextOccupants: Record<
         string,
-        { userId: string; fullName: string; profilePhotoUrl: string | null; phone: string; checkedIn: boolean }
+        { bookingId: string; userId: string; fullName: string; profilePhotoUrl: string | null; phone: string; checkedIn: boolean }
       > = {};
       for (const b of bookingsData.bookings ?? []) {
         if (b.checkInStatus === "CHECKED_OUT") continue;
         for (const chairLabel of b.chairs ?? []) {
           nextOccupants[chairLabel] = {
+            bookingId: b.id,
             userId: b.userId,
             fullName: b.fullName,
             profilePhotoUrl: b.profilePhotoUrl,
@@ -338,6 +363,82 @@ export function TablesManagementView() {
     });
   }, [tables, search, zoneFilter, statusFilter]);
 
+  const selectedStaffTable = floorMap[staffBookingTableId] ?? null;
+  const availableStaffTables = tables.filter((table) =>
+    table.active && floorMap[table.id]?.chairs.some((chair) => chair.status === "AVAILABLE")
+  );
+  const selectedStaffMember = staffBookingMembers.find((member) => member.id === staffBookingMemberId) ?? null;
+  const matchingStaffMembers = staffBookingMembers.filter((member) => {
+    const query = staffMemberSearch.trim().toLowerCase();
+    return !query || member.fullName.toLowerCase().includes(query) || member.phone.includes(query);
+  });
+
+  const openStaffBooking = () => {
+    setLoadingStaffMembers(true);
+    void fetch("/api/reception/booking-members", { cache: "no-store" })
+      .then(async (response) => {
+        const result = (await response.json()) as { members?: StaffBookingMember[]; error?: string };
+        if (!response.ok) throw new Error(result.error || "Could not load members.");
+        setStaffBookingMembers(result.members ?? []);
+      })
+      .catch((error: unknown) => {
+        toast.error(error instanceof Error ? error.message : "Could not load members.");
+      })
+      .finally(() => {
+        setLoadingStaffMembers(false);
+      });
+    const firstAvailableTable = tables.find((table) =>
+      table.active && floorMap[table.id]?.chairs.some((chair) => chair.status === "AVAILABLE")
+    );
+    setStaffBookingTableId(firstAvailableTable?.id ?? "");
+    setStaffBookingMemberId("");
+    setStaffBookingChairIds([]);
+    setStaffMemberSearch("");
+    setStaffBookingOpen(true);
+  };
+
+  const handleStaffBooking = async () => {
+    if (!staffBookingMemberId || staffBookingChairIds.length === 0) {
+      toast.error("Choose a member and at least one open seat.");
+      return;
+    }
+    setSavingStaffBooking(true);
+    try {
+      const response = await fetch("/api/bookings/staff", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ memberId: staffBookingMemberId, chairIds: staffBookingChairIds }),
+      });
+      const result = (await response.json()) as { booking?: { chairs?: string[]; tableLabel?: string; memberName?: string }; error?: string };
+      if (!response.ok) throw new Error(result.error || "Could not book seats for this member.");
+      toast.success(`Booked ${result.booking?.chairs?.join(", ") ?? "seat"} at ${result.booking?.tableLabel ?? selectedStaffTable?.name ?? "the table"} for ${result.booking?.memberName ?? selectedStaffMember?.fullName ?? "the member"}.`);
+      setStaffBookingOpen(false);
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not book seats for this member.");
+    } finally {
+      setSavingStaffBooking(false);
+    }
+  };
+
+  const handleStaffCancelBooking = async () => {
+    if (!cancelBookingTarget) return;
+    setCancellingBooking(true);
+    try {
+      const response = await fetch(`/api/bookings/${encodeURIComponent(cancelBookingTarget.id)}`, { method: "DELETE" });
+      const result = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(result.error || "Could not cancel this booking.");
+      toast.success(`Cancelled ${cancelBookingTarget.fullName}’s table booking.`);
+      setCancelBookingTarget(null);
+      setMemberProfile(null);
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not cancel this booking.");
+    } finally {
+      setCancellingBooking(false);
+    }
+  };
+
   if (!hydrated || !canManage) return null;
 
   if (loading) {
@@ -371,6 +472,9 @@ export function TablesManagementView() {
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <Button variant="primary" size="sm" leftIcon={<UserPlus className="h-3.5 w-3.5" />} onClick={openStaffBooking}>
+              Book for member
+            </Button>
             {isSuperAdmin && <Button variant="primary" size="sm" leftIcon={<Plus className="h-3.5 w-3.5" />} onClick={openCreateTable}>Add table</Button>}
             <Button
               variant="outline"
@@ -737,7 +841,7 @@ export function TablesManagementView() {
                           <button
                             type="button"
                             disabled={!occupant?.userId}
-                            onClick={() => occupant && setMemberProfile({ userId: occupant.userId, fullName: occupant.fullName, profilePhotoUrl: occupant.profilePhotoUrl, phone: occupant.phone, chairLabel: label, tableName: previewTable.name, checkedIn: occupant.checkedIn })}
+                            onClick={() => occupant && setMemberProfile({ bookingId: occupant.bookingId, userId: occupant.userId, fullName: occupant.fullName, profilePhotoUrl: occupant.profilePhotoUrl, phone: occupant.phone, chairLabel: label, tableName: previewTable.name, checkedIn: occupant.checkedIn })}
                             className="inline-flex items-center gap-2 rounded-lg px-1.5 py-1 text-left font-bold text-[#244a3a] underline decoration-[#c99a4c] decoration-2 underline-offset-2 transition hover:bg-[#eaf0e9] disabled:no-underline disabled:opacity-60"
                           >
                             {occupant?.profilePhotoUrl ? (
@@ -763,6 +867,119 @@ export function TablesManagementView() {
           </div>
         </div>
       )}
+      <Modal
+        open={staffBookingOpen}
+        onClose={() => { if (!savingStaffBooking) setStaffBookingOpen(false); }}
+        title="Book a table for a member"
+        description={`Choose a member, table, and up to ${maxSeatsPerBooking} open seats. This staff booking does not require the member to complete the online checkout.`}
+        size="lg"
+        closeOnBackdropClick={!savingStaffBooking}
+        footer={
+          <>
+            <Button variant="outline" disabled={savingStaffBooking} onClick={() => setStaffBookingOpen(false)}>Cancel</Button>
+            <Button variant="primary" isLoading={savingStaffBooking} disabled={!staffBookingMemberId || staffBookingChairIds.length === 0 || Boolean(selectedStaffMember?.activeBookingLabel)} onClick={() => void handleStaffBooking()}>
+              Book {staffBookingChairIds.length || "seat"}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-5">
+          <Input
+            label="Find member"
+            value={staffMemberSearch}
+            onChange={(event) => setStaffMemberSearch(event.target.value)}
+            placeholder="Search by name or mobile number"
+            leftIcon={<Search className="h-4 w-4" />}
+          />
+          <div className="max-h-52 space-y-1 overflow-y-auto rounded-xl border border-[#E8D5CF] bg-white p-1.5">
+            {loadingStaffMembers ? (
+              <p className="px-3 py-5 text-center text-sm text-[#806C6D]">Loading members…</p>
+            ) : matchingStaffMembers.length === 0 ? (
+              <p className="px-3 py-5 text-center text-sm text-[#806C6D]">No members match that search.</p>
+            ) : matchingStaffMembers.map((member) => {
+              const disabled = Boolean(member.activeBookingLabel);
+              const selected = member.id === staffBookingMemberId;
+              return (
+                <button
+                  key={member.id}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => setStaffBookingMemberId(member.id)}
+                  className={cn(
+                    "flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left transition",
+                    selected ? "bg-[#e8eee5] ring-1 ring-[#68866c]" : "hover:bg-[#FFF8F0]",
+                    disabled && "cursor-not-allowed opacity-55"
+                  )}
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-semibold text-[#244a3a]">{member.fullName}</span>
+                    <span className="block text-xs text-[#806C6D]">{member.phone ? `+91 ${member.phone}` : "No mobile number"}</span>
+                  </span>
+                  <span className="shrink-0 text-right text-[11px] font-medium text-[#806C6D]">
+                    {member.activeBookingLabel ? `Already booked · ${member.activeBookingLabel}` : selected ? "Selected" : "Available to book"}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {availableStaffTables.length > 0 ? (
+            <Select
+              label="Table"
+              value={staffBookingTableId}
+              onChange={(event) => {
+                setStaffBookingTableId(event.target.value);
+                setStaffBookingChairIds([]);
+              }}
+              options={availableStaffTables.map((table) => ({ value: table.id, label: `${table.name} · ${table.zone === "VIP" ? "VIP" : "Normal"}` }))}
+            />
+          ) : (
+            <p className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] p-3 text-sm text-[#806C6D]">There are no active tables with open seats.</p>
+          )}
+
+          {selectedStaffTable && (
+            <div className="space-y-2 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] p-3.5">
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm font-semibold text-[#49363A]">Choose seats</p>
+                <span className="text-xs font-medium text-[#806C6D]">{staffBookingChairIds.length}/{maxSeatsPerBooking} selected · {selectedStaffTable.chairs.filter((chair) => chair.status === "AVAILABLE").length} open</span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {selectedStaffTable.chairs.map((chair) => {
+                  const selected = staffBookingChairIds.includes(chair.id);
+                  const available = chair.status === "AVAILABLE";
+                  return (
+                    <button
+                      key={chair.id}
+                      type="button"
+                      disabled={!available}
+                      onClick={() => setStaffBookingChairIds((current) => {
+                        if (current.includes(chair.id)) return current.filter((id) => id !== chair.id);
+                        if (current.length >= maxSeatsPerBooking) {
+                          toast.info(`You can book up to ${maxSeatsPerBooking} seats per member.`);
+                          return current;
+                        }
+                        return [...current, chair.id];
+                      })}
+                      className={cn(
+                        "min-w-20 rounded-lg border px-3 py-2 text-xs font-bold transition",
+                        selected ? "border-[#244a3a] bg-[#244a3a] text-white shadow-sm" : available ? "border-[#68866c] bg-white text-[#244a3a] hover:bg-[#e8eee5]" : "cursor-not-allowed border-[#cbd0ca] bg-[#e5e7e4] text-[#7c817b]"
+                      )}
+                    >
+                      {chair.label}
+                      <span className="mt-0.5 block text-[10px] font-medium opacity-80">
+                        {selected ? "Selected" : available ? formatINR(chair.price ?? 0) : chair.status === "RESERVED" ? "Held" : "Booked"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          {selectedStaffMember?.activeBookingLabel && (
+            <p className="rounded-xl border border-[#c73543]/25 bg-[#fff1f2] p-3 text-sm text-[#a52f3c]">This member already has an active booking at {selectedStaffMember.activeBookingLabel}. Cancel it before assigning another table.</p>
+          )}
+        </div>
+      </Modal>
       <Modal
         open={Boolean(tableEditor)}
         onClose={() => { if (!savingTable) setTableEditor(null); }}
@@ -798,6 +1015,16 @@ export function TablesManagementView() {
         description={deleteTable ? `This permanently deletes ${deleteTable.name} (${deleteTable.number}) and its saved booking and check-in history. Everyone must be checked out first. At least one table must remain configured. This cannot be undone.` : "This permanently deletes this table and its saved history."}
         confirmLabel="Delete table"
       />
+      <ConfirmDialog
+        open={Boolean(cancelBookingTarget)}
+        onClose={() => { if (!cancellingBooking) setCancelBookingTarget(null); }}
+        onConfirm={() => void handleStaffCancelBooking()}
+        isLoading={cancellingBooking}
+        tone="danger"
+        title="Cancel this table booking?"
+        description={cancelBookingTarget ? `This releases the active seat booking for ${cancelBookingTarget.fullName}. If they are checked in, they will be checked out as part of cancellation.` : "This releases the member’s active seat booking."}
+        confirmLabel="Cancel booking"
+      />
       {memberProfile && (
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#15241f]/55 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={`${memberProfile.fullName} profile`} onClick={() => setMemberProfile(null)}>
           <div className="relative w-full max-w-sm overflow-hidden rounded-3xl border border-[#d8b66f] bg-[#fffaf0] shadow-[0_28px_90px_-25px_rgba(11,27,21,0.7)]" onClick={(event) => event.stopPropagation()}>
@@ -822,6 +1049,16 @@ export function TablesManagementView() {
               <Link href={`/players/${encodeURIComponent(memberProfile.userId)}`} className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-[#244a3a] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#183b32] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c99a4c]">
                 View full profile
               </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  setCancelBookingTarget({ id: memberProfile.bookingId, fullName: memberProfile.fullName });
+                  setMemberProfile(null);
+                }}
+                className="mt-2 inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-[#c73543]/35 bg-[#fff1f2] px-4 py-2.5 text-sm font-bold text-[#a52f3c] transition hover:bg-[#ffe4e6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c73543]"
+              >
+                Cancel table booking
+              </button>
             </div>
           </div>
         </div>
