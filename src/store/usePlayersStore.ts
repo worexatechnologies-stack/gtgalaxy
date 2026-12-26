@@ -55,6 +55,7 @@ interface PlayersState {
   hasHydrated: boolean;
   setHasHydrated: (hydrated: boolean) => void;
   removeSeededDemoPlayers: () => void;
+  removePlayer: (playerId: string) => void;
   syncServerPlayers: (serverPlayers: Player[]) => void;
   addPlayer: (payload: RegisterPlayerPayload, reviewer: ReviewerMeta) => Player;
   updatePlayer: (
@@ -149,6 +150,10 @@ export const usePlayersStore = create<PlayersState>()(
           players: state.players.filter(
             (player) => !DEMO_PLAYER_RECORD_IDS.has(player.id)
           ),
+        })),
+      removePlayer: (playerId) =>
+        set((state) => ({
+          players: state.players.filter((player) => player.id !== playerId),
         })),
 
       syncServerPlayers: (serverPlayers) =>

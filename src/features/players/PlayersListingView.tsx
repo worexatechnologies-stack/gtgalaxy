@@ -9,10 +9,13 @@ import {
   FileText,
   Grid2x2,
   Search,
+  Trash2,
   Users,
 } from "lucide-react";
+import { toast } from "sonner";
 import {
   Button,
+  ConfirmDialog,
   DataTable,
   type DataTableColumn,
   Input,
@@ -34,12 +37,15 @@ export function PlayersListingView() {
   const players = usePlayersStore((s) => s.players);
   const hasHydrated = usePlayersStore((s) => s.hasHydrated);
   const syncServerPlayers = usePlayersStore((s) => s.syncServerPlayers);
+  const removePlayer = usePlayersStore((s) => s.removePlayer);
 
   const [loadingServer, setLoadingServer] = React.useState(true);
   const [search, setSearch] = React.useState("");
   const [bookingFilter, setBookingFilter] = React.useState("ALL");
   const [page, setPage] = React.useState(1);
   const [pageSize, setPageSize] = React.useState(10);
+  const [pendingDelete, setPendingDelete] = React.useState<Player | null>(null);
+  const [deleting, setDeleting] = React.useState(false);
 
   const loadRegisteredPlayers = React.useCallback(async () => {
     try {
@@ -63,6 +69,7 @@ export function PlayersListingView() {
 
   useRealtimeRefresh(
     [
+      "member.deleted",
       "member.kyc.updated",
       "profile.photo.updated",
       "seat.updated",
@@ -114,6 +121,23 @@ export function PlayersListingView() {
   }, [filteredPlayers, page, pageSize]);
 
   const hasActiveFilters = search.trim() !== "" || bookingFilter !== "ALL";
+  const deletePlayer = async () => {
+    if (!pendingDelete || user?.role !== "SUPER_ADMIN") return;
+    setDeleting(true);
+    try {
+      const response = await fetch(`/api/admin/members/${pendingDelete.id}`, { method: "DELETE" });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error || "Could not delete this member profile.");
+      removePlayer(pendingDelete.id);
+      setPendingDelete(null);
+      toast.success(`${pendingDelete.fullName}’s profile was deleted.`);
+      void loadRegisteredPlayers();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not delete this member profile.");
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const columns: DataTableColumn<Player>[] = [
     {
@@ -229,22 +253,37 @@ export function PlayersListingView() {
     },
     {
       key: "actions",
-      header: "View",
-      width: "96px",
+      header: "Actions",
+      width: user?.role === "SUPER_ADMIN" ? "190px" : "96px",
       align: "right",
       render: (row) => (
-        <Link
-          href={`/players/${row.playerId}`}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <Button
-            variant="outline"
-            size="sm"
-            leftIcon={<Eye className="h-3.5 w-3.5" />}
+        <div className="flex justify-end gap-2">
+          <Link
+            href={`/players/${row.playerId}`}
+            onClick={(e) => e.stopPropagation()}
           >
-            Open
-          </Button>
-        </Link>
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={<Eye className="h-3.5 w-3.5" />}
+            >
+              Open
+            </Button>
+          </Link>
+          {user?.role === "SUPER_ADMIN" && (
+            <Button
+              variant="danger"
+              size="sm"
+              leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+              onClick={(event) => {
+                event.stopPropagation();
+                setPendingDelete(row);
+              }}
+            >
+              Delete
+            </Button>
+          )}
+        </div>
       ),
     },
   ];
@@ -373,6 +412,16 @@ export function PlayersListingView() {
             }}
           />
         }
+      />
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        onClose={() => { if (!deleting) setPendingDelete(null); }}
+        onConfirm={() => void deletePlayer()}
+        isLoading={deleting}
+        tone="danger"
+        title="Delete this member profile?"
+        description={pendingDelete ? `This permanently deletes ${pendingDelete.fullName}’s profile, uploaded KYC documents, and stored booking and food-order history. Active bookings or open food orders must be cleared first. This cannot be undone.` : "This permanently deletes the member profile and associated records."}
+        confirmLabel="Delete profile"
       />
     </div>
   );

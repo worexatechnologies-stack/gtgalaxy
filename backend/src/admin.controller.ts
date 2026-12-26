@@ -8,6 +8,7 @@ import {
   NotFoundException,
   Param,
   Patch,
+  ParseUUIDPipe,
   Post,
   Query,
   Req,
@@ -375,6 +376,39 @@ export class AdminController {
     await this.cache.del("reception:bookings");
     this.realtime.publish("member.kyc.updated");
     this.realtime.publish("booking.updated");
+    return { success: true };
+  }
+
+  @Delete("members/:id")
+  async deleteMember(@Param("id", new ParseUUIDPipe({ version: "4" })) id: string) {
+    const member = await this.prisma.user.findUnique({ where: { id }, select: { role: true } });
+    if (!member || member.role !== "PLAYER") throw new NotFoundException("Member profile was not found.");
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${id}::uuid FOR UPDATE`;
+      const lockedMember = await tx.user.findUnique({ where: { id }, select: { id: true, role: true, phone: true } });
+      if (!lockedMember || lockedMember.role !== "PLAYER") throw new NotFoundException("Member profile was not found.");
+      const [activeSeatBooking, activeTableRequest, openOrder] = await Promise.all([
+        tx.seatBooking.findFirst({ where: { userId: id, checkedOutAt: null }, select: { id: true } }),
+        tx.tableRequest.findFirst({ where: { userId: id, checkedOutAt: null, status: { in: ["PENDING_REVIEW", "APPROVED"] } }, select: { id: true } }),
+        tx.memberOrder.findFirst({ where: { userId: id, status: { not: "COMPLETED" } }, select: { id: true } }),
+      ]);
+      if (activeSeatBooking || activeTableRequest) throw new ConflictException("Check out or release this member’s active table booking before deleting the profile.");
+      if (openOrder) throw new ConflictException("Complete this member’s open food order before deleting the profile.");
+
+      await tx.passwordReset.deleteMany({ where: { userId: id } });
+      await tx.checkInAuditLog.deleteMany({ where: { memberId: id } });
+      if (lockedMember.phone) await tx.otpCode.deleteMany({ where: { phone: lockedMember.phone } });
+      await tx.user.delete({ where: { id } });
+    });
+
+    await this.cache.del("reception:bookings", "floor:plan", "club:tables:staff", "club:tables:member", "public:overview");
+    this.realtime.publish("member.deleted");
+    this.realtime.publish("member.kyc.updated");
+    this.realtime.publish("table.requests.updated");
+    this.realtime.publish("booking.updated");
+    this.realtime.publish("seat.updated");
+    this.realtime.publish("orders.updated");
     return { success: true };
   }
 
