@@ -199,8 +199,8 @@ export class BookingsController {
     }
 
     const chairIds = [...new Set((body.chairIds ?? []).map((c) => c.trim()).filter(Boolean))];
-    if (chairIds.length === 0 || chairIds.length > 7) {
-      throw new BadRequestException("Select between 1 and 7 chairs.");
+    if (chairIds.length !== 1) {
+      throw new BadRequestException("Each person can book one seat at a time. Select exactly one chair.");
     }
 
     const foodInput = body.foodItems ?? [];

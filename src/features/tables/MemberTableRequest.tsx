@@ -278,18 +278,11 @@ export function MemberTableRequest({
     }
 
     setSelectedChairs((prev) => {
-      if (prev.tableId && prev.tableId !== table.id && prev.chairs.length > 0) {
-        toast.info(`Switched selection to ${table.number} · ${table.name}.`);
-        return {
-          tableId: table.id,
-          tableLabel: `${table.number} · ${table.name}`,
-          chairs: [chair],
-        };
-      }
       const exists = prev.chairs.some((c) => c.id === chair.id);
-      const nextChairs = exists
-        ? prev.chairs.filter((c) => c.id !== chair.id)
-        : [...prev.chairs, chair];
+      if (!exists && prev.chairs.length > 0) {
+        toast.info(`One seat per person. Selection changed to ${chair.label}.`);
+      }
+      const nextChairs = exists ? [] : [chair];
       return {
         tableId: nextChairs.length ? table.id : "",
         tableLabel: nextChairs.length ? `${table.number} · ${table.name}` : "",
@@ -321,7 +314,7 @@ export function MemberTableRequest({
     }
 
     if (selectedChairs.chairs.length === 0) {
-      toast.error("Click one or more green 3D chairs to select your seat(s).");
+      toast.error("Select one available chair for your seat.");
       return;
     }
 
@@ -353,7 +346,7 @@ export function MemberTableRequest({
       changeStep("SEATS");
       await load();
       toast.success(
-        `Booked ${result.booking?.chairs.join(", ")} at ${result.booking?.tableLabel}!`
+        `Booked seat ${result.booking?.chairs.join(", ")} at ${result.booking?.tableLabel}!`
       );
     } catch (error) {
       toast.error(
@@ -675,7 +668,7 @@ export function MemberTableRequest({
                         : "Normal Zone — 5 Tables (35 Chairs)"}
                     </CardTitle>
                     <CardDescription className="text-xs text-[#806C6D]">
-                      Tap any cream chair in 3D or quick tap buttons below.
+                      Choose one available chair in 3D or use the quick buttons below.
                     </CardDescription>
                   </div>
                   <StatusBadge
@@ -683,8 +676,8 @@ export function MemberTableRequest({
                       hasActiveBooking
                         ? "Booking Active"
                         : selectedChairs.chairs.length
-                          ? `${selectedChairs.chairs.length} chair${selectedChairs.chairs.length === 1 ? "" : "s"} selected`
-                          : "Pick 1+ chairs"
+                          ? "1 seat selected"
+                          : "Choose 1 seat"
                     }
                     variant={
                       hasActiveBooking
@@ -720,7 +713,7 @@ export function MemberTableRequest({
                       Pre-Book Food &amp; Drinks (Free)
                     </CardTitle>
                     <CardDescription className="text-xs text-[#806C6D]">
-                      Complimentary — served freshly to your seats when you arrive.
+                      Complimentary — served freshly to your seat when you arrive.
                     </CardDescription>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -836,7 +829,7 @@ export function MemberTableRequest({
                   </span>
                 </div>
                 <CardDescription className="text-xs text-[#92505B]">
-                  One active booking per player. Release it to pick another table or chair.
+                  One table and one seat per player. Release the booking before choosing another.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3.5 p-4 text-xs">
@@ -855,7 +848,7 @@ export function MemberTableRequest({
                     </span>
                   </div>
                   <div>
-                    <span className="text-[#806C6D]">Booked Chairs</span>
+                    <span className="text-[#806C6D]">Booked Seat</span>
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
                       {activeBooking.chairs.map((label) => (
                         <span
@@ -938,7 +931,7 @@ export function MemberTableRequest({
                   </div>
 
                   <div>
-                    <span className="text-[#806C6D]">Selected Chairs</span>
+                    <span className="text-[#806C6D]">Selected Seat</span>
                     {selectedChairs.chairs.length > 0 ? (
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
                         {selectedChairs.chairs
@@ -964,7 +957,7 @@ export function MemberTableRequest({
                       </div>
                     ) : (
                       <p className="mt-1 text-[#806C6D]">
-                        Tap any cream chair to add seats.
+                        Tap one available chair to select your seat.
                       </p>
                     )}
                   </div>
@@ -1022,7 +1015,7 @@ export function MemberTableRequest({
                     </div>
                   ) : (
                     <p className="text-[11px] text-[#806C6D]">
-                      Complimentary — confirm seats now or add free food/drinks.
+                      Complimentary — confirm your seat now or add free food/drinks.
                     </p>
                   )}
                 </div>
@@ -1057,8 +1050,8 @@ export function MemberTableRequest({
                     {submitting
                       ? "Confirming…"
                       : selectedChairs.chairs.length === 0
-                        ? "Select Chairs First"
-                        : `Confirm ${selectedChairs.chairs.length} Seat${selectedChairs.chairs.length === 1 ? "" : "s"}${foodEntries.length ? " + Food" : ""}`}
+                        ? "Select a Seat First"
+                        : `Confirm Seat${foodEntries.length ? " + Food" : ""}`}
                   </Button>
                 </div>
               </CardContent>
