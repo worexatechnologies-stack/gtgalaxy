@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="roseGold" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f3c6ae" />
+      <stop offset="1" stop-color="#b76e79" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="#17131f" />
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="none" stroke="url(#roseGold)" stroke-width="2" />
+  <path d="M32 8c-5.7 8-12 12.8-12 20a12 12 0 0 0 22.2 6.4L39 48h-5v3h14v-3h-5l-3.2-13.6A12 12 0 0 0 52 28C52 20.8 45.7 16 32 8Z" fill="url(#roseGold)" />
+  <text x="32" y="35" fill="#17131f" font-family="Georgia,serif" font-size="13" font-weight="700" text-anchor="middle">GT</text>
+  <text x="32" y="58" fill="#f3c6ae" font-family="Arial,sans-serif" font-size="6" font-weight="700" letter-spacing="1.1" text-anchor="middle">GALAXY</text>
+</svg>
