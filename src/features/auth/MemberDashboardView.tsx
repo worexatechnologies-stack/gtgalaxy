@@ -72,13 +72,9 @@ export function MemberDashboardView() {
   const [activeBookingPreview, setActiveBookingPreview] =
     React.useState<HomeBookingPreview | null>(null);
   const hasActiveBooking = Boolean(activeBookingPreview || activeRequest);
-  const hasActiveBookingRef = React.useRef(hasActiveBooking);
-  React.useEffect(() => {
-    hasActiveBookingRef.current = hasActiveBooking;
-  }, [hasActiveBooking]);
 
   const navigateView = React.useCallback((next: MemberView) => {
-    if (next === "food" && !hasActiveBookingRef.current) {
+    if (next === "food" && !hasActiveBooking) {
       toast.info("Book a table first to order food & drinks.");
       setActiveView("tables");
       setUrlParams({ view: "tables" }, "push");
@@ -92,7 +88,7 @@ export function MemberDashboardView() {
       },
       "push"
     );
-  }, []);
+  }, [hasActiveBooking]);
 
   React.useEffect(() => {
     const syncFromUrl = () => {

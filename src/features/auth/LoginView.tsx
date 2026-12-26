@@ -36,16 +36,12 @@ export function LoginView() {
       ? "staff"
       : "member";
 
-  const [activeTab, setActiveTab] = React.useState<LoginTab>(initialTab);
+  const activeTab = initialTab;
   const [backendReady, setBackendReady] = React.useState(true);
   const [showPassword, setShowPassword] = React.useState(false);
   const [forgotOpen, setForgotOpen] = React.useState(false);
   const [forgotDefaultIdentifier, setForgotDefaultIdentifier] = React.useState("");
   const [authError, setAuthError] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    setActiveTab(initialTab);
-  }, [initialTab]);
 
   React.useEffect(() => {
     let active = true;
@@ -63,7 +59,6 @@ export function LoginView() {
   }, []);
 
   const switchTab = (next: LoginTab) => {
-    setActiveTab(next);
     setAuthError(null);
     router.replace(next === "staff" ? "/login?tab=staff" : "/login", { scroll: false });
   };

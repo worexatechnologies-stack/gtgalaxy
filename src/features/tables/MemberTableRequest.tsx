@@ -90,6 +90,11 @@ export function MemberTableRequest({
 }: MemberTableRequestProps) {
   const [zone, setZone] = React.useState<"VIP" | "NORMAL">("VIP");
   const [bookingStep, setBookingStep] = React.useState<"SEATS" | "FOOD">("SEATS");
+  const [selectedChairs, setSelectedChairs] = React.useState<{
+    tableId: string;
+    tableLabel: string;
+    chairs: FloorChair[];
+  }>({ tableId: "", tableLabel: "", chairs: [] });
 
   React.useEffect(() => {
     const syncFromUrl = () => {
@@ -106,7 +111,7 @@ export function MemberTableRequest({
     setBookingStep("SEATS");
     setSelectedChairs({ tableId: "", tableLabel: "", chairs: [] });
     setUrlParams({ zone: next === "VIP" ? null : next, step: null });
-  }, []);
+  }, [setSelectedChairs]);
 
   const changeStep = React.useCallback((next: "SEATS" | "FOOD") => {
     setBookingStep(next);
@@ -116,11 +121,6 @@ export function MemberTableRequest({
   const [normalTables, setNormalTables] = React.useState<FloorTable[]>([]);
   const [menu, setMenu] = React.useState<MenuItem[]>([]);
   const [myBookings, setMyBookings] = React.useState<MySeatBooking[]>([]);
-  const [selectedChairs, setSelectedChairs] = React.useState<{
-    tableId: string;
-    tableLabel: string;
-    chairs: FloorChair[];
-  }>({ tableId: "", tableLabel: "", chairs: [] });
   const [foodCart, setFoodCart] = React.useState<Record<string, number>>({});
   const [foodFilter, setFoodFilter] = React.useState<"ALL" | "FOOD" | "DRINK">(
     "ALL"
@@ -219,7 +219,7 @@ export function MemberTableRequest({
     } catch (callbackError) {
       console.error("Could not sync floor plan summary with parent view.", callbackError);
     }
-  }, []);
+  }, [setSelectedChairs]);
 
   useRealtimeRefresh(
     ["seat.updated", "booking.updated", "club.tables.updated", "menu.updated"],
@@ -387,6 +387,8 @@ export function MemberTableRequest({
     (sum, t) => sum + t.chairs.filter((c) => c.status === "AVAILABLE").length,
     0
   );
+  const vipSeatCount = vipTables.reduce((sum, table) => sum + table.seats, 0);
+  const normalSeatCount = normalTables.reduce((sum, table) => sum + table.seats, 0);
 
   const activeTables = zone === "VIP" ? vipTables : normalTables;
   const visibleMenu =
@@ -583,7 +585,7 @@ export function MemberTableRequest({
                   zone === "VIP" ? "text-[#FFF8F0]/90" : "text-[#806C6D]"
                 }`}
               >
-                1 Table · 7 Chairs
+                {vipTables.length} Table{vipTables.length === 1 ? "" : "s"} · {vipSeatCount} Seat{vipSeatCount === 1 ? "" : "s"}
               </p>
             </div>
           </div>
@@ -594,7 +596,7 @@ export function MemberTableRequest({
                 : "border border-[#D9A0A8] bg-[#F5EBDD] text-[#92505B]"
             }`}
           >
-            {loading ? "…" : `${vipOpenCount}/7 open`}
+            {loading ? "…" : `${vipOpenCount}/${vipSeatCount} open`}
           </span>
         </button>
 
@@ -626,7 +628,7 @@ export function MemberTableRequest({
                   zone === "NORMAL" ? "text-[#FFF8F0]/90" : "text-[#806C6D]"
                 }`}
               >
-                5 Tables · 7 Chairs Each
+                {normalTables.length} Table{normalTables.length === 1 ? "" : "s"} · {normalSeatCount} Seat{normalSeatCount === 1 ? "" : "s"}
               </p>
             </div>
           </div>
@@ -637,7 +639,7 @@ export function MemberTableRequest({
                 : "border border-[#D9A0A8] bg-[#F5EBDD] text-[#92505B]"
             }`}
           >
-            {loading ? "…" : `${normalOpenCount}/35 open`}
+            {loading ? "…" : `${normalOpenCount}/${normalSeatCount} open`}
           </span>
         </button>
       </div>

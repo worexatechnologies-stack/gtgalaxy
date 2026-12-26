@@ -3,6 +3,8 @@
 import * as React from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { gsap } from "gsap";
 import { Armchair, Eye, RotateCcw } from "lucide-react";
 
 export type FloorChair = {
@@ -41,7 +43,8 @@ type ChairMeshRecord = {
   seatMesh: THREE.Mesh;
   backMesh: THREE.Mesh;
   ringMesh: THREE.Mesh;
-  baseY: number;
+  visualState: string;
+  ringPulse: gsap.core.Tween | null;
 };
 
 function makeLabelSprite(text: string, bg: string, fg: string) {
@@ -71,13 +74,132 @@ function makeLabelSprite(text: string, bg: string, fg: string) {
   return sprite;
 }
 
-const NORMAL_LAYOUT: Array<{ x: number; z: number }> = [
-  { x: -11, z: -5.2 },
-  { x: 0, z: -5.2 },
-  { x: 11, z: -5.2 },
-  { x: -5.8, z: 5.5 },
-  { x: 5.8, z: 5.5 },
-];
+function makeRoomCarpetTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1024;
+  canvas.height = 1024;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  ctx.fillStyle = "#171b1a";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const ribbons = [
+    { color: "#ae874d", width: 30, phase: 0 },
+    { color: "#70303a", width: 22, phase: 0.9 },
+    { color: "#52604b", width: 44, phase: 1.7 },
+    { color: "#bca57e", width: 12, phase: 2.4 },
+    { color: "#252d2b", width: 18, phase: 3.2 },
+  ];
+  for (let row = -2; row < 15; row += 1) {
+    for (const ribbon of ribbons) {
+      ctx.beginPath();
+      const y = row * 86 + ribbon.phase * 24;
+      ctx.moveTo(-80, y);
+      for (let x = 0; x <= 1120; x += 80) {
+        const wave = Math.sin(x / 88 + ribbon.phase + row * 0.22) * 34;
+        ctx.lineTo(x, y + wave);
+      }
+      ctx.strokeStyle = ribbon.color;
+      ctx.lineWidth = ribbon.width;
+      ctx.lineCap = "round";
+      ctx.globalAlpha = 0.84;
+      ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(1.8, 1.35);
+  texture.anisotropy = 4;
+  return texture;
+}
+
+function makeFeltTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  ctx.fillStyle = "#d6a65d";
+  ctx.fillRect(0, 0, 512, 512);
+  ctx.fillStyle = "rgba(255,235,185,0.18)";
+  ctx.font = "bold 18px Georgia, serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  for (let y = 24; y < 540; y += 76) {
+    for (let x = 24; x < 540; x += 76) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(-0.22);
+      ctx.fillText("GT", 0, 0);
+      ctx.restore();
+    }
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+function makeBrandTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 768;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = "#edc875";
+  ctx.fillStyle = "#edc875";
+  ctx.lineWidth = 8;
+  ctx.font = "bold 150px Georgia, serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("GT", 384, 102);
+  ctx.beginPath();
+  ctx.moveTo(180, 178);
+  ctx.lineTo(588, 178);
+  ctx.stroke();
+  ctx.font = "bold 38px Georgia, serif";
+  ctx.fillText("GALAXY", 384, 220);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+function makeEllipseTopGeometry(radiusX: number, radiusZ: number) {
+  const geometry = new THREE.CircleGeometry(1, 96);
+  geometry.scale(radiusX, radiusZ, 1);
+  return geometry;
+}
+
+function makeTBadgeGeometry(inset = 0) {
+  const halfWidth = 2.0 + inset;
+  const barTop = 1.08 + inset;
+  const barBottom = 0.34 - inset;
+  const stemHalfWidth = 0.72 + inset;
+  const stemBottom = -1.18 - inset;
+  const shape = new THREE.Shape();
+  shape.moveTo(-halfWidth, barTop);
+  shape.lineTo(halfWidth, barTop);
+  shape.lineTo(halfWidth, barBottom);
+  shape.lineTo(stemHalfWidth, barBottom);
+  shape.lineTo(stemHalfWidth, stemBottom);
+  shape.lineTo(-stemHalfWidth, stemBottom);
+  shape.lineTo(-stemHalfWidth, barBottom);
+  shape.lineTo(-halfWidth, barBottom);
+  shape.closePath();
+  return new THREE.ShapeGeometry(shape, 1);
+}
 
 export function Poker3DSeatSelector({
   zone,
@@ -90,6 +212,7 @@ export function Poker3DSeatSelector({
   const mountRef = React.useRef<HTMLDivElement | null>(null);
   const [focusedTableId, setFocusedTableId] = React.useState<string>("ALL");
   const [show3DMobile, setShow3DMobile] = React.useState<boolean>(true);
+  const [sceneReady, setSceneReady] = React.useState(false);
   const [webglError, setWebglError] = React.useState<string | null>(null);
   const [hoveredInfo, setHoveredInfo] = React.useState<{
     label: string;
@@ -102,10 +225,6 @@ export function Poker3DSeatSelector({
   const bookingLockedRef = React.useRef(bookingLocked);
   const onToggleRef = React.useRef(onToggleChair);
   const chairRecordsRef = React.useRef<ChairMeshRecord[]>([]);
-  const cameraTargetRef = React.useRef<{
-    pos: THREE.Vector3;
-    lookAt: THREE.Vector3;
-  } | null>(null);
 
   React.useEffect(() => {
     tablesRef.current = tables;
@@ -130,7 +249,6 @@ export function Poker3DSeatSelector({
     const container = mountRef.current;
     if (!container || tables.length === 0) return;
 
-    cameraTargetRef.current = null;
     const width = container.clientWidth || 720;
     const height = container.clientHeight || 360;
     const initialAspect = width / height;
@@ -152,15 +270,15 @@ export function Poker3DSeatSelector({
     }
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(zone === "VIP" ? 0xf5ebdd : 0xfff8f0);
-    scene.fog = new THREE.FogExp2(zone === "VIP" ? 0xf5ebdd : 0xfff8f0, 0.011);
+    scene.background = new THREE.Color(0xd5cec2);
+    scene.fog = new THREE.FogExp2(0xd5cec2, tables.length > 1 ? 0.004 : 0.008);
 
     const camera = new THREE.PerspectiveCamera(42, initialAspect, 0.1, 120);
-    if (zone === "VIP") {
-      camera.position.set(0, 7.8 * aspectScale, 9.8 * aspectScale);
-    } else {
-      camera.position.set(0, 16.5 * aspectScale, 19.5 * aspectScale);
-    }
+    const isSingleTable = tables.length === 1;
+    const allCameraPosition = isSingleTable
+      ? new THREE.Vector3(0, 8.2, 11.4)
+      : new THREE.Vector3(0, 21, 27);
+    camera.position.copy(allCameraPosition.clone().multiplyScalar(aspectScale));
 
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(width, height);
@@ -175,6 +293,7 @@ export function Poker3DSeatSelector({
     };
     const handleContextRestored = () => {
       setWebglError(null);
+      setSceneReady(true);
     };
     renderer.domElement.addEventListener("webglcontextlost", handleContextLost, false);
     renderer.domElement.addEventListener("webglcontextrestored", handleContextRestored, false);
@@ -182,120 +301,208 @@ export function Poker3DSeatSelector({
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.minDistance = 5;
-    controls.maxDistance = zone === "VIP" ? 18 : 36;
+    controls.enablePan = true;
+    controls.minDistance = 3.5;
+    controls.maxDistance = tables.length > 1 ? 58 : 22;
     controls.maxPolarAngle = Math.PI / 2.15;
     controls.minPolarAngle = 0.25;
-    controls.target.set(0, 0.5, 0);
+    controls.target.set(0, 1, 0);
     controls.update();
 
     // Lighting
-    scene.add(new THREE.AmbientLight(0xf8fafc, 1.35));
-    const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.8);
-    dirLight.position.set(8, 18, 12);
+    scene.add(new THREE.HemisphereLight(0xfff2dc, 0x353633, 2.0));
+    const dirLight = new THREE.DirectionalLight(0xffe9c9, 3.1);
+    dirLight.position.set(10, 18, 10);
     dirLight.castShadow = true;
-    dirLight.shadow.mapSize.set(1024, 1024);
+    dirLight.shadow.mapSize.set(1536, 1536);
+    dirLight.shadow.camera.left = -28;
+    dirLight.shadow.camera.right = 28;
+    dirLight.shadow.camera.top = 25;
+    dirLight.shadow.camera.bottom = -25;
+    dirLight.shadow.bias = -0.00015;
     scene.add(dirLight);
 
-    const rimLight = new THREE.PointLight(
-      zone === "VIP" ? 0xe8c6be : 0xd9a0a8,
-      14,
-      35
-    );
-    rimLight.position.set(-6, 7, -6);
+    const softFill = new THREE.PointLight(0xe8d8bb, 65, 48, 2);
+    softFill.position.set(-13, 12, 9);
+    scene.add(softFill);
+    const rimLight = new THREE.PointLight(0xf4cf84, 38, 36, 2);
+    rimLight.position.set(5, 8, -10);
     scene.add(rimLight);
 
-    // Floor & subtle grid (warm Cream & Champagne Studio)
-    const floorGeo = new THREE.PlaneGeometry(54, 42);
+    // Warm club room with a patterned carpet inspired by the supplied venue photos.
+    const carpetTexture = makeRoomCarpetTexture();
     const floorMat = new THREE.MeshStandardMaterial({
-      color: zone === "VIP" ? 0xf5ebdd : 0xfff8f0,
-      roughness: 0.92,
-      metalness: 0.04,
+      color: 0xffffff,
+      map: carpetTexture ?? undefined,
+      roughness: 0.96,
     });
-    const floor = new THREE.Mesh(floorGeo, floorMat);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(44, 36), floorMat);
     floor.rotation.x = -Math.PI / 2;
+    floor.position.y = -0.08;
     floor.receiveShadow = true;
     scene.add(floor);
 
-    const grid = new THREE.GridHelper(
-      zone === "VIP" ? 20 : 42,
-      zone === "VIP" ? 16 : 28,
-      0xd9a0a8,
-      0xe8d5cf
-    );
-    grid.position.y = 0.01;
-    scene.add(grid);
+    const wallMaterial = new THREE.MeshStandardMaterial({ color: 0xd8cbb9, roughness: 0.88 });
+    const lowerWallMaterial = new THREE.MeshStandardMaterial({ color: 0x9b8066, roughness: 0.72 });
+    const backWall = new THREE.Mesh(new THREE.PlaneGeometry(44, 12), wallMaterial);
+    backWall.position.set(0, 5.9, -18.1);
+    backWall.receiveShadow = true;
+    scene.add(backWall);
+    const leftWall = new THREE.Mesh(new THREE.PlaneGeometry(36, 12), wallMaterial);
+    leftWall.rotation.y = Math.PI / 2;
+    leftWall.position.set(-22, 5.9, 0);
+    leftWall.receiveShadow = true;
+    scene.add(leftWall);
+    const rightWall = leftWall.clone();
+    rightWall.rotation.y = -Math.PI / 2;
+    rightWall.position.x = 22;
+    scene.add(rightWall);
+    const wallTrimGeometry = new THREE.BoxGeometry(44, 0.16, 0.18);
+    const wallTrim = new THREE.Mesh(wallTrimGeometry, lowerWallMaterial);
+    wallTrim.position.set(0, 1.15, -17.98);
+    scene.add(wallTrim);
+    const wallBase = new THREE.Mesh(new THREE.BoxGeometry(44, 0.62, 0.22), lowerWallMaterial);
+    wallBase.position.set(0, 0.31, -17.98);
+    scene.add(wallBase);
 
     const records: ChairMeshRecord[] = [];
     const clickableMeshes: THREE.Object3D[] = [];
     const tablePositions = new Map<string, THREE.Vector3>();
+    const tableColumns = Math.min(3, Math.ceil(Math.sqrt(tables.length)));
+    const tableRows = Math.ceil(tables.length / tableColumns);
+    const chairGeometries = {
+      backShell: new RoundedBoxGeometry(1, 1, 1, 8, 0.12),
+      backCushion: new RoundedBoxGeometry(1, 1, 1, 8, 0.12),
+      seatShell: new RoundedBoxGeometry(1, 1, 1, 8, 0.13),
+      seatCushion: new RoundedBoxGeometry(1, 1, 1, 8, 0.14),
+      armPad: new RoundedBoxGeometry(1, 1, 1, 6, 0.12),
+      metalSpoke: new THREE.CylinderGeometry(0.045, 0.065, 0.82, 12),
+      metalColumn: new THREE.CylinderGeometry(0.115, 0.16, 0.62, 24),
+      armSupport: new THREE.CylinderGeometry(0.055, 0.065, 0.34, 12),
+      hub: new THREE.SphereGeometry(0.2, 16, 10),
+      ring: new THREE.RingGeometry(0.62, 0.72, 48),
+      wheel: new THREE.SphereGeometry(0.12, 14, 10),
+    };
+    const chromeMaterial = new THREE.MeshStandardMaterial({ color: 0xc5c6c1, metalness: 0.92, roughness: 0.2 });
+    const chromeHighlightMaterial = new THREE.MeshStandardMaterial({ color: 0xe1e1dc, metalness: 0.88, roughness: 0.16 });
+    const darkLeatherMaterial = new THREE.MeshStandardMaterial({ color: 0x392923, roughness: 0.38 });
+    const shellMaterial = new THREE.MeshStandardMaterial({ color: 0xbfc1bd, roughness: 0.38, metalness: 0.12 });
+    const armSupportMaterial = new THREE.MeshStandardMaterial({ color: 0x655044, roughness: 0.38, metalness: 0.22 });
+    const woodMaterial = new THREE.MeshStandardMaterial({ color: 0x38261e, roughness: 0.42 });
+    const railMaterial = new THREE.MeshStandardMaterial({ color: 0x173b32, roughness: 0.56 });
+    const railStitchMaterial = new THREE.MeshStandardMaterial({ color: 0x25483d, roughness: 0.68 });
+    const goldMaterial = new THREE.MeshStandardMaterial({ color: 0xc99a4c, metalness: 0.82, roughness: 0.24 });
+    const cupInteriorMaterial = new THREE.MeshStandardMaterial({ color: 0x755224, metalness: 0.62, roughness: 0.34 });
+    const feltTexture = makeFeltTexture();
+    const feltMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, map: feltTexture ?? undefined, roughness: 0.94 });
+    const brandTexture = makeBrandTexture();
+    const brandMaterial = new THREE.MeshBasicMaterial({ map: brandTexture ?? undefined, transparent: true, depthWrite: false });
+    const statusMaterial = new THREE.MeshBasicMaterial({ color: 0xd7a850, side: THREE.DoubleSide, transparent: true, opacity: 0.58 });
+    const tableRailGeometry = new THREE.TorusGeometry(2.92, 0.31, 20, 112);
+    const tableTrimGeometry = new THREE.TorusGeometry(2.69, 0.085, 14, 112);
+    const tableEdgeGeometry = new THREE.TorusGeometry(3.22, 0.045, 10, 112);
+    const tableTopGeometry = new THREE.CylinderGeometry(3.18, 3.05, 0.42, 96);
+    const tableLogoBorderGeometry = makeTBadgeGeometry(0.13);
+    const tableLogoGeometry = makeTBadgeGeometry();
+    const tableBrandGeometry = new THREE.PlaneGeometry(2.1, 0.7);
+    const cupBowlGeometry = new THREE.CylinderGeometry(0.19, 0.155, 0.13, 32, 1, true);
+    const cupRimGeometry = new THREE.TorusGeometry(0.19, 0.045, 12, 36);
+    const centerSupportGeometry = new THREE.CylinderGeometry(0.48, 0.8, 0.84, 32);
+    const supportFootGeometry = new THREE.CylinderGeometry(1.0, 1.16, 0.22, 40);
 
     tables.forEach((table, idx) => {
-      const origin =
-        zone === "VIP"
-          ? new THREE.Vector3(0, 0, 0)
-          : new THREE.Vector3(
-              NORMAL_LAYOUT[idx]?.x ?? (idx - 2) * 8,
-              0,
-              NORMAL_LAYOUT[idx]?.z ?? 0
-            );
+      const column = idx % tableColumns;
+      const row = Math.floor(idx / tableColumns);
+      const origin = new THREE.Vector3(
+        (column - (tableColumns - 1) / 2) * 12.2,
+        0,
+        (row - (tableRows - 1) / 2) * 10.8
+      );
       tablePositions.set(table.id, origin);
 
       const tableGroup = new THREE.Group();
       tableGroup.position.copy(origin);
 
-      // Pedestal
-      const pedestal = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.75, 1.05, 0.72, 24),
-        new THREE.MeshStandardMaterial({ color: 0x362428, roughness: 0.5 })
-      );
-      pedestal.position.y = 0.36;
-      pedestal.castShadow = true;
-      tableGroup.add(pedestal);
+      const supportFoot = new THREE.Mesh(supportFootGeometry, woodMaterial);
+      supportFoot.scale.set(1.15, 1, 0.72);
+      supportFoot.position.y = 0.39;
+      supportFoot.castShadow = true;
+      tableGroup.add(supportFoot);
+      const centerSupport = new THREE.Mesh(centerSupportGeometry, woodMaterial);
+      centerSupport.position.y = 0.83;
+      centerSupport.castShadow = true;
+      tableGroup.add(centerSupport);
+      const tabletop = new THREE.Mesh(tableTopGeometry, woodMaterial);
+      tabletop.scale.set(1.23, 1, 0.74);
+      tabletop.position.y = 1.17;
+      tabletop.castShadow = true;
+      tabletop.receiveShadow = true;
+      tableGroup.add(tabletop);
 
-      // Outer wood/rose-gold rail
-      const rail = new THREE.Mesh(
-        new THREE.CylinderGeometry(2.5, 2.5, 0.22, 48),
-        new THREE.MeshStandardMaterial({
-          color: zone === "VIP" ? 0xb76e79 : 0x92505b,
-          roughness: 0.32,
-          metalness: 0.45,
-        })
-      );
-      rail.scale.set(1.22, 1, 0.86);
-      rail.position.y = 0.78;
-      rail.castShadow = true;
-      tableGroup.add(rail);
+      const addHorizontalRing = (geometry: THREE.BufferGeometry, material: THREE.Material, y: number, scaleX: number, scaleZ: number) => {
+        const ring = new THREE.Mesh(geometry, material);
+        ring.rotation.x = Math.PI / 2;
+        ring.scale.set(scaleX, scaleZ, 1);
+        ring.position.y = y;
+        ring.castShadow = true;
+        ring.receiveShadow = true;
+        tableGroup.add(ring);
+        return ring;
+      };
+      addHorizontalRing(tableRailGeometry, railMaterial, 1.43, 1.24, 0.75);
+      addHorizontalRing(tableTrimGeometry, railStitchMaterial, 1.47, 1.26, 0.75);
+      addHorizontalRing(tableEdgeGeometry, goldMaterial, 1.44, 1.22, 0.75);
 
-      // Felt top
-      const felt = new THREE.Mesh(
-        new THREE.CylinderGeometry(2.26, 2.26, 0.24, 48),
-        new THREE.MeshStandardMaterial({
-          color: zone === "VIP" ? 0x6b3a43 : 0x7a4750,
-          roughness: 0.75,
-        })
-      );
-      felt.scale.set(1.2, 1, 0.84);
-      felt.position.y = 0.8;
+      const felt = new THREE.Mesh(makeEllipseTopGeometry(3.3, 1.95), feltMaterial);
+      felt.rotation.x = -Math.PI / 2;
+      felt.position.y = 1.385;
       felt.receiveShadow = true;
       tableGroup.add(felt);
+
+      // Gold-edged black GT badge and lettering are real 3D tabletop details.
+      const logoBorder = new THREE.Mesh(tableLogoBorderGeometry, goldMaterial);
+      logoBorder.rotation.x = -Math.PI / 2;
+      logoBorder.position.set(0, 1.405, 0);
+      tableGroup.add(logoBorder);
+      const logoPanel = new THREE.Mesh(tableLogoGeometry, darkLeatherMaterial);
+      logoPanel.rotation.x = -Math.PI / 2;
+      logoPanel.position.set(0, 1.44, 0);
+      tableGroup.add(logoPanel);
+      const tableBrand = new THREE.Mesh(tableBrandGeometry, brandMaterial);
+      tableBrand.rotation.x = -Math.PI / 2;
+      tableBrand.position.set(0, 1.48, 0.64);
+      tableGroup.add(tableBrand);
+
+      // Brass-lined cup holders follow the table's actual configured seat count.
+      const cupCount = Math.max(table.chairs.length, 4);
+      for (let cup = 0; cup < cupCount; cup += 1) {
+        const angle = (cup / cupCount) * Math.PI * 2 - Math.PI / 2;
+        const x = Math.cos(angle) * 3.45;
+        const z = Math.sin(angle) * 2.06;
+        const bowl = new THREE.Mesh(cupBowlGeometry, cupInteriorMaterial);
+        bowl.position.set(x, 1.47, z);
+        tableGroup.add(bowl);
+        const rim = new THREE.Mesh(cupRimGeometry, goldMaterial);
+        rim.rotation.x = Math.PI / 2;
+        rim.position.set(x, 1.53, z);
+        tableGroup.add(rim);
+      }
 
       // Floating table title sprite
       const tableSprite = makeLabelSprite(
         table.name,
-        zone === "VIP" ? "#92505B" : "#49363A",
+        "#183b32",
         "#FFF8F0"
       );
-      tableSprite.scale.set(3.2, 0.8, 1);
-      tableSprite.position.set(0, 2.15, 0);
+      tableSprite.scale.set(3.4, 0.66, 1);
+      tableSprite.position.set(0, 3.05, 0);
       tableGroup.add(tableSprite);
 
-      // 7 Chairs arranged around table (front arc + sides)
-      const count = table.chairs.length || 7;
+      const count = table.chairs.length || table.seats;
       table.chairs.forEach((chair, cIdx) => {
         const angle = (cIdx / count) * Math.PI * 2 - Math.PI / 2;
-        const rx = 3.55;
-        const rz = 2.68;
+        const rx = 5.12;
+        const rz = 3.25;
         const cx = Math.cos(angle) * rx;
         const cz = Math.sin(angle) * rz;
 
@@ -303,52 +510,78 @@ export function Poker3DSeatSelector({
         chairGroup.position.set(cx, 0, cz);
         chairGroup.lookAt(0, 0, 0);
 
-        // Selection / Status ring on floor
-        const ringGeo = new THREE.RingGeometry(0.42, 0.54, 24);
-        const ringMat = new THREE.MeshBasicMaterial({
-          color: 0xd9a0a8,
-          side: THREE.DoubleSide,
-          transparent: true,
-          opacity: 0.75,
-        });
-        const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+        const ringMesh = new THREE.Mesh(chairGeometries.ring, statusMaterial.clone());
         ringMesh.rotation.x = -Math.PI / 2;
         ringMesh.position.y = 0.03;
         chairGroup.add(ringMesh);
 
-        // Chair leg
-        const leg = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.08, 0.24, 0.42, 16),
-          new THREE.MeshStandardMaterial({ color: 0x92505b, metalness: 0.4 })
-        );
-        leg.position.y = 0.21;
-        chairGroup.add(leg);
+        // Padded chrome swivel base with five spokes and small casters.
+        const column = new THREE.Mesh(chairGeometries.metalColumn, chromeMaterial);
+        column.position.y = 0.49;
+        column.castShadow = true;
+        chairGroup.add(column);
+        const hub = new THREE.Mesh(chairGeometries.hub, chromeHighlightMaterial);
+        hub.scale.set(1, 0.55, 1);
+        hub.position.y = 0.18;
+        chairGroup.add(hub);
+        for (let spoke = 0; spoke < 5; spoke += 1) {
+          const spokeAngle = (spoke / 5) * Math.PI * 2;
+          const direction = new THREE.Vector3(Math.cos(spokeAngle), 0, Math.sin(spokeAngle));
+          const spokeMesh = new THREE.Mesh(chairGeometries.metalSpoke, chromeMaterial);
+          spokeMesh.position.set(direction.x * 0.33, 0.17, direction.z * 0.33);
+          spokeMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction);
+          spokeMesh.castShadow = true;
+          chairGroup.add(spokeMesh);
+          const wheel = new THREE.Mesh(chairGeometries.wheel, darkLeatherMaterial);
+          wheel.scale.set(0.8, 0.82, 1.25);
+          wheel.position.set(direction.x * 0.72, 0.13, direction.z * 0.72);
+          chairGroup.add(wheel);
+        }
 
-        // Seat cushion
-        const seatMat = new THREE.MeshStandardMaterial({
-          color: 0xfffcf8,
-          roughness: 0.45,
-        });
-        const seatMesh = new THREE.Mesh(
-          new THREE.BoxGeometry(0.72, 0.14, 0.68),
-          seatMat
-        );
-        seatMesh.position.y = 0.48;
+        // Light-gray outer shell, tall cocoa upholstery, and a thick brown seat cushion.
+        const seatMat = new THREE.MeshStandardMaterial({ color: 0x754d3c, roughness: 0.72 });
+        const backMat = new THREE.MeshStandardMaterial({ color: 0x674638, roughness: 0.74 });
+        const seatShell = new THREE.Mesh(chairGeometries.seatShell, shellMaterial);
+        seatShell.scale.set(1.08, 0.29, 0.96);
+        seatShell.position.set(0, 0.89, 0.03);
+        seatShell.castShadow = true;
+        chairGroup.add(seatShell);
+        const seatMesh = new THREE.Mesh(chairGeometries.seatCushion, seatMat);
+        seatMesh.scale.set(0.9, 0.2, 0.78);
+        seatMesh.position.set(0, 1.0, 0.03);
         seatMesh.castShadow = true;
         chairGroup.add(seatMesh);
 
-        // Backrest (on outside of table: -Z in local space because chairGroup looks at (0,0,0))
-        const backMat = new THREE.MeshStandardMaterial({
-          color: 0xf5ebdd,
-          roughness: 0.48,
-        });
-        const backMesh = new THREE.Mesh(
-          new THREE.BoxGeometry(0.72, 0.56, 0.14),
-          backMat
-        );
-        backMesh.position.set(0, 0.8, -0.28);
+        const backShell = new THREE.Mesh(chairGeometries.backShell, shellMaterial);
+        backShell.scale.set(1.14, 1.62, 0.32);
+        backShell.position.set(0, 1.76, -0.24);
+        backShell.rotation.x = -0.075;
+        backShell.castShadow = true;
+        chairGroup.add(backShell);
+        const backMesh = new THREE.Mesh(chairGeometries.backCushion, backMat);
+        backMesh.scale.set(0.92, 1.34, 0.12);
+        backMesh.position.set(0, 1.77, -0.035);
+        backMesh.rotation.x = -0.075;
         backMesh.castShadow = true;
         chairGroup.add(backMesh);
+        const backPadRear = new THREE.Mesh(chairGeometries.backCushion, backMat);
+        backPadRear.scale.set(0.92, 1.34, 0.12);
+        backPadRear.position.set(0, 1.77, -0.445);
+        backPadRear.rotation.x = -0.075;
+        backPadRear.castShadow = true;
+        chairGroup.add(backPadRear);
+
+        for (const side of [-1, 1]) {
+          const armSupport = new THREE.Mesh(chairGeometries.armSupport, armSupportMaterial);
+          armSupport.position.set(side * 0.57, 1.14, 0.02);
+          armSupport.castShadow = true;
+          chairGroup.add(armSupport);
+          const armPad = new THREE.Mesh(chairGeometries.armPad, darkLeatherMaterial);
+          armPad.scale.set(0.24, 0.14, 0.76);
+          armPad.position.set(side * 0.58, 1.31, -0.02);
+          armPad.castShadow = true;
+          chairGroup.add(armPad);
+        }
 
         // Chair label sprite
         const chairSprite = makeLabelSprite(
@@ -356,8 +589,8 @@ export function Poker3DSeatSelector({
           "#49363A",
           "#FFF8F0"
         );
-        chairSprite.scale.set(0.95, 0.28, 1);
-        chairSprite.position.set(0, 1.45, -0.1);
+        chairSprite.scale.set(0.82, 0.23, 1);
+        chairSprite.position.set(0, 2.68, -0.1);
         chairGroup.add(chairSprite);
 
         seatMesh.userData = { chairId: chair.id };
@@ -371,7 +604,8 @@ export function Poker3DSeatSelector({
           seatMesh,
           backMesh,
           ringMesh,
-          baseY: 0,
+          visualState: "AVAILABLE",
+          ringPulse: null,
         });
 
         tableGroup.add(chairGroup);
@@ -390,25 +624,38 @@ export function Poker3DSeatSelector({
       return ratio < 1.15 ? Math.min(1.65, 1.18 / Math.max(ratio, 0.72)) : 1;
     };
 
+    const glideCamera = (position: THREE.Vector3, lookAt: THREE.Vector3) => {
+      gsap.killTweensOf(camera.position);
+      gsap.killTweensOf(controls.target);
+      gsap.to(camera.position, {
+        x: position.x,
+        y: position.y,
+        z: position.z,
+        duration: 0.9,
+        ease: "power3.inOut",
+      });
+      gsap.to(controls.target, {
+        x: lookAt.x,
+        y: lookAt.y,
+        z: lookAt.z,
+        duration: 0.9,
+        ease: "power3.inOut",
+      });
+    };
+
     const focusHandler = (event: Event) => {
       const targetId = (event as CustomEvent<string>).detail;
       const scale = getAspectScale();
       if (targetId === "ALL") {
-        cameraTargetRef.current = {
-          pos:
-            zone === "VIP"
-              ? new THREE.Vector3(0, 7.8 * scale, 9.8 * scale)
-              : new THREE.Vector3(0, 16.5 * scale, 19.5 * scale),
-          lookAt: new THREE.Vector3(0, 0.5, 0),
-        };
+        glideCamera(allCameraPosition.clone().multiplyScalar(scale), new THREE.Vector3(0, 1, 0));
         return;
       }
       const origin = tablePositions.get(targetId);
       if (origin) {
-        cameraTargetRef.current = {
-          pos: new THREE.Vector3(origin.x, 7.4 * scale, origin.z + 9.0 * scale),
-          lookAt: new THREE.Vector3(origin.x, 0.6, origin.z),
-        };
+        glideCamera(
+          new THREE.Vector3(origin.x, 8.2 * scale, origin.z + 11.5 * scale),
+          new THREE.Vector3(origin.x, 1.05, origin.z)
+        );
       }
     };
     window.addEventListener("poker3d:focus", focusHandler);
@@ -485,6 +732,16 @@ export function Poker3DSeatSelector({
       const liveChair =
         liveTable.chairs.find((c) => c.id === rec.chair.id) ?? rec.chair;
       onToggleRef.current(liveTable, liveChair);
+      if (liveChair.status === "AVAILABLE" && !bookingLockedRef.current) {
+        const tableOrigin = tablePositions.get(liveTable.id) ?? new THREE.Vector3();
+        const chairWorldPosition = rec.group.getWorldPosition(new THREE.Vector3());
+        const outward = chairWorldPosition.clone().sub(tableOrigin);
+        outward.y = 0;
+        outward.normalize();
+        const lookAt = chairWorldPosition.clone().add(new THREE.Vector3(0, 1.1, 0));
+        const closePosition = lookAt.clone().add(outward.multiplyScalar(4.2)).add(new THREE.Vector3(0, 2.4, 0));
+        glideCamera(closePosition, lookAt);
+      }
     };
 
     const handlePointerLeave = () => {
@@ -511,23 +768,12 @@ export function Poker3DSeatSelector({
     resizeObserver.observe(container);
 
     let frame = 0;
+    let readyFrame = 0;
+    let firstFrame = true;
     const animate = () => {
       frame = requestAnimationFrame(animate);
 
-      // Smooth camera glide when clicking table focus
-      if (cameraTargetRef.current) {
-        camera.position.lerp(cameraTargetRef.current.pos, 0.1);
-        controls.target.lerp(cameraTargetRef.current.lookAt, 0.1);
-        if (
-          camera.position.distanceTo(cameraTargetRef.current.pos) < 0.08 &&
-          controls.target.distanceTo(cameraTargetRef.current.lookAt) < 0.08
-        ) {
-          cameraTargetRef.current = null;
-        }
-      }
-
-      // Sync real-time RedBus seat colors + hover/selected animations
-      const pulse = 0.55 + Math.sin(performance.now() * 0.006) * 0.25;
+      // Keep upholstery true to the venue and use a lit floor ring for selection state.
       for (const rec of chairRecordsRef.current) {
         const liveTable =
           tablesRef.current.find((t) => t.id === rec.table.id) ?? rec.table;
@@ -536,57 +782,77 @@ export function Poker3DSeatSelector({
         const isBooked = liveChair.status === "BOOKED";
         const isSelected = !isBooked && selectedRef.current.includes(liveChair.id);
         const isHovered = !isBooked && hoveredChairId === liveChair.id;
+        const visualState = liveChair.bookedByMe
+          ? "MINE"
+          : isBooked
+            ? "BOOKED"
+            : isSelected
+              ? "SELECTED"
+              : isHovered
+                ? "HOVERED"
+                : bookingLockedRef.current
+                  ? "LOCKED"
+                  : "AVAILABLE";
 
         const seatMat = rec.seatMesh.material as THREE.MeshStandardMaterial;
         const backMat = rec.backMesh.material as THREE.MeshStandardMaterial;
         const ringMat = rec.ringMesh.material as THREE.MeshBasicMaterial;
 
-        if (isBooked && liveChair.bookedByMe) {
-          seatMat.color.setHex(0xb76e79);
-          backMat.color.setHex(0x92505b);
-          seatMat.emissive.setHex(0x92505b);
-          ringMat.color.setHex(0x92505b);
-          ringMat.opacity = 0.9;
-          rec.group.position.y = THREE.MathUtils.lerp(rec.group.position.y, 0.1, 0.15);
-        } else if (isBooked) {
-          seatMat.color.setHex(0x806c6d);
-          backMat.color.setHex(0x6d585c);
-          seatMat.emissive.setHex(0x000000);
-          ringMat.color.setHex(0xa18b8c);
-          ringMat.opacity = 0.35;
-          rec.group.position.y = THREE.MathUtils.lerp(rec.group.position.y, 0, 0.15);
-        } else if (isSelected) {
-          seatMat.color.setHex(0xb76e79);
-          backMat.color.setHex(0x92505b);
-          seatMat.emissive.setHex(0x7a3f49);
-          ringMat.color.setHex(0xb76e79);
-          ringMat.opacity = pulse;
-          rec.group.position.y = THREE.MathUtils.lerp(rec.group.position.y, 0.12, 0.15);
-        } else if (isHovered) {
-          seatMat.color.setHex(0xe8c6be);
-          backMat.color.setHex(0xd9a0a8);
-          seatMat.emissive.setHex(0x000000);
-          ringMat.color.setHex(0xb76e79);
-          ringMat.opacity = 0.95;
-          rec.group.position.y = THREE.MathUtils.lerp(rec.group.position.y, 0.08, 0.2);
-        } else {
-          seatMat.color.setHex(0xfffcf8);
-          backMat.color.setHex(0xf5ebdd);
-          seatMat.emissive.setHex(0x000000);
-          ringMat.color.setHex(0xb76e79);
-          ringMat.opacity = 0.65;
-          rec.group.position.y = THREE.MathUtils.lerp(rec.group.position.y, 0, 0.15);
+        if (rec.visualState !== visualState) {
+          rec.visualState = visualState;
+          rec.ringPulse?.kill();
+          rec.ringPulse = null;
+          gsap.killTweensOf(rec.group.position);
+          gsap.killTweensOf(ringMat);
+
+          const booked = visualState === "BOOKED";
+          seatMat.color.setHex(booked ? 0x767b7c : 0x754d3c);
+          backMat.color.setHex(booked ? 0x777b7a : 0x674638);
+          ringMat.color.setHex(
+            visualState === "SELECTED" || visualState === "MINE"
+              ? 0xf2c96d
+              : visualState === "BOOKED"
+                ? 0x989b97
+                : visualState === "LOCKED"
+                  ? 0x8d8c86
+                  : 0xc99a4c
+          );
+          const lift = visualState === "SELECTED" || visualState === "MINE" ? 0.11 : visualState === "HOVERED" ? 0.055 : 0;
+          gsap.to(rec.group.position, { y: lift, duration: 0.28, ease: "power2.out" });
+          gsap.to(ringMat, {
+            opacity: visualState === "BOOKED" || visualState === "LOCKED" ? 0.32 : visualState === "HOVERED" ? 0.95 : 0.68,
+            duration: 0.24,
+            ease: "power2.out",
+          });
+          if (visualState === "SELECTED" || visualState === "MINE") {
+            rec.ringPulse = gsap.to(ringMat, {
+              opacity: 1,
+              duration: 0.58,
+              repeat: -1,
+              yoyo: true,
+              ease: "sine.inOut",
+            });
+          }
         }
       }
 
       controls.update();
       renderer.render(scene, camera);
+      if (firstFrame) {
+        firstFrame = false;
+        readyFrame = requestAnimationFrame(() => {
+          setWebglError(null);
+          setSceneReady(true);
+        });
+      }
     };
     animate();
 
     return () => {
       cancelAnimationFrame(frame);
-      cameraTargetRef.current = null;
+      cancelAnimationFrame(readyFrame);
+      gsap.killTweensOf(camera.position);
+      gsap.killTweensOf(controls.target);
       hoveredChairId = null;
       window.removeEventListener("poker3d:focus", focusHandler);
       renderer.domElement.removeEventListener("pointermove", handlePointerMove);
@@ -598,14 +864,35 @@ export function Poker3DSeatSelector({
       renderer.domElement.removeEventListener("webglcontextrestored", handleContextRestored);
       resizeObserver.disconnect();
       controls.dispose();
+      records.forEach((record) => {
+        record.ringPulse?.kill();
+        gsap.killTweensOf(record.group.position);
+        gsap.killTweensOf(record.ringMesh.material);
+      });
       chairRecordsRef.current = [];
 
       // Dispose all geometries, materials, and canvas sprite textures to prevent WebGL leaks
+      const disposedGeometries = new Set<THREE.BufferGeometry>();
+      const disposedMaterials = new Set<THREE.Material>();
+      const disposedTextures = new Set<THREE.Texture>();
       scene.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
-          obj.geometry.dispose();
+          if (!disposedGeometries.has(obj.geometry)) {
+            obj.geometry.dispose();
+            disposedGeometries.add(obj.geometry);
+          }
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-          mats.forEach((mat) => mat.dispose());
+          mats.forEach((mat) => {
+            const texture = (mat as THREE.MeshBasicMaterial | THREE.MeshStandardMaterial).map;
+            if (texture && !disposedTextures.has(texture)) {
+              texture.dispose();
+              disposedTextures.add(texture);
+            }
+            if (!disposedMaterials.has(mat)) {
+              mat.dispose();
+              disposedMaterials.add(mat);
+            }
+          });
         } else if (obj instanceof THREE.Sprite) {
           obj.material.map?.dispose();
           obj.material.dispose();
@@ -631,7 +918,7 @@ export function Poker3DSeatSelector({
       {/* Camera Focus Controls + RedBus Legend */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] px-2.5 py-2 sm:px-3">
         <div className="flex flex-wrap items-center gap-1.5">
-          {zone === "NORMAL" && (
+          {tables.length > 1 && (
             <button
               type="button"
               onClick={() => focusCamera("ALL")}
@@ -642,7 +929,7 @@ export function Poker3DSeatSelector({
               }`}
             >
               <Eye className="h-3 w-3" />
-              All 5 Tables
+              All {tables.length} Tables
             </button>
           )}
           {tables.map((t) => (
@@ -700,8 +987,14 @@ export function Poker3DSeatSelector({
       >
         <div
           ref={mountRef}
-          className="h-[215px] w-full sm:h-[300px] lg:h-[350px]"
+          className="h-[280px] w-full sm:h-[380px] lg:h-[440px]"
         />
+
+        {!sceneReady && !webglError && (
+          <div className="absolute inset-0 flex items-center justify-center bg-[#252b28]/70 text-sm font-medium text-[#fff7e8] backdrop-blur-[2px]">
+            Building the live table view…
+          </div>
+        )}
 
         {webglError && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#F5EBDD]/95 px-6 text-center text-[#49363A]">
@@ -718,8 +1011,8 @@ export function Poker3DSeatSelector({
 
         <div className="pointer-events-none absolute left-2.5 top-2.5 rounded-lg border border-[#E8D5CF] bg-[#FFFCF8]/92 px-2.5 py-1 text-[10px] text-[#49363A] shadow-2xs backdrop-blur-xs sm:left-3 sm:top-3 sm:px-3 sm:text-[11px]">
           {bookingLocked
-            ? `Drag to orbit · Scroll to zoom · Rose Gold chair is ${(readOnlyLabel ?? "your seat").toLowerCase()}`
-            : "Drag to orbit · Scroll to zoom · Click cream chair"}
+            ? `Drag to orbit · scroll or pinch to zoom · highlighted chair is ${(readOnlyLabel ?? "your seat").toLowerCase()}`
+            : "Drag to orbit · scroll or pinch to zoom · click an open chair"}
         </div>
 
         {hoveredInfo && (
@@ -752,6 +1045,7 @@ export function Poker3DSeatSelector({
                         : "Available (Click to select)"}
               </span>
             </p>
+            <p className="text-[10px] font-medium text-[#806C6D]">Seat fee · Free</p>
           </div>
         )}
       </div>
@@ -760,13 +1054,13 @@ export function Poker3DSeatSelector({
       <div className="space-y-2.5 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] p-3">
         <div className="flex items-center justify-between gap-2">
           <p className="text-xs font-semibold text-[#49363A]">
-            Quick Chair Tap ({zone === "VIP" ? "1 VIP Table · 7 Chairs" : "5 Tables · 7 Chairs Each"})
+            Quick Chair Tap ({tables.length} table{tables.length === 1 ? "" : "s"} · {tables.reduce((sum, table) => sum + table.seats, 0)} seats)
           </p>
           <span className="text-[11px] text-[#806C6D]">Synced with 3D</span>
         </div>
         <div
           className={`grid gap-2.5 ${
-            zone === "VIP"
+            tables.length === 1
               ? "grid-cols-1"
               : "grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3"
           }`}
@@ -799,7 +1093,7 @@ export function Poker3DSeatSelector({
                     </p>
                   </button>
                   <span className="shrink-0 rounded-full border border-[#D9A0A8] bg-[#F5EBDD] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#92505B]">
-                    {openCount}/7
+                    {openCount}/{t.seats}
                   </span>
                 </div>
                 <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-7">
