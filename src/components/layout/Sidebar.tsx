@@ -49,6 +49,7 @@ function SidebarContent({
       const primary = new Set([
         "/reception",
         "/players",
+        "/kyc",
         "/tables",
         "/kitchen",
         "/employees",
