@@ -140,12 +140,21 @@ export class AttendanceController {
   }
 
   @Get("players/:id/attendance")
-  @Roles("SUPER_ADMIN", "ADMIN")
+  @Roles("RECEPTIONIST", "SUPER_ADMIN", "ADMIN")
   async getMemberAttendance(@Param("id") memberId: string) {
     if (!UUID_PATTERN.test(memberId)) throw new NotFoundException("Member was not found.");
     const user = await this.prisma.user.findFirst({
       where: { id: memberId, role: "PLAYER" },
-      select: { id: true, fullName: true },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        phone: true,
+        employeeId: true,
+        profilePhotoUrl: true,
+        kycStatus: true,
+        createdAt: true,
+      },
     });
     if (!user) throw new NotFoundException("Member was not found.");
 
@@ -210,7 +219,10 @@ export class AttendanceController {
     ].sort((a, b) => b.checkedInAt.getTime() - a.checkedInAt.getTime());
 
     return {
-      member: user,
+      member: {
+        ...user,
+        createdAt: user.createdAt.toISOString(),
+      },
       serverNow: now.toISOString(),
       visits: visits.map((visit) => ({
         id: visit.id,
