@@ -17,8 +17,8 @@ import {
   CardTitle,
   Input,
   LoadingState,
-  PlayerAvatar,
   StatusBadge,
+  ViewProfilePhotoButton,
 } from "@/components/ui";
 import type { MemberKycApplication } from "@/types";
 import { useAuthStore } from "@/store";
@@ -240,7 +240,7 @@ function ApplicationCard({ application }: { application: MemberKycApplication })
     <article className="rounded-xl border border-[#E8C6BE] bg-white p-4 sm:p-5">
       <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div className="flex min-w-0 items-start gap-3">
-          <PlayerAvatar
+          <ViewProfilePhotoButton
             src={application.profilePhotoUrl}
             name={application.fullName}
             size="md"

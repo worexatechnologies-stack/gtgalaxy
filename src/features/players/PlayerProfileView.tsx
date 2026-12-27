@@ -28,9 +28,9 @@ import {
   EmptyState,
   LoadingState,
   PageHeader,
-  PlayerAvatar,
   StatusBadge,
   SummaryCard,
+  ViewProfilePhotoButton,
 } from "@/components/ui";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { readUrlParam, setUrlParams } from "@/hooks/useUrlQueryState";
@@ -343,8 +343,8 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
             <Card className="lg:col-span-7">
               <CardHeader>
                 <div className="flex items-center gap-4">
-                  <PlayerAvatar
-                    src={player.profilePhotoUrl ?? player.document.previewDataUrl}
+                  <ViewProfilePhotoButton
+                    src={player.profilePhotoUrl}
                     name={player.fullName}
                     size="xl"
                     rounded="xl"

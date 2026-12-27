@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -343,10 +344,12 @@ export function MemberDashboardView() {
               className="hidden min-w-0 items-center gap-2 rounded-full py-1 pr-2.5 text-left transition hover:bg-[#F5EBDD]/70 md:flex cursor-pointer"
             >
               {profilePhotoUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
+                <Image
                   src={profilePhotoUrl}
                   alt={application.fullName}
+                  width={32}
+                  height={32}
+                  unoptimized
                   className="h-8 w-8 shrink-0 rounded-full border border-[#D9A0A8] object-cover"
                 />
               ) : (
@@ -368,10 +371,12 @@ export function MemberDashboardView() {
               className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[#E8D5CF] bg-[#FFF8F0] px-2.5 text-xs font-medium text-[#49363A] transition hover:border-[#B76E79] hover:text-[#92505B] sm:h-9 sm:px-3.5 cursor-pointer"
             >
               {profilePhotoUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
+                <Image
                   src={profilePhotoUrl}
                   alt={application.fullName}
+                  width={20}
+                  height={20}
+                  unoptimized
                   className="h-5 w-5 rounded-full object-cover md:hidden"
                 />
               ) : (
@@ -743,10 +748,12 @@ export function MemberDashboardView() {
             <div className="flex items-center justify-between border-b border-[#E8D5CF] bg-[#FFF8F0] px-5 py-4">
               <div className="flex items-center gap-3">
                 {profilePhotoUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
+                  <Image
                     src={profilePhotoUrl}
                     alt={application.fullName}
+                    width={40}
+                    height={40}
+                    unoptimized
                     className="h-10 w-10 rounded-xl border border-[#D9A0A8] object-cover"
                   />
                 ) : (

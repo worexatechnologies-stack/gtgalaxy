@@ -12,8 +12,8 @@ import {
   Button,
   DataTable,
   type DataTableColumn,
-  PlayerAvatar,
   StatusBadge,
+  ViewProfilePhotoButton,
 } from "@/components/ui";
 import { PaginationBar } from "@/features/players/PaginationBar";
 import {
@@ -188,7 +188,7 @@ export function KitchenOrdersTable({
       sortable: true,
       render: (row) => (
         <div className="flex min-w-0 items-center gap-2.5">
-          <PlayerAvatar
+          <ViewProfilePhotoButton
             src={row.customer_photo_url}
             name={row.customer_name}
             size="sm"
@@ -439,7 +439,7 @@ export function KitchenOrdersTable({
               urgent ? "border-l-2 border-l-[#A94452] bg-[#FDF2F4]/40" : ""
             }`}
           >
-            <PlayerAvatar
+            <ViewProfilePhotoButton
               src={row.customer_photo_url}
               name={row.customer_name}
               size="md"

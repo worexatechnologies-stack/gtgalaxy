@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Image from "next/image";
 import { cn } from "@/utils";
 
 export interface PlayerAvatarProps {
@@ -47,10 +48,13 @@ export function PlayerAvatar({
 
   if (showImage && cleanSrc) {
     return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img
+      <Image
         src={cleanSrc}
         alt={name}
+        width={56}
+        height={56}
+        unoptimized
+        sizes="56px"
         onError={() => setFailedSrc(cleanSrc)}
         className={cn(
           "shrink-0 border border-[#E8D5CF] object-cover shadow-2xs",

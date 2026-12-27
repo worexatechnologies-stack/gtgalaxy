@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { CheckCircle2, Clock3, FileSearch, RefreshCw, Search, ShieldX } from "lucide-react";
 import { toast } from "sonner";
-import { Button, Input, PageHeader, PlayerAvatar, StatusBadge, SummaryCard } from "@/components/ui";
+import { Button, Input, PageHeader, StatusBadge, SummaryCard, ViewProfilePhotoButton } from "@/components/ui";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { useAuthStore } from "@/store";
 import type { KycDocumentField, MemberKycApplication } from "@/types";
@@ -98,7 +98,7 @@ function ApplicationRow({ application, canReview }: { application: MemberKycAppl
   const docs = Object.entries(application.documents ?? {}) as [KycDocumentField, NonNullable<MemberKycApplication["documents"]>[KycDocumentField]][];
   const status = application.status === "APPROVED" ? { label: "Approved", variant: "success" as const } : application.status === "REJECTED" ? { label: "Declined", variant: "danger" as const } : { label: "Needs review", variant: "gold" as const };
   return <article className="flex flex-col gap-4 p-4 sm:p-5 xl:flex-row xl:items-center xl:justify-between">
-    <div className="flex min-w-0 items-start gap-3"><PlayerAvatar src={application.profilePhotoUrl} name={application.fullName} size="lg" rounded="xl" /><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold text-[#49363a]">{application.fullName}</h3><StatusBadge label={status.label} variant={status.variant} /></div><p className="mt-1 break-all text-sm text-[#806c6d]">{application.email}</p><p className="mt-1 text-sm text-[#806c6d]">+91 {application.mobileNumber}</p></div></div>
+    <div className="flex min-w-0 items-start gap-3"><ViewProfilePhotoButton src={application.profilePhotoUrl} name={application.fullName} size="lg" rounded="xl" /><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold text-[#49363a]">{application.fullName}</h3><StatusBadge label={status.label} variant={status.variant} /></div><p className="mt-1 break-all text-sm text-[#806c6d]">{application.email}</p><p className="mt-1 text-sm text-[#806c6d]">+91 {application.mobileNumber}</p></div></div>
     <div className="grid grid-cols-2 gap-3 rounded-xl bg-[#f5ebdd]/55 p-3 text-sm xl:min-w-[290px]"><div><p className="text-[11px] font-semibold uppercase tracking-wide text-[#806c6d]">PAN</p><p className="mt-1 break-all font-mono font-medium text-[#49363a]">{application.panNumber || "Not provided"}</p></div><div><p className="text-[11px] font-semibold uppercase tracking-wide text-[#806c6d]">Submitted</p><p className="mt-1 text-[#49363a]">{formatDate(application.submittedAt)}</p></div></div>
     <div className="min-w-0 flex-1 xl:max-w-sm"><p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[#806c6d]">Documents ({docs.length})</p>{docs.length ? <div className="flex flex-wrap gap-2">{docs.map(([field]) => <span key={field} className="rounded-lg border border-[#e8d5cf] bg-[#fff8f0] px-2.5 py-1.5 text-xs font-medium text-[#49363a]">{DOCUMENT_LABELS[field]}</span>)}</div> : <span className="text-sm text-[#806c6d]">No files attached</span>}</div>
     {canReview ? <Link href={`/kyc/${application.id}`} className="shrink-0"><Button className="w-full sm:w-auto" variant="primary" size="sm">Open review</Button></Link> : <StatusBadge label="View Only" variant="neutral" className="shrink-0" />}

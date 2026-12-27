@@ -6,15 +6,14 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { gsap } from "gsap";
 import Link from "next/link";
-import Image from "next/image";
 import {
   Armchair,
   Clock,
   Eye,
   RotateCcw,
-  UserRound,
   X,
 } from "lucide-react";
+import { ViewProfilePhotoButton } from "@/components/ui";
 import { useAuthStore } from "@/store";
 import { formatINR } from "@/utils";
 import {
@@ -1318,20 +1317,7 @@ export function Poker3DSeatSelector({
 
             {(hoveredInfo.status === "BOOKED" || hoveredInfo.status === "MINE") && (
               <div className="mt-2 flex items-center gap-2 border-t border-[#e8dcc5] pt-2">
-                {hoveredInfo.bookedByPhotoUrl ? (
-                  <Image
-                    src={hoveredInfo.bookedByPhotoUrl}
-                    alt=""
-                    width={28}
-                    height={28}
-                    unoptimized
-                    className="h-7 w-7 shrink-0 rounded-full border border-[#d8b66f] object-cover"
-                  />
-                ) : (
-                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-[#d8b66f] bg-[#e9efe8] text-[#42624e]">
-                    <UserRound className="h-3.5 w-3.5" />
-                  </span>
-                )}
+                <ViewProfilePhotoButton src={hoveredInfo.bookedByPhotoUrl} name={hoveredInfo.bookedByName || "Club member"} size="sm" rounded="full" className="h-7 w-7 border border-[#d8b66f]" />
                 <div className="min-w-0">
                   <p className="truncate text-[11px] font-bold text-[#244a3a]">
                     {hoveredInfo.bookedByName || "Club member"}
@@ -1370,20 +1356,7 @@ export function Poker3DSeatSelector({
             </button>
             <div className="px-6 pb-6">
               <div className="-mt-12 flex items-end justify-between">
-                {memberProfile.photoUrl ? (
-                  <Image
-                    src={memberProfile.photoUrl}
-                    alt={`${memberProfile.name} profile`}
-                    width={88}
-                    height={88}
-                    unoptimized
-                    className="h-[88px] w-[88px] rounded-full border-4 border-[#fffaf0] object-cover shadow-lg"
-                  />
-                ) : (
-                  <div className="grid h-[88px] w-[88px] place-items-center rounded-full border-4 border-[#fffaf0] bg-[#e8eee5] text-[#42624e] shadow-lg">
-                    <UserRound className="h-10 w-10" />
-                  </div>
-                )}
+                <ViewProfilePhotoButton src={memberProfile.photoUrl} name={memberProfile.name} size="xl" rounded="full" className="h-[88px] w-[88px] border-4 border-[#fffaf0] shadow-lg" />
                 <span className="mb-2 rounded-full bg-[#dc2626] px-3 py-1 text-[10px] font-extrabold tracking-wider text-white">
                   SEAT BOOKED
                 </span>

@@ -11,8 +11,8 @@ import {
   CardHeader,
   CardTitle,
   LoadingState,
-  PlayerAvatar,
   StatusBadge,
+  ViewProfilePhotoButton,
 } from "@/components/ui";
 import { useAuthStore } from "@/store";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
@@ -177,7 +177,7 @@ export function TableRequestApprovals() {
               }`}
             >
               <div className="flex items-center gap-3">
-                <PlayerAvatar
+                <ViewProfilePhotoButton
                   src={request.profile_photo_url}
                   name={request.full_name}
                   size="lg"

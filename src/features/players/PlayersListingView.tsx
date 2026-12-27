@@ -23,10 +23,10 @@ import {
   LoadingState,
   Modal,
   PageHeader,
-  PlayerAvatar,
   Select,
   StatusBadge,
   SummaryCard,
+  ViewProfilePhotoButton,
 } from "@/components/ui";
 import { useAuthStore, usePlayersStore } from "@/store";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
@@ -206,8 +206,8 @@ export function PlayersListingView() {
       sortValue: (row) => row.fullName,
       render: (row) => (
         <div className="flex min-w-0 items-center gap-2.5">
-          <PlayerAvatar
-            src={row.profilePhotoUrl ?? row.document.previewDataUrl}
+          <ViewProfilePhotoButton
+            src={row.profilePhotoUrl}
             name={row.fullName}
             size="sm"
             rounded="lg"

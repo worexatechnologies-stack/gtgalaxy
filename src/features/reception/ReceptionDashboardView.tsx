@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Image from "next/image";
 import {
   Check,
   CheckCircle2,
@@ -624,10 +625,12 @@ export function ReceptionDashboardView() {
                       className="relative h-16 w-16 shrink-0 overflow-hidden rounded-2xl border border-[#D9A0A8] bg-[#B76E79] text-white shadow-2xs transition hover:ring-2 hover:ring-[#B76E79] cursor-pointer"
                     >
                       {booking.profilePhotoUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
+                        <Image
                           src={booking.profilePhotoUrl}
                           alt={booking.fullName}
+                          width={64}
+                          height={64}
+                          unoptimized
                           className="h-full w-full object-cover"
                         />
                       ) : (
@@ -1164,10 +1167,12 @@ export function ReceptionDashboardView() {
             </div>
             <div className="aspect-square overflow-hidden rounded-2xl border border-[#E8D5CF] bg-[#B76E79] text-white">
               {zoomBooking.profilePhotoUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
+                <Image
                   src={zoomBooking.profilePhotoUrl}
                   alt={zoomBooking.fullName}
+                  width={720}
+                  height={720}
+                  unoptimized
                   className="h-full w-full object-cover"
                 />
               ) : (

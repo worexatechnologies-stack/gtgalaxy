@@ -11,7 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui";
+import { Button, ViewProfilePhotoButton } from "@/components/ui";
 
 const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
@@ -289,18 +289,19 @@ export function ProfilePhotoCapture({
             compact ? "sm:flex-row sm:items-center" : "sm:flex-row sm:items-center"
           }`}
         >
-          <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-[#E8D5CF] bg-[#FFFCF8] shadow-2xs">
-            {displaySrc ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={displaySrc}
-                alt="Member profile preview"
-                className="h-full w-full object-cover"
-              />
-            ) : (
+          {displaySrc ? (
+            <ViewProfilePhotoButton
+              src={displaySrc}
+              name="Member profile preview"
+              size="xl"
+              rounded="xl"
+              className="h-20 w-20 rounded-2xl"
+            />
+          ) : (
+            <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-[#E8D5CF] bg-[#FFFCF8] shadow-2xs">
               <ImagePlus className="h-7 w-7 text-[#A18B8C]" />
-            )}
-          </div>
+            </div>
+          )}
 
           <div className="flex flex-1 flex-wrap items-center gap-2.5">
             <label

@@ -32,9 +32,9 @@ import {
   Input,
   LoadingState,
   PageHeader,
-  PlayerAvatar,
   Select,
   StatusBadge,
+  ViewProfilePhotoButton,
   SummaryCard,
 } from "@/components/ui";
 import {
@@ -94,7 +94,7 @@ export function ClubEntryView() {
   const playerPhotoMap = React.useMemo(() => {
     const map = new Map<string, string>();
     for (const p of players) {
-      if (p.document.previewDataUrl) map.set(p.playerId, p.document.previewDataUrl);
+      if (p.profilePhotoUrl) map.set(p.playerId, p.profilePhotoUrl);
     }
     return map;
   }, [players]);
@@ -302,7 +302,7 @@ export function ClubEntryView() {
       header: "Player",
       render: (r) => (
         <div className="flex items-center gap-2.5">
-          <PlayerAvatar
+          <ViewProfilePhotoButton
             src={playerPhotoMap.get(r.playerId)}
             name={r.playerName}
             size="sm"
@@ -532,19 +532,28 @@ export function ClubEntryView() {
 
                   return (
                     <li key={p.playerId}>
-                      <button
-                        type="button"
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        aria-pressed={isSelected}
                         onClick={() => handleSelectPlayer(p)}
+                        onKeyDown={(event) => {
+                          if (event.target !== event.currentTarget) return;
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            handleSelectPlayer(p);
+                          }
+                        }}
                         className={cn(
-                          "flex w-full items-center justify-between gap-3 px-3.5 py-3 text-left transition-colors cursor-pointer",
+                          "flex w-full items-center justify-between gap-3 px-3.5 py-3 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#B76E79]",
                           isSelected
                             ? "bg-[#FFF8F0]/70"
                             : "bg-[#FDF2F3] hover:bg-[#F5EBDD]/70"
                         )}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <PlayerAvatar
-                            src={p.document.previewDataUrl}
+                          <ViewProfilePhotoButton
+                            src={p.profilePhotoUrl}
                             name={p.fullName}
                             size="sm"
                             rounded="lg"
@@ -570,7 +579,7 @@ export function ClubEntryView() {
                             </span>
                           )}
                         </div>
-                      </button>
+                      </div>
                     </li>
                   );
                 })}
@@ -587,8 +596,8 @@ export function ClubEntryView() {
               <Card>
                 <CardHeader className="sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-center gap-3">
-                    <PlayerAvatar
-                      src={selectedPlayer.document.previewDataUrl}
+                    <ViewProfilePhotoButton
+                      src={selectedPlayer.profilePhotoUrl}
                       name={selectedPlayer.fullName}
                       size="lg"
                       rounded="xl"

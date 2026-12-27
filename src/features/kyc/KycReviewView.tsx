@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle2, Download, FileText, Image as ImageIcon, Mail, MapPin, Phone, ShieldCheck, ShieldX } from "lucide-react";
 import { toast } from "sonner";
-import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, ConfirmDialog, EmptyState, PageHeader, PlayerAvatar, StatusBadge } from "@/components/ui";
+import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, ConfirmDialog, EmptyState, PageHeader, StatusBadge, ViewProfilePhotoButton } from "@/components/ui";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { useAuthStore } from "@/store";
 import type { KycDocumentField, MemberKycApplication } from "@/types";
@@ -79,7 +79,7 @@ export function KycReviewView({ playerId }: { playerId: string }) {
 
       <div className="space-y-5">
         <Card><CardHeader><CardTitle>Member details</CardTitle><CardDescription>Check that the application is complete and the identity file belongs to this member.</CardDescription></CardHeader><CardContent className="space-y-4 text-sm">
-          <div className="flex items-center gap-3"><PlayerAvatar src={application.profilePhotoUrl} name={application.fullName} size="xl" rounded="xl" /><div className="min-w-0"><p className="text-xs font-semibold uppercase tracking-wide text-[#806c6d]">Full name</p><p className="mt-0.5 truncate font-semibold text-[#49363a]">{application.fullName}</p></div></div>
+          <div className="flex items-center gap-3"><ViewProfilePhotoButton src={application.profilePhotoUrl} name={application.fullName} size="xl" rounded="xl" /><div className="min-w-0"><p className="text-xs font-semibold uppercase tracking-wide text-[#806c6d]">Full name</p><p className="mt-0.5 truncate font-semibold text-[#49363a]">{application.fullName}</p></div></div>
           <div className="flex items-center gap-2 text-[#49363a]"><Phone className="h-4 w-4 text-[#92505b]" />+91 {application.mobileNumber}</div>
           <div className="flex items-center gap-2 break-all text-[#49363a]"><Mail className="h-4 w-4 shrink-0 text-[#92505b]" />{application.email}</div>
           <div className="flex items-start gap-2 text-[#49363a]"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#92505b]" /><span>{application.address || "Address not provided"}</span></div>

@@ -11,7 +11,7 @@ import {
   StickyNote,
   X,
 } from "lucide-react";
-import { Button, PlayerAvatar, StatusBadge } from "@/components/ui";
+import { Button, StatusBadge, ViewProfilePhotoButton } from "@/components/ui";
 import {
   formatTicketNumber,
   MemberOrder,
@@ -145,7 +145,7 @@ export function OrderDetailDrawer({
         <div className="flex-1 space-y-4 overflow-y-auto p-5">
           {/* Guest & Table Card */}
           <div className="flex items-start gap-3 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] p-3.5">
-            <PlayerAvatar
+            <ViewProfilePhotoButton
               src={order.customer_photo_url}
               name={order.customer_name}
               size="lg"

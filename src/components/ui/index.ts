@@ -9,6 +9,7 @@ export * from "./LoadingState";
 export * from "./Modal";
 export * from "./PageHeader";
 export * from "./PlayerAvatar";
+export * from "./ViewProfilePhotoButton";
 export * from "./Select";
 export * from "./StatusBadge";
 export * from "./SummaryCard";

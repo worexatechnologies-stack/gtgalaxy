@@ -24,10 +24,10 @@ import {
   Input,
   LoadingState,
   PageHeader,
-  PlayerAvatar,
   Select,
   StatusBadge,
   SummaryCard,
+  ViewProfilePhotoButton,
 } from "@/components/ui";
 import { KYC_STATUS_META } from "@/features/players/constants";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
@@ -83,7 +83,7 @@ export function LoungeDashboardView() {
   const playerPhotoMap = React.useMemo(() => {
     const map = new Map<string, string>();
     for (const p of players) {
-      if (p.document.previewDataUrl) map.set(p.playerId, p.document.previewDataUrl);
+      if (p.profilePhotoUrl) map.set(p.playerId, p.profilePhotoUrl);
     }
     return map;
   }, [players]);
@@ -448,7 +448,7 @@ export function LoungeDashboardView() {
                   {/* Card Header: Avatar + Name + ID + Badges */}
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
-                      <PlayerAvatar
+                      <ViewProfilePhotoButton
                         src={playerPhotoMap.get(entry.playerId)}
                         name={entry.playerName}
                         size="md"

@@ -21,7 +21,7 @@ import {
   CardHeader,
   CardTitle,
   Modal,
-  PlayerAvatar,
+  ViewProfilePhotoButton,
 } from "@/components/ui";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 
@@ -195,7 +195,7 @@ function MemberProfileDialog({
 
           <section className="rounded-2xl border border-[#D9C68B]/70 bg-gradient-to-br from-[#F4F0E1] via-[#FFFCF8] to-[#F5EBDD] p-4 sm:p-5">
             <div className="flex flex-wrap items-center gap-3">
-              <PlayerAvatar
+              <ViewProfilePhotoButton
                 src={profile.member.profilePhotoUrl || member.photoUrl}
                 name={profile.member.fullName || member.name}
                 size="xl"
@@ -425,16 +425,24 @@ export function AttendanceLeaderboard() {
             <ol className="space-y-2">
               {ordered.map((member, index) => (
                 <li key={member.memberId}>
-                  <button
-                    type="button"
+                  <div
+                    role="button"
+                    tabIndex={0}
                     onClick={() => setSelectedMember(member)}
+                    onKeyDown={(event) => {
+                      if (event.target !== event.currentTarget) return;
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setSelectedMember(member);
+                      }
+                    }}
                     aria-label={`View full profile and attendance history for ${member.name}`}
                     className="group grid w-full grid-cols-[auto_auto_1fr_auto] items-center gap-2.5 rounded-xl border border-[#E8D5CF] bg-white px-3 py-2.5 text-left transition duration-150 hover:border-[#B76E79]/55 hover:bg-gradient-to-r hover:from-[#FFFCF8] hover:to-[#F4F0E1]/70 hover:shadow-[0_5px_16px_-10px_rgba(37,78,60,0.42)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B76E79]/45 sm:gap-3 sm:px-4"
                   >
                     <span className={`grid h-8 w-8 place-items-center rounded-full text-xs font-bold ${index === 0 ? "bg-[#D9C68B] text-[#49363A] shadow-sm ring-2 ring-[#D9C68B]/30" : "bg-[#F5EBDD] text-[#806C6D]"}`}>
                       {index + 1}
                     </span>
-                    <PlayerAvatar src={member.photoUrl} name={member.name} size="md" rounded="full" className="transition group-hover:ring-2 group-hover:ring-[#D9C68B]" />
+                    <ViewProfilePhotoButton src={member.photoUrl} name={member.name} size="md" rounded="full" className="transition group-hover:ring-2 group-hover:ring-[#D9C68B]" />
                     <div className="min-w-0">
                       <p className="truncate text-sm font-bold text-[#254E3C] group-hover:text-[#92505B]">{member.name}</p>
                       <p className="mt-0.5 truncate text-[11px] text-[#806C6D]">
@@ -453,7 +461,7 @@ export function AttendanceLeaderboard() {
                         {member.status === "PLAYING" ? "Playing" : member.status === "ON_BREAK" ? "On break" : "Checked out"}
                       </p>
                     </div>
-                  </button>
+                  </div>
                 </li>
               ))}
             </ol>

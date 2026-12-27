@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { Clock, Grid2x2, LogOut, Phone, ShieldCheck } from "lucide-react";
-import { Button, Modal, PlayerAvatar, StatusBadge } from "@/components/ui";
+import { Button, Modal, StatusBadge, ViewProfilePhotoButton } from "@/components/ui";
 import { KYC_STATUS_META } from "@/features/players/constants";
 import { usePlayersStore } from "@/store";
 import type { ClubEntryRecord } from "@/types";
@@ -90,8 +90,8 @@ export function LoungePlayerDetailsModal({
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-3 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/70 p-4">
           <div className="flex items-center gap-3">
-            <PlayerAvatar
-              src={matchedPlayer?.document.previewDataUrl}
+            <ViewProfilePhotoButton
+              src={matchedPlayer?.profilePhotoUrl}
               name={entry.playerName}
               size="md"
               rounded="xl"

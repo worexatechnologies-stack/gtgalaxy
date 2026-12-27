@@ -25,6 +25,7 @@ import {
   Input,
   LoadingState,
   StatusBadge,
+  ViewProfilePhotoButton,
 } from "@/components/ui";
 import type { KycDocumentField, MemberKycApplication } from "@/types";
 import { useAuthStore, useBrandingStore } from "@/store";
@@ -520,11 +521,12 @@ export function MemberKycView() {
             </CardHeader>
             <CardContent className="space-y-4">
               {existingPhotoUrl && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
+                <ViewProfilePhotoButton
                   src={existingPhotoUrl}
-                  alt={application.fullName}
-                  className="h-20 w-20 rounded-2xl border border-[#D9A0A8] object-cover"
+                  name={application.fullName}
+                  size="xl"
+                  rounded="xl"
+                  className="h-20 w-20 rounded-2xl"
                 />
               )}
               <Button

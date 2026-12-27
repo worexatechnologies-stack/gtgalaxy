@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import Link from "next/link";
-import Image from "next/image";
 import {
   Box,
   Crown,
@@ -34,6 +33,7 @@ import {
   Select,
   StatusBadge,
   SummaryCard,
+  ViewProfilePhotoButton,
 } from "@/components/ui";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { useAuthStore } from "@/store";
@@ -871,22 +871,31 @@ export function TablesManagementView() {
                           </span>
                         </span>
                         <span className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            disabled={!occupant?.userId || !previewFloorTable?.chairs.some((chair) => chair.label === label)}
+                          <div
+                            role="button"
+                            tabIndex={occupant?.userId && previewFloorTable?.chairs.some((chair) => chair.label === label) ? 0 : -1}
+                            aria-disabled={!occupant?.userId || !previewFloorTable?.chairs.some((chair) => chair.label === label)}
                             onClick={() => {
                               const chairId = previewFloorTable?.chairs.find((chair) => chair.label === label)?.id;
                               if (occupant && chairId) setMemberProfile({ bookingId: occupant.bookingId, chairId, userId: occupant.userId, fullName: occupant.fullName, profilePhotoUrl: occupant.profilePhotoUrl, phone: occupant.phone, chairLabel: label, tableName: previewTable.name, checkedIn: occupant.checkedIn });
                             }}
-                            className="inline-flex items-center gap-2 rounded-lg px-1.5 py-1 text-left font-bold text-[#244a3a] underline decoration-[#c99a4c] decoration-2 underline-offset-2 transition hover:bg-[#eaf0e9] disabled:no-underline disabled:opacity-60"
+                            onKeyDown={(event) => {
+                              if (event.target !== event.currentTarget) return;
+                              if (event.key === "Enter" || event.key === " ") {
+                                event.preventDefault();
+                                const chairId = previewFloorTable?.chairs.find((chair) => chair.label === label)?.id;
+                                if (occupant && chairId) setMemberProfile({ bookingId: occupant.bookingId, chairId, userId: occupant.userId, fullName: occupant.fullName, profilePhotoUrl: occupant.profilePhotoUrl, phone: occupant.phone, chairLabel: label, tableName: previewTable.name, checkedIn: occupant.checkedIn });
+                              }
+                            }}
+                            className={`inline-flex items-center gap-2 rounded-lg px-1.5 py-1 text-left font-bold text-[#244a3a] underline decoration-[#c99a4c] decoration-2 underline-offset-2 transition hover:bg-[#eaf0e9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B76E79] ${occupant?.userId && previewFloorTable?.chairs.some((chair) => chair.label === label) ? "cursor-pointer" : "cursor-default no-underline opacity-60"}`}
                           >
                             {occupant?.profilePhotoUrl ? (
-                              <Image src={occupant.profilePhotoUrl} alt="" width={28} height={28} unoptimized className="h-7 w-7 rounded-full border border-[#d8b66f] object-cover" />
+                              <ViewProfilePhotoButton src={occupant.profilePhotoUrl} name={occupant.fullName} size="sm" rounded="full" className="h-7 w-7 border border-[#d8b66f]" />
                             ) : (
                               <span className="grid h-7 w-7 place-items-center rounded-full bg-[#e7eee7] text-[#42624e]"><UserRound className="h-4 w-4" /></span>
                             )}
                             <span>{occupant?.fullName ?? "Booked Guest"}</span>
-                          </button>
+                          </div>
                           <StatusBadge
                             label={
                               occupant?.checkedIn ? "Checked In" : "Booked"
@@ -1090,11 +1099,7 @@ export function TablesManagementView() {
             <button type="button" aria-label="Close member profile" onClick={() => setMemberProfile(null)} className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-[#fffaf0]/90 text-[#244a3a] shadow-md transition hover:rotate-90 hover:bg-white"><X className="h-4 w-4" /></button>
             <div className="px-6 pb-6">
               <div className="-mt-12 flex items-end justify-between">
-                {memberProfile.profilePhotoUrl ? (
-                  <Image src={memberProfile.profilePhotoUrl} alt={`${memberProfile.fullName} profile`} width={88} height={88} unoptimized className="h-[88px] w-[88px] rounded-full border-4 border-[#fffaf0] object-cover shadow-lg" />
-                ) : (
-                  <div className="grid h-[88px] w-[88px] place-items-center rounded-full border-4 border-[#fffaf0] bg-[#e8eee5] text-[#42624e] shadow-lg"><UserRound className="h-10 w-10" /></div>
-                )}
+                <ViewProfilePhotoButton src={memberProfile.profilePhotoUrl} name={memberProfile.fullName} size="xl" rounded="full" className="h-[88px] w-[88px] border-4 border-[#fffaf0] shadow-lg" />
                 <StatusBadge label={memberProfile.checkedIn ? "Checked In" : "Booked"} variant={memberProfile.checkedIn ? "success" : "gold"} />
               </div>
               <p className="mt-4 text-[10px] font-bold uppercase tracking-[0.2em] text-[#96733c]">GT Galaxy member</p>

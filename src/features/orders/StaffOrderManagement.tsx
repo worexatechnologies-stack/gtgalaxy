@@ -18,9 +18,9 @@ import {
   CardTitle,
   Input,
   LoadingState,
-  PlayerAvatar,
   StatusBadge,
   SummaryCard,
+  ViewProfilePhotoButton,
 } from "@/components/ui";
 import { useAuthStore } from "@/store";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
@@ -267,7 +267,7 @@ export function StaffOrderManagement() {
                 >
                   <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                     <div className="flex min-w-0 flex-1 items-start gap-3">
-                      <PlayerAvatar
+                      <ViewProfilePhotoButton
                         src={order.customer_photo_url}
                         name={order.customer_name}
                         size="md"
