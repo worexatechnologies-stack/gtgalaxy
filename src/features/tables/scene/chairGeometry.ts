@@ -378,12 +378,12 @@ export function createChairSharedAssets(
 
   // 5 clearly differentiated state palettes matching the prompt specs
   const states: ChairSharedAssets["materials"]["states"] = {
-    // Available: authentic cognac/saddle brown upholstery + light grey outer frame + dark brown armrests
+    // Available chairs use the club's cream shell and arm rests with saddle-brown upholstery.
     AVAILABLE: {
       seat: makeLeather(0x7c4d35, false, 0.62),
       back: makeLeather(0x754732, true, 0.64),
-      shell: makeShell(0xc6c8c5, 0.42),
-      armPad: makeLeather(0x3a241a, false, 0.48),
+      shell: makeShell(0xe5e0d1, 0.42),
+      armPad: makeLeather(0xe7e1d4, false, 0.56),
     },
     // Selected: rich warm cognac boosted with subtle rose-gold/amber sheen + luminous highlight
     SELECTED: {

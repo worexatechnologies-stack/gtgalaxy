@@ -688,6 +688,7 @@ export function MemberTableRequest({
                   tables={[bookedTable]}
                   selectedChairIds={[]}
                   bookingLocked
+                  immersiveMemberRoom
                   readOnlyLabel="Your Seat"
                   onToggleChair={() => {}}
                 />
@@ -911,6 +912,7 @@ export function MemberTableRequest({
                     zone={zone}
                     tables={activeTables}
                     selectedChairIds={selectedChairs.chairs.map((c) => c.id)}
+                    immersiveMemberRoom
                     bookingLocked={hasActiveBooking}
                     maxSelectable={maxSeatsPerBooking}
                     confirmationPulseIds={confirmationPulseIds}

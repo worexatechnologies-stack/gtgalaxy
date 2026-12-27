@@ -155,6 +155,247 @@ export function buildLuxuryPokerRoom(
   return group;
 }
 
+/** The member booking room is modelled around the supplied GT Galaxy venue photos. */
+export function buildMemberClubRoom(
+  scene: THREE.Scene,
+  textures: ProceduralTextureBundle,
+  roomWidth: number,
+  roomDepth: number
+) {
+  const group = new THREE.Group();
+  const halfWidth = roomWidth / 2;
+  const halfDepth = roomDepth / 2;
+  const wallHeight = 10.4;
+
+  const carpet = new THREE.Mesh(
+    new THREE.PlaneGeometry(roomWidth, roomDepth),
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: textures.carpetColor,
+      bumpMap: textures.carpetBump,
+      bumpScale: 0.024,
+      roughness: 0.94,
+    })
+  );
+  carpet.rotation.x = -Math.PI / 2;
+  carpet.receiveShadow = true;
+  group.add(carpet);
+
+  const greenWall = new THREE.MeshStandardMaterial({
+    color: 0x176a35,
+    bumpMap: textures.wallPlasterBump,
+    bumpScale: 0.012,
+    roughness: 0.86,
+  });
+  const featureWall = new THREE.MeshStandardMaterial({
+    color: 0x211916,
+    map: textures.walnutColor,
+    bumpMap: textures.wallPlasterBump,
+    bumpScale: 0.018,
+    roughness: 0.78,
+  });
+  const darkFluting = new THREE.MeshStandardMaterial({
+    color: 0x100e0d,
+    roughness: 0.74,
+  });
+  const walnutTrim = new THREE.MeshStandardMaterial({
+    color: 0x684631,
+    map: textures.walnutColor,
+    roughness: 0.48,
+  });
+  const wallpaper = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: textures.wallpaperColor,
+    roughness: 0.92,
+    side: THREE.DoubleSide,
+  });
+  const goldTrim = new THREE.MeshPhysicalMaterial({
+    color: 0xd5aa5a,
+    metalness: 0.78,
+    roughness: 0.28,
+  });
+  const led = new THREE.MeshBasicMaterial({
+    color: 0xffd64c,
+    toneMapped: false,
+  });
+  const warmLed = new THREE.MeshBasicMaterial({
+    color: 0xffe8ae,
+    toneMapped: false,
+  });
+
+  const backZ = -halfDepth;
+  const back = new THREE.Mesh(
+    new THREE.PlaneGeometry(roomWidth, wallHeight),
+    featureWall
+  );
+  back.position.set(0, wallHeight / 2, backZ);
+  back.receiveShadow = true;
+  group.add(back);
+
+  const sideWalls = [-1, 1];
+  for (const side of sideWalls) {
+    const wall = new THREE.Mesh(
+      new THREE.PlaneGeometry(roomDepth, wallHeight),
+      greenWall
+    );
+    wall.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2;
+    wall.position.set(side * halfWidth, wallHeight / 2, 0);
+    wall.receiveShadow = true;
+    group.add(wall);
+
+    // Deep green panels with warm timber rails match the real room's wall rhythm.
+    for (const y of [0.62, 1.95, 3.18, 7.62, 9.28]) {
+      const rail = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, y === 0.62 ? 0.26 : 0.105, roomDepth),
+        walnutTrim
+      );
+      rail.position.set(side * (halfWidth - 0.075), y, 0);
+      rail.castShadow = true;
+      group.add(rail);
+    }
+
+    const panelCenters = [-halfDepth * 0.5, 0, halfDepth * 0.5];
+    for (const z of panelCenters) {
+      const panel = new THREE.Group();
+      panel.position.set(side * (halfWidth - 0.115), 5.35, z);
+      panel.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2;
+
+      const paper = new THREE.Mesh(new THREE.PlaneGeometry(3.12, 3.55), wallpaper);
+      paper.position.z = 0.045;
+      paper.receiveShadow = true;
+      panel.add(paper);
+
+      const framePieces = [
+        { x: -1.66, y: 0, w: 0.13, h: 3.86 },
+        { x: 1.66, y: 0, w: 0.13, h: 3.86 },
+        { x: 0, y: -1.86, w: 3.45, h: 0.15 },
+        { x: 0, y: 1.86, w: 3.45, h: 0.15 },
+      ];
+      for (const part of framePieces) {
+        const frame = new THREE.Mesh(
+          new THREE.BoxGeometry(part.w, part.h, 0.12),
+          walnutTrim
+        );
+        frame.position.set(part.x, part.y, 0.1);
+        frame.castShadow = true;
+        panel.add(frame);
+      }
+
+      // Fine brass inner pinstripe catches the warm wall wash.
+      for (const x of [-1.5, 1.5]) {
+        const strip = new THREE.Mesh(
+          new THREE.BoxGeometry(0.025, 3.42, 0.025),
+          goldTrim
+        );
+        strip.position.set(x, 0, 0.17);
+        panel.add(strip);
+      }
+      group.add(panel);
+    }
+
+    // Tall warm LED reveals between wallpaper panels, as in the venue photos.
+    for (const z of [-halfDepth * 0.75, -halfDepth * 0.25, halfDepth * 0.25, halfDepth * 0.75]) {
+      const reveal = new THREE.Mesh(
+        new THREE.BoxGeometry(0.065, 5.9, 0.045),
+        led
+      );
+      reveal.position.set(side * (halfWidth - 0.19), 5.25, z);
+      group.add(reveal);
+    }
+  }
+
+  // Dark ribbed feature wall and a small illuminated GT Galaxy plaque.
+  const featureWidth = Math.min(roomWidth * 0.76, 15.5);
+  const featurePanel = new THREE.Mesh(
+    new THREE.BoxGeometry(featureWidth, 7.2, 0.12),
+    darkFluting
+  );
+  featurePanel.position.set(0, 5.3, backZ + 0.08);
+  group.add(featurePanel);
+  const ribCount = Math.floor(featureWidth / 0.22);
+  for (let index = 0; index < ribCount; index += 1) {
+    const x = -featureWidth / 2 + 0.12 + index * 0.22;
+    const rib = new THREE.Mesh(
+      new THREE.BoxGeometry(0.035, 7.15, 0.045),
+      featureWall
+    );
+    rib.position.set(x, 5.3, backZ + 0.16);
+    group.add(rib);
+  }
+
+  const plaque = new THREE.Mesh(
+    new THREE.BoxGeometry(3.2, 2.35, 0.11),
+    new THREE.MeshStandardMaterial({
+      color: 0x30231b,
+      emissive: 0x21160d,
+      emissiveIntensity: 0.5,
+      roughness: 0.55,
+    })
+  );
+  plaque.position.set(-featureWidth * 0.3, 3.75, backZ + 0.22);
+  group.add(plaque);
+  const logo = makeLabelSprite(
+    "♠ GT GALAXY",
+    "rgba(31, 22, 17, 0.96)",
+    "#F5D47F",
+    "rgba(255, 201, 93, 0.96)"
+  );
+  logo.scale.set(2.75, 0.72, 1);
+  logo.position.set(-featureWidth * 0.3, 3.8, backZ + 0.31);
+  group.add(logo);
+
+  // Gold reveal lines and soft white ceiling-light geometry complete the club look.
+  const ceiling = new THREE.Mesh(
+    new THREE.PlaneGeometry(roomWidth, roomDepth),
+    new THREE.MeshStandardMaterial({ color: 0x66684e, roughness: 0.9, side: THREE.DoubleSide })
+  );
+  ceiling.rotation.x = Math.PI / 2;
+  ceiling.position.y = wallHeight;
+  group.add(ceiling);
+
+  const ceilingStrip = (width: number, depth: number, x: number, z: number) => {
+    const strip = new THREE.Mesh(
+      new THREE.BoxGeometry(width, 0.035, depth),
+      warmLed
+    );
+    strip.position.set(x, wallHeight - 0.07, z);
+    group.add(strip);
+  };
+  ceilingStrip(roomWidth * 0.82, 0.08, 0, -roomDepth * 0.27);
+  ceilingStrip(roomWidth * 0.66, 0.08, 0, roomDepth * 0.12);
+  ceilingStrip(0.08, roomDepth * 0.58, -roomWidth * 0.28, -roomDepth * 0.06);
+  ceilingStrip(0.08, roomDepth * 0.58, roomWidth * 0.28, -roomDepth * 0.06);
+  ceilingStrip(4.8, 0.07, 0, -roomDepth * 0.04);
+  ceilingStrip(0.07, 2.2, 0, -roomDepth * 0.04);
+
+  const pinGeometry = new THREE.SphereGeometry(0.035, 6, 5);
+  const pinLights = new THREE.InstancedMesh(pinGeometry, warmLed, 40);
+  const pinDummy = new THREE.Object3D();
+  for (let index = 0; index < 40; index += 1) {
+    const x = ((index * 7) % 19 - 9) * (roomWidth / 20);
+    const z = ((index * 11) % 17 - 8) * (roomDepth / 18);
+    pinDummy.position.set(x, wallHeight - 0.055, z);
+    pinDummy.updateMatrix();
+    pinLights.setMatrixAt(index, pinDummy.matrix);
+  }
+  pinLights.instanceMatrix.needsUpdate = true;
+  group.add(pinLights);
+
+  const glowPositions = [
+    [-halfWidth + 0.7, 5.4, 0],
+    [halfWidth - 0.7, 5.4, 0],
+    [0, 6.6, backZ + 0.6],
+  ] as const;
+  for (const [x, y, z] of glowPositions) {
+    const glow = new THREE.PointLight(0xffd879, 12, 11, 1.7);
+    glow.position.set(x, y, z);
+    group.add(glow);
+  }
+
+  scene.add(group);
+  return group;
+}
+
 export type SharedTableAssets = {
   railGeo: THREE.BufferGeometry;
   innerRingGeo: THREE.BufferGeometry;
@@ -201,14 +442,14 @@ export function createSharedTableAssets(
 
   // Authentic forest-green padded leather armrest rail from photos #1 & #3
   const railMat = new THREE.MeshPhysicalMaterial({
-    color: 0x1b4538,
+    color: 0x3e7869,
     bumpMap: textures.leatherBump,
     bumpScale: 0.005,
     roughnessMap: textures.leatherRoughness,
     roughness: 0.52,
     metalness: 0.04,
     sheen: 0.25,
-    sheenColor: new THREE.Color(0x2f6856),
+    sheenColor: new THREE.Color(0x6b9d8d),
   });
 
   // Light grey-taupe wooden/laminate betting ring from photos #1 & #3

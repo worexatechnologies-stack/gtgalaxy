@@ -6,6 +6,7 @@ export type ProceduralTextureBundle = {
   backrestStitchMap: THREE.CanvasTexture;
   carpetColor: THREE.CanvasTexture;
   carpetBump: THREE.CanvasTexture;
+  wallpaperColor: THREE.CanvasTexture;
   feltColor: THREE.CanvasTexture;
   feltBump: THREE.CanvasTexture;
   bettingRingWood: THREE.CanvasTexture;
@@ -174,7 +175,7 @@ function buildCarpetMaps(isMobile: boolean) {
   const scale = size / 1024;
 
   if (color.ctx && bump.ctx) {
-    color.ctx.fillStyle = "#181a18";
+    color.ctx.fillStyle = "#1c2940";
     color.ctx.fillRect(0, 0, size, size);
     bump.ctx.fillStyle = "#787878";
     bump.ctx.fillRect(0, 0, size, size);
@@ -182,12 +183,14 @@ function buildCarpetMaps(isMobile: boolean) {
     // Rich wavy luxury ribbons inspired directly by the attached venue photos
     const ribbons = [
       { c: "#c29b53", w: 34, phase: 0.0, amp: 40 },
+      { c: "#253e68", w: 31, phase: 0.42, amp: 43 },
       { c: "#7a2c36", w: 26, phase: 0.85, amp: 36 },
-      { c: "#e6dbc5", w: 11, phase: 1.5, amp: 38 },
+      { c: "#e6dbc5", w: 17, phase: 1.5, amp: 38 },
       { c: "#4e6248", w: 46, phase: 2.05, amp: 44 },
       { c: "#232522", w: 24, phase: 2.8, amp: 32 },
       { c: "#b89056", w: 16, phase: 3.6, amp: 42 },
-      { c: "#58222a", w: 18, phase: 4.3, amp: 36 },
+      { c: "#58222a", w: 22, phase: 4.3, amp: 36 },
+      { c: "#263b5a", w: 24, phase: 5.1, amp: 35 },
     ];
 
     color.ctx.lineCap = "round";
@@ -245,6 +248,63 @@ function buildCarpetMaps(isMobile: boolean) {
       repeatY: 2.2,
     }),
   };
+}
+
+function buildWallpaperMap() {
+  const size = 512;
+  const { canvas, ctx } = makeCanvas(size, size);
+  if (ctx) {
+    ctx.fillStyle = "#e9e2d3";
+    ctx.fillRect(0, 0, size, size);
+
+    // Fine, muted botanical damask like the framed wall panels in the club.
+    // Keep the contrast low so it reads as wallpaper instead of a loud print.
+    const drawMotif = (cx: number, cy: number) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.strokeStyle = "rgba(115, 105, 83, 0.53)";
+      ctx.fillStyle = "rgba(151, 130, 95, 0.28)";
+      ctx.lineWidth = 1.65;
+      ctx.beginPath();
+      ctx.moveTo(0, 24);
+      ctx.bezierCurveTo(-4, 5, -3, -10, 0, -24);
+      ctx.stroke();
+
+      for (const direction of [-1, 1]) {
+        for (const step of [-14, 0, 14]) {
+          const y = step;
+          ctx.beginPath();
+          ctx.moveTo(0, y + 7);
+          ctx.bezierCurveTo(direction * 8, y + 4, direction * 8, y - 5, direction * 16, y - 8);
+          ctx.bezierCurveTo(direction * 15, y + 2, direction * 10, y + 8, 0, y + 7);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+
+      ctx.beginPath();
+      ctx.ellipse(0, -26, 5, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    ctx.strokeStyle = "rgba(143, 124, 91, 0.3)";
+    ctx.lineWidth = 1;
+    for (let y = 0; y <= size; y += 82) {
+      for (let x = 0; x <= size; x += 72) {
+        drawMotif(x + (Math.floor(y / 82) % 2) * 36, y + 40);
+      }
+    }
+    ctx.strokeStyle = "rgba(255, 251, 241, 0.32)";
+    ctx.strokeRect(4, 4, size - 8, size - 8);
+  }
+  return configureTexture(canvas, {
+    srgb: true,
+    wrap: THREE.RepeatWrapping,
+    repeatX: 2,
+    repeatY: 2,
+  });
 }
 
 function buildFeltMaps() {
@@ -477,6 +537,7 @@ export function createProceduralTextures(
   const { leatherBump, leatherRoughness } = buildLeatherMaps();
   const backrestStitchMap = buildBackrestStitchMap();
   const { carpetColor, carpetBump } = buildCarpetMaps(isMobile);
+  const wallpaperColor = buildWallpaperMap();
   const { feltColor, feltBump } = buildFeltMaps();
   const bettingRingWood = buildBettingRingWoodMap();
   const dealerBadgeMap = buildDealerBadgeMap();
@@ -491,6 +552,7 @@ export function createProceduralTextures(
     backrestStitchMap,
     carpetColor,
     carpetBump,
+    wallpaperColor,
     feltColor,
     feltBump,
     bettingRingWood,
@@ -507,6 +569,7 @@ export function createProceduralTextures(
     backrestStitchMap,
     carpetColor,
     carpetBump,
+    wallpaperColor,
     feltColor,
     feltBump,
     bettingRingWood,

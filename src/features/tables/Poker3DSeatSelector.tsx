@@ -34,6 +34,7 @@ import {
 } from "./scene/chairGeometry";
 import {
   buildInstancedCupHolders,
+  buildMemberClubRoom,
   buildLuxuryPokerRoom,
   buildPokerTableGroup,
   createSharedTableAssets,
@@ -52,6 +53,7 @@ interface Poker3DSeatSelectorProps {
   tables: FloorTable[];
   selectedChairIds: string[];
   bookingLocked?: boolean;
+  immersiveMemberRoom?: boolean;
   readOnlyLabel?: string;
   maxSelectable?: number;
   confirmationPulseIds?: string[];
@@ -102,6 +104,7 @@ export function Poker3DSeatSelector({
   tables,
   selectedChairIds,
   bookingLocked = false,
+  immersiveMemberRoom = false,
   readOnlyLabel,
   confirmationPulseIds,
   onToggleChair,
@@ -269,7 +272,9 @@ export function Poker3DSeatSelector({
     const camera = new THREE.PerspectiveCamera(40, initialAspect, 0.1, 140);
     const isSingleTable = tables.length === 1;
     const allCameraPosition = isSingleTable
-      ? new THREE.Vector3(0, 7.2, 10.6)
+      ? immersiveMemberRoom
+        ? new THREE.Vector3(0, 8.7, 13.4)
+        : new THREE.Vector3(0, 7.2, 10.6)
       : new THREE.Vector3(0, 19.5, 25.5);
     const defaultTarget = new THREE.Vector3(0, 1.05, 0);
     camera.position.copy(allCameraPosition.clone().multiplyScalar(aspectScale));
@@ -323,10 +328,18 @@ export function Poker3DSeatSelector({
     const textures = createProceduralTextures(isMobile);
     const tableColumns = Math.min(3, Math.ceil(Math.sqrt(tables.length)));
     const tableRows = Math.ceil(tables.length / tableColumns);
-    const roomWidth = Math.max(32, tableColumns * 13.5 + 14);
-    const roomDepth = Math.max(26, tableRows * 12 + 12);
+    const roomWidth = immersiveMemberRoom
+      ? Math.max(22, tableColumns * 12.6 + 10)
+      : Math.max(32, tableColumns * 13.5 + 14);
+    const roomDepth = immersiveMemberRoom
+      ? Math.max(20, tableRows * 11.2 + 8)
+      : Math.max(26, tableRows * 12 + 12);
 
-    buildLuxuryPokerRoom(scene, textures, roomWidth, roomDepth);
+    if (immersiveMemberRoom) {
+      buildMemberClubRoom(scene, textures, roomWidth, roomDepth);
+    } else {
+      buildLuxuryPokerRoom(scene, textures, roomWidth, roomDepth);
+    }
     const tableAssets = createSharedTableAssets(textures);
     const chairAssets = createChairSharedAssets(textures);
 
