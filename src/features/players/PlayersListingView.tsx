@@ -10,6 +10,7 @@ import {
   Grid2x2,
   Search,
   Trash2,
+  UserPlus,
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -20,6 +21,7 @@ import {
   type DataTableColumn,
   Input,
   LoadingState,
+  Modal,
   PageHeader,
   PlayerAvatar,
   Select,
@@ -46,6 +48,11 @@ export function PlayersListingView() {
   const [pageSize, setPageSize] = React.useState(10);
   const [pendingDelete, setPendingDelete] = React.useState<Player | null>(null);
   const [deleting, setDeleting] = React.useState(false);
+  const [addMemberOpen, setAddMemberOpen] = React.useState(false);
+  const [creatingMember, setCreatingMember] = React.useState(false);
+  const [newMemberName, setNewMemberName] = React.useState("");
+  const [newMemberPhone, setNewMemberPhone] = React.useState("");
+  const [newMemberEmail, setNewMemberEmail] = React.useState("");
 
   const loadRegisteredPlayers = React.useCallback(async () => {
     try {
@@ -70,6 +77,7 @@ export function PlayersListingView() {
   useRealtimeRefresh(
     [
       "member.deleted",
+      "member.created",
       "member.kyc.updated",
       "profile.photo.updated",
       "seat.updated",
@@ -136,6 +144,45 @@ export function PlayersListingView() {
       toast.error(error instanceof Error ? error.message : "Could not delete this member profile.");
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const createMember = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (user?.role !== "SUPER_ADMIN") return;
+    setCreatingMember(true);
+    try {
+      const response = await fetch("/api/reception/players", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          fullName: newMemberName,
+          mobileNumber: newMemberPhone,
+          email: newMemberEmail,
+        }),
+      });
+      const result = await response.json() as {
+        error?: string;
+        player?: { fullName?: string; employeeId?: string | null };
+        loginAvailable?: boolean;
+      };
+      if (!response.ok) throw new Error(result.error || "Could not add this member.");
+      const memberName = result.player?.fullName ?? newMemberName.trim();
+      toast.success(
+        result.loginAvailable
+          ? `${memberName} added. They can sign in using the contact provided.`
+          : `${memberName} added. Add a phone number or email before they can sign in.`
+      );
+      setNewMemberName("");
+      setNewMemberPhone("");
+      setNewMemberEmail("");
+      setAddMemberOpen(false);
+      setPage(1);
+      await loadRegisteredPlayers();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not add this member.");
+    } finally {
+      setCreatingMember(false);
     }
   };
 
@@ -305,6 +352,17 @@ export function PlayersListingView() {
         badge={
           <StatusBadge label={`${players.length} Members`} variant="gold" />
         }
+        actions={
+          user?.role === "SUPER_ADMIN" ? (
+            <Button
+              variant="primary"
+              leftIcon={<UserPlus className="h-4 w-4" />}
+              onClick={() => setAddMemberOpen(true)}
+            >
+              Add member
+            </Button>
+          ) : undefined
+        }
       />
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -413,6 +471,53 @@ export function PlayersListingView() {
           />
         }
       />
+      <Modal
+        open={addMemberOpen}
+        onClose={() => { if (!creatingMember) setAddMemberOpen(false); }}
+        title="Add a member"
+        description="Create a member profile without uploading identity documents. KYC is still required before the member can use self-service table booking."
+        size="md"
+        closeOnBackdropClick={!creatingMember}
+        footer={
+          <>
+            <Button variant="outline" disabled={creatingMember} onClick={() => setAddMemberOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="admin-add-member-form" variant="primary" isLoading={creatingMember}>
+              Add member
+            </Button>
+          </>
+        }
+      >
+        <form id="admin-add-member-form" onSubmit={(event) => void createMember(event)} className="space-y-4">
+          <Input
+            label="Full name"
+            value={newMemberName}
+            onChange={(event) => setNewMemberName(event.target.value)}
+            placeholder="Member’s name"
+            minLength={2}
+            maxLength={100}
+            required
+          />
+          <Input
+            label="Mobile number (optional)"
+            type="tel"
+            value={newMemberPhone}
+            onChange={(event) => setNewMemberPhone(event.target.value)}
+            placeholder="10-digit mobile number"
+          />
+          <Input
+            label="Email (optional)"
+            type="email"
+            value={newMemberEmail}
+            onChange={(event) => setNewMemberEmail(event.target.value)}
+            placeholder="member@example.com"
+          />
+          <p className="rounded-lg border border-[#E8D5CF] bg-[#FFF8F0] p-3 text-xs leading-relaxed text-[#806C6D]">
+            Phone lets them sign in with OTP; email lets them use Google sign-in. A profile without either contact can still be managed and booked by staff, but cannot sign in yet.
+          </p>
+        </form>
+      </Modal>
       <ConfirmDialog
         open={Boolean(pendingDelete)}
         onClose={() => { if (!deleting) setPendingDelete(null); }}

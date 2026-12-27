@@ -1,4 +1,6 @@
 import {
+  BadRequestException,
+  Body,
   ConflictException,
   Controller,
   Get,
@@ -8,11 +10,13 @@ import {
   Req,
   UseGuards,
 } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
+import { randomUUID } from "node:crypto";
 import { CacheService } from "./cache.service";
 import { PrismaService } from "./prisma.service";
 import { QueueService } from "./queue.service";
 import { RealtimeService } from "./realtime.service";
-import { AuthRequest, Roles, RolesGuard, SessionGuard } from "./security";
+import { AuthRequest, cleanPhone, Roles, RolesGuard, SessionGuard } from "./security";
 
 const RECEPTION_CACHE_KEY = "reception:bookings";
 
@@ -217,6 +221,50 @@ export class ReceptionController {
     });
 
     return { players };
+  }
+
+  @Post("players")
+  @Roles("SUPER_ADMIN")
+  async createRegisteredPlayer(
+    @Body() body: { fullName?: string; mobileNumber?: string; email?: string }
+  ) {
+    const fullName = typeof body?.fullName === "string" ? body.fullName.trim() : "";
+    const phoneInput = typeof body?.mobileNumber === "string" ? body.mobileNumber.trim() : "";
+    const emailInput = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+    if (fullName.length < 2 || fullName.length > 100) {
+      throw new BadRequestException("Enter a member name between 2 and 100 characters.");
+    }
+    const phone = phoneInput ? cleanPhone(phoneInput) : null;
+    if (phoneInput && phone?.length !== 10) {
+      throw new BadRequestException("Enter a valid 10-digit mobile number, or leave it empty.");
+    }
+    const email = emailInput || null;
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new BadRequestException("Enter a valid email address, or leave it empty.");
+    }
+
+    try {
+      const player = await this.prisma.user.create({
+        data: {
+          fullName,
+          phone,
+          email,
+          employeeId: `PK-${randomUUID().slice(0, 8).toUpperCase()}`,
+          role: "PLAYER",
+          kycStatus: "KYC_REQUIRED",
+        },
+        select: { id: true, fullName: true, phone: true, email: true, employeeId: true },
+      });
+      await this.cache.del(RECEPTION_CACHE_KEY, "public:overview");
+      this.realtime.publish("member.created");
+      this.realtime.publish("booking.updated");
+      return { success: true, player, loginAvailable: Boolean(player.phone || player.email) };
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        throw new ConflictException("A member already uses that mobile number or email address.");
+      }
+      throw error;
+    }
   }
 
   @Get("booking-members")
