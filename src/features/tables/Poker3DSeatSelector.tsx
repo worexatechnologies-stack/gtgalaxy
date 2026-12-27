@@ -193,7 +193,7 @@ export function Poker3DSeatSelector({
     });
   }, [confirmationPulseIds]);
 
-  const structureKey = `${zone}:${tables
+  const structureKey = `${zone}:${immersiveMemberRoom ? "member-room" : "standard-room"}:${tables
     .map((t) => `${t.id}:${t.chairs.length}:${t.active ? 1 : 0}`)
     .join("|")}`;
 
@@ -205,10 +205,28 @@ export function Poker3DSeatSelector({
     const height = container.clientHeight || 400;
     const initialAspect = width / height;
     const isMobile = width < 640 || window.matchMedia("(pointer: coarse)").matches;
-    const aspectScale =
-      initialAspect < 1.15
-        ? Math.min(1.62, 1.16 / Math.max(initialAspect, 0.72))
-        : 1;
+    const tableColumns = Math.min(3, Math.ceil(Math.sqrt(tables.length)));
+    const tableRows = Math.ceil(tables.length / tableColumns);
+    const defaultTarget = new THREE.Vector3(0, 1.05, 0);
+    const cameraElevation = THREE.MathUtils.degToRad(39);
+    const verticalFovTangent = Math.tan(THREE.MathUtils.degToRad(20));
+    const layoutWidth = (tableColumns - 1) * 12.6 + 11.2;
+    const layoutDepth = (tableRows - 1) * 11.2 + 7.2;
+    const horizontalFit =
+      layoutWidth / (2 * verticalFovTangent * initialAspect * 0.8);
+    const verticalFit =
+      (layoutDepth * Math.sin(cameraElevation) + 3.6) /
+      (2 * verticalFovTangent * 0.8);
+    const cameraDistance = Math.max(14, horizontalFit, verticalFit);
+    const allCameraPosition = defaultTarget
+      .clone()
+      .add(
+        new THREE.Vector3(
+          0,
+          Math.sin(cameraElevation) * cameraDistance,
+          Math.cos(cameraElevation) * cameraDistance
+        )
+      );
 
     let renderer: THREE.WebGLRenderer;
     try {
@@ -260,8 +278,14 @@ export function Poker3DSeatSelector({
     );
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xcec2b2);
-    scene.fog = new THREE.FogExp2(0xcec2b2, tables.length > 1 ? 0.0052 : 0.0082);
+    const sceneBackground = new THREE.Color(
+      immersiveMemberRoom ? 0x1b3027 : 0xcec2b2
+    );
+    scene.background = sceneBackground;
+    scene.fog = new THREE.FogExp2(
+      sceneBackground,
+      immersiveMemberRoom ? 0.0022 : tables.length > 1 ? 0.0052 : 0.0082
+    );
 
     // Realistic PBR environment reflections for chrome pedestals, brass cup holders & leather sheen
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -269,15 +293,13 @@ export function Poker3DSeatSelector({
     const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
     scene.environment = envTarget.texture;
 
-    const camera = new THREE.PerspectiveCamera(40, initialAspect, 0.1, 140);
-    const isSingleTable = tables.length === 1;
-    const allCameraPosition = isSingleTable
-      ? immersiveMemberRoom
-        ? new THREE.Vector3(0, 8.7, 13.4)
-        : new THREE.Vector3(0, 7.2, 10.6)
-      : new THREE.Vector3(0, 19.5, 25.5);
-    const defaultTarget = new THREE.Vector3(0, 1.05, 0);
-    camera.position.copy(allCameraPosition.clone().multiplyScalar(aspectScale));
+    const camera = new THREE.PerspectiveCamera(
+      40,
+      initialAspect,
+      0.1,
+      Math.max(140, cameraDistance * 4)
+    );
+    camera.position.copy(allCameraPosition);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -285,7 +307,10 @@ export function Poker3DSeatSelector({
     controls.enablePan = true;
     controls.screenSpacePanning = false;
     controls.minDistance = 2.9;
-    controls.maxDistance = tables.length > 1 ? 56 : 22;
+    controls.maxDistance = Math.max(
+      tables.length > 1 ? 56 : 22,
+      cameraDistance * 1.65
+    );
     controls.maxPolarAngle = Math.PI / 2.08;
     controls.minPolarAngle = 0.22;
     controls.target.copy(defaultTarget);
@@ -326,17 +351,24 @@ export function Poker3DSeatSelector({
 
     // Procedural PBR textures, room architecture & shared table/chair assets
     const textures = createProceduralTextures(isMobile);
-    const tableColumns = Math.min(3, Math.ceil(Math.sqrt(tables.length)));
-    const tableRows = Math.ceil(tables.length / tableColumns);
     const roomWidth = immersiveMemberRoom
       ? Math.max(22, tableColumns * 12.6 + 10)
       : Math.max(32, tableColumns * 13.5 + 14);
     const roomDepth = immersiveMemberRoom
       ? Math.max(20, tableRows * 11.2 + 8)
       : Math.max(26, tableRows * 12 + 12);
+    const roomFrontExtension = immersiveMemberRoom
+      ? Math.max(18, allCameraPosition.z + 10 - roomDepth / 2)
+      : 0;
 
     if (immersiveMemberRoom) {
-      buildMemberClubRoom(scene, textures, roomWidth, roomDepth);
+      buildMemberClubRoom(
+        scene,
+        textures,
+        roomWidth,
+        roomDepth,
+        roomFrontExtension
+      );
     } else {
       buildLuxuryPokerRoom(scene, textures, roomWidth, roomDepth);
     }
@@ -608,7 +640,7 @@ export function Poker3DSeatSelector({
       const w = container.clientWidth || 720;
       const h = container.clientHeight || 400;
       const ratio = w / h;
-      return ratio < 1.15 ? Math.min(1.62, 1.16 / Math.max(ratio, 0.72)) : 1;
+      return ratio < 1.15 ? Math.min(1.5, 1.04 / Math.max(ratio, 0.7)) : 1;
     };
 
     const glideCamera = (
@@ -661,10 +693,7 @@ export function Poker3DSeatSelector({
       const scale = getAspectScale();
       setFocusedChairId(null);
       if (targetId === "ALL") {
-        glideCamera(
-          allCameraPosition.clone().multiplyScalar(scale),
-          defaultTarget.clone()
-        );
+        glideCamera(allCameraPosition.clone(), defaultTarget.clone());
         return;
       }
       const origin = tablePositions.get(targetId);
@@ -1235,7 +1264,12 @@ export function Poker3DSeatSelector({
         )}
 
         <div className="pointer-events-none absolute left-2.5 top-2.5 flex items-center gap-2 rounded-lg border border-[#E8D5CF]/80 bg-[#FFFCF8]/92 px-2.5 py-1 text-[10px] text-[#49363A] shadow-2xs backdrop-blur-xs sm:left-3 sm:top-3 sm:px-3 sm:text-[11px]">
-          <span>
+          <span className="sm:hidden">
+            {bookingLocked
+              ? `Drag to rotate · pinch to zoom · ${(readOnlyLabel ?? "your seat").toLowerCase()} highlighted`
+              : "Drag to rotate · pinch to zoom · tap a chair to select"}
+          </span>
+          <span className="hidden sm:inline">
             {bookingLocked
               ? `Drag to orbit · scroll to zoom · right-drag to pan · highlighted seat is ${(readOnlyLabel ?? "your seat").toLowerCase()}`
               : "Drag to orbit · scroll to zoom · right-drag to pan · click a chair to inspect & select"}

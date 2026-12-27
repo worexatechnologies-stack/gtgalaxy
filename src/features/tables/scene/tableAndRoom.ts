@@ -160,15 +160,22 @@ export function buildMemberClubRoom(
   scene: THREE.Scene,
   textures: ProceduralTextureBundle,
   roomWidth: number,
-  roomDepth: number
+  roomDepth: number,
+  frontExtension = 0
 ) {
   const group = new THREE.Group();
   const halfWidth = roomWidth / 2;
   const halfDepth = roomDepth / 2;
+  const extendedDepth = roomDepth + frontExtension;
+  const roomCenterZ = frontExtension / 2;
   const wallHeight = 10.4;
 
+  // Keep the floor texture at a stable scale as the room extends to fit portrait cameras.
+  textures.carpetColor.repeat.set(2.6, (2.2 * extendedDepth) / roomDepth);
+  textures.carpetBump.repeat.set(2.6, (2.2 * extendedDepth) / roomDepth);
+
   const carpet = new THREE.Mesh(
-    new THREE.PlaneGeometry(roomWidth, roomDepth),
+    new THREE.PlaneGeometry(roomWidth, extendedDepth),
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: textures.carpetColor,
@@ -178,6 +185,7 @@ export function buildMemberClubRoom(
     })
   );
   carpet.rotation.x = -Math.PI / 2;
+  carpet.position.z = roomCenterZ;
   carpet.receiveShadow = true;
   group.add(carpet);
 
@@ -235,21 +243,21 @@ export function buildMemberClubRoom(
   const sideWalls = [-1, 1];
   for (const side of sideWalls) {
     const wall = new THREE.Mesh(
-      new THREE.PlaneGeometry(roomDepth, wallHeight),
+      new THREE.PlaneGeometry(extendedDepth, wallHeight),
       greenWall
     );
     wall.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2;
-    wall.position.set(side * halfWidth, wallHeight / 2, 0);
+    wall.position.set(side * halfWidth, wallHeight / 2, roomCenterZ);
     wall.receiveShadow = true;
     group.add(wall);
 
     // Deep green panels with warm timber rails match the real room's wall rhythm.
     for (const y of [0.62, 1.95, 3.18, 7.62, 9.28]) {
       const rail = new THREE.Mesh(
-        new THREE.BoxGeometry(0.14, y === 0.62 ? 0.26 : 0.105, roomDepth),
+        new THREE.BoxGeometry(0.14, y === 0.62 ? 0.26 : 0.105, extendedDepth),
         walnutTrim
       );
-      rail.position.set(side * (halfWidth - 0.075), y, 0);
+      rail.position.set(side * (halfWidth - 0.075), y, roomCenterZ);
       rail.castShadow = true;
       group.add(rail);
     }
@@ -345,14 +353,6 @@ export function buildMemberClubRoom(
   group.add(logo);
 
   // Gold reveal lines and soft white ceiling-light geometry complete the club look.
-  const ceiling = new THREE.Mesh(
-    new THREE.PlaneGeometry(roomWidth, roomDepth),
-    new THREE.MeshStandardMaterial({ color: 0x66684e, roughness: 0.9, side: THREE.DoubleSide })
-  );
-  ceiling.rotation.x = Math.PI / 2;
-  ceiling.position.y = wallHeight;
-  group.add(ceiling);
-
   const ceilingStrip = (width: number, depth: number, x: number, z: number) => {
     const strip = new THREE.Mesh(
       new THREE.BoxGeometry(width, 0.035, depth),
