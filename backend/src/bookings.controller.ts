@@ -29,9 +29,7 @@ function getSeatPrice(zone: "VIP" | "NORMAL"): number {
 }
 
 function getMaxSeatsPerBooking(): number {
-  const parsed = Number.parseInt(process.env.MAX_SEATS_PER_BOOKING ?? "", 10);
-  if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 12) return parsed;
-  return 4;
+  return 1;
 }
 
 @Controller("api/bookings")
@@ -286,14 +284,15 @@ export class BookingsController {
 
     const maxSeats = getMaxSeatsPerBooking();
     if (chairIds.length > maxSeats) {
-      throw new BadRequestException(
-        `You can hold up to ${maxSeats} seat${maxSeats === 1 ? "" : "s"} at a time.`
-      );
+      throw new BadRequestException("You can hold only one seat at a time.");
     }
 
     await ensureFloorPlanSeeded(this.prisma);
 
-    const lockKeys = chairIds.sort().map((id) => `lock:chair:${id}`);
+    const lockKeys = [
+      `lock:user:${request.user.id}`,
+      ...chairIds.sort().map((id) => `lock:chair:${id}`),
+    ];
     const lockToken = await this.cache.acquireLocks(lockKeys, 8_000);
     if (!lockToken) {
       throw new ConflictException(
@@ -406,9 +405,7 @@ export class BookingsController {
       throw new BadRequestException("Select at least one available chair.");
     }
     if (chairIds.length > maxSeats) {
-      throw new BadRequestException(
-        `You can book up to ${maxSeats} seat${maxSeats === 1 ? "" : "s"} per booking.`
-      );
+      throw new BadRequestException("You can book only one seat per member.");
     }
 
     const foodInput = body.foodItems ?? [];
@@ -671,9 +668,7 @@ export class BookingsController {
       throw new BadRequestException("Select at least one available seat.");
     }
     if (chairIds.length > maxSeats) {
-      throw new BadRequestException(
-        `You can book up to ${maxSeats} seat${maxSeats === 1 ? "" : "s"} per booking.`
-      );
+      throw new BadRequestException("A member can book only one seat.");
     }
 
     await ensureFloorPlanSeeded(this.prisma);

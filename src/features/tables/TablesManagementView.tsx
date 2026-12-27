@@ -133,7 +133,7 @@ export function TablesManagementView() {
   const [cancellingBooking, setCancellingBooking] = React.useState(false);
   const [unbookSeatTarget, setUnbookSeatTarget] = React.useState<{ bookingId: string; chairId: string; chairLabel: string; fullName: string } | null>(null);
   const [unbookingSeat, setUnbookingSeat] = React.useState(false);
-  const [maxSeatsPerBooking, setMaxSeatsPerBooking] = React.useState(4);
+  const [maxSeatsPerBooking, setMaxSeatsPerBooking] = React.useState(1);
   const [tableEditor, setTableEditor] = React.useState<
     { mode: "create" } | { mode: "edit"; table: ClubTableRow } | null
   >(null);
@@ -172,7 +172,7 @@ export function TablesManagementView() {
         maxSeatsPerBooking?: number;
       };
       if (typeof floorData.maxSeatsPerBooking === "number" && floorData.maxSeatsPerBooking > 0) {
-        setMaxSeatsPerBooking(floorData.maxSeatsPerBooking);
+        setMaxSeatsPerBooking(Math.min(floorData.maxSeatsPerBooking, 1));
       }
       const nextMap: Record<string, FloorTable> = {};
       for (const t of [
@@ -919,7 +919,7 @@ export function TablesManagementView() {
         open={staffBookingOpen}
         onClose={() => { if (!savingStaffBooking) setStaffBookingOpen(false); }}
         title="Book a table for a member"
-        description={`Choose a member, table, and up to ${maxSeatsPerBooking} open seats. This staff booking does not require the member to complete the online checkout.`}
+        description="Choose a member, table, and one open seat. This staff booking does not require the member to complete the online checkout."
         size="lg"
         closeOnBackdropClick={!savingStaffBooking}
         footer={
@@ -988,7 +988,7 @@ export function TablesManagementView() {
           {selectedStaffTable && (
             <div className="space-y-2 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] p-3.5">
               <div className="flex items-center justify-between gap-3">
-                <p className="text-sm font-semibold text-[#49363A]">Choose seats</p>
+                <p className="text-sm font-semibold text-[#49363A]">Choose one seat</p>
                 <span className="text-xs font-medium text-[#806C6D]">{staffBookingChairIds.length}/{maxSeatsPerBooking} selected · {selectedStaffTable.chairs.filter((chair) => chair.status === "AVAILABLE").length} open</span>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -1003,7 +1003,7 @@ export function TablesManagementView() {
                       onClick={() => setStaffBookingChairIds((current) => {
                         if (current.includes(chair.id)) return current.filter((id) => id !== chair.id);
                         if (current.length >= maxSeatsPerBooking) {
-                          toast.info(`You can book up to ${maxSeatsPerBooking} seats per member.`);
+                          toast.info("A member can book only one seat.");
                           return current;
                         }
                         return [...current, chair.id];

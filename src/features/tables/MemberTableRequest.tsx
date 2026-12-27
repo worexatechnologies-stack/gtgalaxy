@@ -110,7 +110,7 @@ export function MemberTableRequest({
     chairs: FloorChair[];
   }>({ tableId: "", tableLabel: "", chairs: [] });
   const [venueName, setVenueName] = React.useState("GT Galaxy · Gandhi Bazaar");
-  const [maxSeatsPerBooking, setMaxSeatsPerBooking] = React.useState(4);
+  const [maxSeatsPerBooking, setMaxSeatsPerBooking] = React.useState(1);
   const [holdExpiresAt, setHoldExpiresAt] = React.useState<string | null>(null);
   const [holdNowMs, setHoldNowMs] = React.useState<number>(0);
   const [holdingSeats, setHoldingSeats] = React.useState(false);
@@ -198,7 +198,7 @@ export function MemberTableRequest({
       typeof result.maxSeatsPerBooking === "number" &&
       result.maxSeatsPerBooking >= 1
     ) {
-      setMaxSeatsPerBooking(result.maxSeatsPerBooking);
+      setMaxSeatsPerBooking(Math.min(result.maxSeatsPerBooking, 1));
     }
     setVipTables(nextVip);
     setNormalTables(nextNormal);
@@ -454,7 +454,7 @@ export function MemberTableRequest({
         setInspectedChair({ tableName: table.name, chair });
       } else if (prev.chairs.length >= maxSeatsPerBooking) {
         toast.info(
-          `You can select up to ${maxSeatsPerBooking} seat${maxSeatsPerBooking === 1 ? "" : "s"} per booking.`
+          "You can book only one seat per member."
         );
         return prev;
       } else {
@@ -881,8 +881,7 @@ export function MemberTableRequest({
                       {zone === "VIP" ? "VIP Zone" : "Normal Zone"} — {activeTables.length} table{activeTables.length === 1 ? "" : "s"} ({activeTables.reduce((sum, table) => sum + table.seats, 0)} seats)
                     </CardTitle>
                     <CardDescription className="text-xs text-[#806C6D]">
-                      Orbit, zoom &amp; click up to {maxSeatsPerBooking} available chair
-                      {maxSeatsPerBooking === 1 ? "" : "s"} in 3D, or use the quick picker below.
+                      Orbit, zoom, and choose one available seat in 3D, or use the quick picker below.
                     </CardDescription>
                   </div>
                   <StatusBadge
@@ -891,7 +890,7 @@ export function MemberTableRequest({
                         ? "Booking Active"
                         : selectedChairs.chairs.length
                           ? `${selectedChairs.chairs.length}/${maxSeatsPerBooking} selected`
-                          : `Select up to ${maxSeatsPerBooking}`
+                          : "Select one seat"
                     }
                     variant={
                       hasActiveBooking
