@@ -16,7 +16,7 @@ import { CacheService } from "./cache.service";
 import { PrismaService } from "./prisma.service";
 import { QueueService } from "./queue.service";
 import { RealtimeService } from "./realtime.service";
-import { AuthRequest, cleanPhone, Roles, RolesGuard, SessionGuard } from "./security";
+import { AuthRequest, cleanPhone, protectAttendanceMutation, Roles, RolesGuard, SessionGuard } from "./security";
 
 const RECEPTION_CACHE_KEY = "reception:bookings";
 
@@ -379,6 +379,7 @@ export class ReceptionController {
               },
             },
             chairs: { orderBy: { chairLabel: "asc" } },
+            breaks: { orderBy: { startedAt: "asc" } },
             checkInActor: { select: { id: true, fullName: true } },
             checkOutActor: { select: { id: true, fullName: true } },
           },
@@ -424,6 +425,7 @@ export class ReceptionController {
             },
             checkInActor: { select: { id: true, fullName: true } },
             checkOutActor: { select: { id: true, fullName: true } },
+            breaks: { orderBy: { startedAt: "asc" } },
           },
           orderBy: [{ checkedOutAt: "asc" }, { checkedInAt: "asc" }, { requestedAt: "desc" }],
           take: 100,
@@ -492,10 +494,17 @@ export class ReceptionController {
         checkedInByName: b.checkInActor?.fullName ?? null,
         checkedOutAt: b.checkedOutAt?.toISOString() ?? null,
         checkedOutByName: b.checkOutActor?.fullName ?? null,
+        breaks: b.breaks.map((pause) => ({
+          id: pause.id,
+          startedAt: pause.startedAt.toISOString(),
+          endedAt: pause.endedAt?.toISOString() ?? null,
+          startedByName: pause.startedByName,
+          endedByName: pause.endedByName,
+        })),
         checkInStatus: b.checkedOutAt
           ? ("CHECKED_OUT" as const)
           : b.checkedInAt
-            ? ("CHECKED_IN" as const)
+            ? (b.breaks.some((pause) => !pause.endedAt) ? ("ON_BREAK" as const) : ("CHECKED_IN" as const))
             : ("PENDING" as const),
         foodOrders: userOrders.map((order) => ({
           id: order.id,
@@ -544,10 +553,17 @@ export class ReceptionController {
         checkedInByName: req.checkInActor?.fullName ?? null,
         checkedOutAt: req.checkedOutAt?.toISOString() ?? null,
         checkedOutByName: req.checkOutActor?.fullName ?? null,
+        breaks: req.breaks.map((pause) => ({
+          id: pause.id,
+          startedAt: pause.startedAt.toISOString(),
+          endedAt: pause.endedAt?.toISOString() ?? null,
+          startedByName: pause.startedByName,
+          endedByName: pause.endedByName,
+        })),
         checkInStatus: req.checkedOutAt
           ? ("CHECKED_OUT" as const)
           : req.checkedInAt
-            ? ("CHECKED_IN" as const)
+            ? (req.breaks.some((pause) => !pause.endedAt) ? ("ON_BREAK" as const) : ("CHECKED_IN" as const))
             : ("PENDING" as const),
         foodOrders: userOrders.map((order) => ({
           id: order.id,
@@ -580,8 +596,9 @@ export class ReceptionController {
       pendingCheckIn: activeBookings.filter(
         (b) => b.bookingStatus === "APPROVED" && b.checkInStatus === "PENDING"
       ).length,
-      checkedIn: activeBookings.filter((b) => b.checkInStatus === "CHECKED_IN")
-        .length,
+      checkedIn: activeBookings.filter((b) =>
+        b.checkInStatus === "CHECKED_IN" || b.checkInStatus === "ON_BREAK"
+      ).length,
       checkedOut: bookings.filter((b) => b.checkInStatus === "CHECKED_OUT")
         .length,
       awaitingTableApproval: activeBookings.filter(
@@ -613,6 +630,7 @@ export class ReceptionController {
     @Param("id") id: string,
     @Req() request: AuthRequest
   ) {
+    protectAttendanceMutation(request);
     const now = new Date();
     const seatBooking = await this.prisma.seatBooking.findUnique({
       where: { id },
@@ -645,6 +663,7 @@ export class ReceptionController {
 
       await this.cache.del(RECEPTION_CACHE_KEY, "floor:plan");
       this.realtime.publish("checkin.updated");
+      this.realtime.publish("attendance.updated");
       this.realtime.publish("booking.updated");
       this.realtime.publish("seat.updated");
 
@@ -699,6 +718,7 @@ export class ReceptionController {
 
     await this.cache.del(RECEPTION_CACHE_KEY);
     this.realtime.publish("checkin.updated");
+    this.realtime.publish("attendance.updated");
     this.realtime.publish("booking.updated");
     this.realtime.publish("table.requests.updated");
 
@@ -725,9 +745,11 @@ export class ReceptionController {
     @Param("id") id: string,
     @Req() request: AuthRequest
   ) {
+    protectAttendanceMutation(request);
     const now = new Date();
 
     const outcome = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "SeatBooking" WHERE "id" = ${id}::uuid FOR UPDATE`;
       const seatBooking = await tx.seatBooking.findUnique({
         where: { id },
         include: {
@@ -758,6 +780,15 @@ export class ReceptionController {
           );
         }
 
+        await tx.attendanceBreak.updateMany({
+          where: { seatBookingId: id, endedAt: null },
+          data: {
+            endedAt: now,
+            endedById: request.user.id,
+            endedByName: request.user.fullName || "Receptionist",
+          },
+        });
+
         await tx.seatBookingChair.updateMany({
           where: { bookingId: id, activeKey: { not: null } },
           data: { activeKey: null },
@@ -776,6 +807,7 @@ export class ReceptionController {
         };
       }
 
+      await tx.$queryRaw`SELECT "id" FROM "TableRequest" WHERE "id" = ${id}::uuid FOR UPDATE`;
       const legacy = await tx.tableRequest.findUnique({
         where: { id },
         include: { user: { select: { id: true, fullName: true } } },
@@ -804,6 +836,15 @@ export class ReceptionController {
         );
       }
 
+      await tx.attendanceBreak.updateMany({
+        where: { tableRequestId: id, endedAt: null },
+        data: {
+          endedAt: now,
+          endedById: request.user.id,
+          endedByName: request.user.fullName || "Receptionist",
+        },
+      });
+
       return {
         kind: "TABLE_REQUEST" as const,
         bookingId: legacy.id,
@@ -822,6 +863,7 @@ export class ReceptionController {
       "public:overview"
     );
     this.realtime.publish("checkin.updated");
+    this.realtime.publish("attendance.updated");
     this.realtime.publish("booking.updated");
     this.realtime.publish("seat.updated");
     this.realtime.publish("table.requests.updated");

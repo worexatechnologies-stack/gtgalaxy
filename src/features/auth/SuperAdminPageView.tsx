@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { Button, SummaryCard } from "@/components/ui";
 import { useAuthStore } from "@/store";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
+import { AttendanceLeaderboard } from "@/features/attendance/AttendanceLeaderboard";
 
 interface AdminOverview {
   members: number;
@@ -180,6 +181,8 @@ export function SuperAdminPageView() {
           loading={loading}
         />
       </section>
+
+      <AttendanceLeaderboard />
 
       <section className="grid gap-4 sm:grid-cols-2">
         {shortcuts.map((item) => {

@@ -50,28 +50,30 @@ enum OrderStatus {
 }
 
 model User {
-  id                  String                 @id @default(uuid()) @db.Uuid
-  email               String?                @unique
-  phone               String?                @unique
-  fullName            String
-  role                UserRole
-  employeeId          String?
-  shift               String?
-  passwordHash        String?
-  profilePhotoUrl     String?
-  kycStatus           ReviewStatus           @default(KYC_REQUIRED)
-  createdAt           DateTime               @default(now())
-  updatedAt           DateTime               @updatedAt
-  kycApplication      MemberKycApplication?
-  tableRequests       TableRequest[]
-  memberOrders        MemberOrder[]
-  seatBookings        SeatBooking[]
-  reviewedKyc         MemberKycApplication[] @relation("KycReviewer")
-  reviewedTableReqs   TableRequest[]         @relation("TableRequestReviewer")
-  checkedInTableReqs  TableRequest[]         @relation("TableCheckInActor")
-  checkedInSeatBooks  SeatBooking[]          @relation("SeatBookingCheckInActor")
-  checkedOutTableReqs TableRequest[]         @relation("TableCheckOutActor")
-  checkedOutSeatBooks SeatBooking[]          @relation("SeatBookingCheckOutActor")
+  id                      String                 @id @default(uuid()) @db.Uuid
+  email                   String?                @unique
+  phone                   String?                @unique
+  fullName                String
+  role                    UserRole
+  employeeId              String?
+  shift                   String?
+  passwordHash            String?
+  profilePhotoUrl         String?
+  kycStatus               ReviewStatus           @default(KYC_REQUIRED)
+  createdAt               DateTime               @default(now())
+  updatedAt               DateTime               @updatedAt
+  kycApplication          MemberKycApplication?
+  tableRequests           TableRequest[]
+  memberOrders            MemberOrder[]
+  seatBookings            SeatBooking[]
+  startedAttendanceBreaks AttendanceBreak[]      @relation("AttendanceBreakStartActor")
+  endedAttendanceBreaks   AttendanceBreak[]      @relation("AttendanceBreakEndActor")
+  reviewedKyc             MemberKycApplication[] @relation("KycReviewer")
+  reviewedTableReqs       TableRequest[]         @relation("TableRequestReviewer")
+  checkedInTableReqs      TableRequest[]         @relation("TableCheckInActor")
+  checkedInSeatBooks      SeatBooking[]          @relation("SeatBookingCheckInActor")
+  checkedOutTableReqs     TableRequest[]         @relation("TableCheckOutActor")
+  checkedOutSeatBooks     SeatBooking[]          @relation("SeatBookingCheckOutActor")
 }
 
 model OtpCode {
@@ -81,6 +83,7 @@ model OtpCode {
   expiresAt DateTime
   createdAt DateTime @default(now())
   attempts  Int      @default(0)
+
   @@index([expiresAt])
 }
 
@@ -91,6 +94,7 @@ model PasswordReset {
   tokenHash String   @unique
   expiresAt DateTime
   createdAt DateTime @default(now())
+
   @@index([userId])
   @@index([expiresAt])
 }
@@ -111,6 +115,7 @@ model MemberKycApplication {
   reviewedBy        String?             @db.Uuid
   user              User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   reviewer          User?               @relation("KycReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
+
   @@index([status, submittedAt])
 }
 
@@ -124,6 +129,7 @@ model MemberKycDocument {
   data          Bytes                @db.ByteA
   createdAt     DateTime             @default(now())
   application   MemberKycApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
   @@unique([applicationId, field])
   @@index([applicationId])
 }
@@ -153,6 +159,7 @@ model TableChair {
   label        String
   table        ClubTable          @relation(fields: [tableId], references: [id], onDelete: Cascade)
   bookingLinks SeatBookingChair[]
+
   @@unique([tableId, chairNumber])
   @@index([tableId])
 }
@@ -176,6 +183,8 @@ model SeatBooking {
   checkInActor    User?              @relation("SeatBookingCheckInActor", fields: [checkedInBy], references: [id], onDelete: SetNull)
   checkOutActor   User?              @relation("SeatBookingCheckOutActor", fields: [checkedOutBy], references: [id], onDelete: SetNull)
   chairs          SeatBookingChair[]
+  breaks          AttendanceBreak[]
+
   @@index([userId, createdAt])
   @@index([tableId, status])
   @@index([checkedInAt])
@@ -190,28 +199,51 @@ model SeatBookingChair {
   activeKey  String?     @unique
   booking    SeatBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
   chair      TableChair  @relation(fields: [chairId], references: [id], onDelete: Restrict)
+
   @@index([bookingId])
   @@index([chairId])
 }
 
+model AttendanceBreak {
+  id             String        @id @default(uuid()) @db.Uuid
+  seatBookingId  String?       @db.Uuid
+  tableRequestId String?       @db.Uuid
+  startedAt      DateTime      @default(now())
+  endedAt        DateTime?
+  startedById    String?       @db.Uuid
+  startedByName  String
+  endedById      String?       @db.Uuid
+  endedByName    String?
+  seatBooking    SeatBooking?  @relation(fields: [seatBookingId], references: [id], onDelete: Cascade)
+  tableRequest   TableRequest? @relation(fields: [tableRequestId], references: [id], onDelete: Cascade)
+  startedBy      User?         @relation("AttendanceBreakStartActor", fields: [startedById], references: [id], onDelete: SetNull)
+  endedBy        User?         @relation("AttendanceBreakEndActor", fields: [endedById], references: [id], onDelete: SetNull)
+
+  @@index([seatBookingId, startedAt])
+  @@index([tableRequestId, startedAt])
+  @@index([startedAt])
+}
+
 model TableRequest {
-  id              String             @id @default(uuid()) @db.Uuid
-  userId          String             @db.Uuid
-  tableId         String
-  tableLabel      String
-  status          TableRequestStatus @default(PENDING_REVIEW)
-  requestedAt     DateTime           @default(now())
-  reviewedAt      DateTime?
-  reviewedBy      String?            @db.Uuid
-  checkedInAt     DateTime?
-  checkedInBy     String?            @db.Uuid
-  checkedOutAt    DateTime?
-  checkedOutBy    String?            @db.Uuid
-  user            User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  table           ClubTable          @relation(fields: [tableId], references: [id], onDelete: Restrict)
-  reviewer        User?              @relation("TableRequestReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
-  checkInActor    User?              @relation("TableCheckInActor", fields: [checkedInBy], references: [id], onDelete: SetNull)
-  checkOutActor   User?              @relation("TableCheckOutActor", fields: [checkedOutBy], references: [id], onDelete: SetNull)
+  id            String             @id @default(uuid()) @db.Uuid
+  userId        String             @db.Uuid
+  tableId       String
+  tableLabel    String
+  status        TableRequestStatus @default(PENDING_REVIEW)
+  requestedAt   DateTime           @default(now())
+  reviewedAt    DateTime?
+  reviewedBy    String?            @db.Uuid
+  checkedInAt   DateTime?
+  checkedInBy   String?            @db.Uuid
+  checkedOutAt  DateTime?
+  checkedOutBy  String?            @db.Uuid
+  user          User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  table         ClubTable          @relation(fields: [tableId], references: [id], onDelete: Restrict)
+  reviewer      User?              @relation("TableRequestReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
+  checkInActor  User?              @relation("TableCheckInActor", fields: [checkedInBy], references: [id], onDelete: SetNull)
+  checkOutActor User?              @relation("TableCheckOutActor", fields: [checkedOutBy], references: [id], onDelete: SetNull)
+  breaks        AttendanceBreak[]
+
   @@index([userId, status])
   @@index([status, requestedAt])
   @@index([tableId, status])
@@ -228,6 +260,7 @@ model CheckInAuditLog {
   action         String
   details        String?
   createdAt      DateTime @default(now())
+
   @@index([createdAt])
   @@index([memberId, createdAt])
 }
@@ -267,6 +300,7 @@ model MemberOrder {
   servedAt      DateTime?
   completedAt   DateTime?
   user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
   @@index([userId, createdAt])
   @@index([status, createdAt])
   @@index([createdAt])

@@ -36,6 +36,7 @@ import {
   SummaryCard,
 } from "@/components/ui";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
+import { AttendanceLeaderboard } from "@/features/attendance/AttendanceLeaderboard";
 import { useAuthStore } from "@/store";
 import { ORDER_STATUS_LABELS, type OrderItem } from "@/features/orders/types";
 import {
@@ -88,7 +89,8 @@ type ReceptionBooking = {
   checkedInByName: string | null;
   checkedOutAt?: string | null;
   checkedOutByName?: string | null;
-  checkInStatus: "PENDING" | "CHECKED_IN" | "CHECKED_OUT";
+  checkInStatus: "PENDING" | "CHECKED_IN" | "ON_BREAK" | "CHECKED_OUT";
+  breaks?: Array<{ id: string; startedAt: string; endedAt: string | null }>;
   foodOrders: FoodOrderPreview[];
 };
 
@@ -124,6 +126,49 @@ function getInitials(name: string) {
       .slice(0, 2)
       .map((part) => part[0]?.toUpperCase())
       .join("") || "M"
+  );
+}
+
+function formatDuration(totalSeconds: number) {
+  const seconds = Math.max(0, Math.floor(totalSeconds));
+  return [Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60), seconds % 60]
+    .map((part) => String(part).padStart(2, "0"))
+    .join(":");
+}
+
+function elapsedPlaySeconds(booking: ReceptionBooking, now: number) {
+  if (!booking.checkedInAt) return 0;
+  const start = new Date(booking.checkedInAt).getTime();
+  const end = booking.checkedOutAt ? new Date(booking.checkedOutAt).getTime() : now;
+  const elapsed = Math.max(0, end - start);
+  const pauseMs = (booking.breaks ?? []).reduce((sum, pause) => {
+    const pauseStart = new Date(pause.startedAt).getTime();
+    const pauseEnd = pause.endedAt ? new Date(pause.endedAt).getTime() : end;
+    return sum + Math.max(0, Math.min(end, pauseEnd) - Math.max(start, pauseStart));
+  }, 0);
+  return Math.floor(Math.max(0, elapsed - pauseMs) / 1000);
+}
+
+function formatClubTime(value: string | null | undefined) {
+  if (!value) return "";
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).format(new Date(value));
+}
+
+function BookingPlayTimer({ booking }: { booking: ReceptionBooking }) {
+  const [now, setNow] = React.useState(0);
+  React.useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return (
+    <span className="font-mono font-bold tabular-nums text-[#254E3C]">
+      {formatDuration(elapsedPlaySeconds(booking, now))}
+    </span>
   );
 }
 
@@ -311,6 +356,27 @@ export function ReceptionDashboardView() {
     }
   };
 
+  const handleBreakToggle = async (booking: ReceptionBooking, resume: boolean) => {
+    if (!isReceptionist) return;
+    setActingId(booking.id);
+    try {
+      const action = resume ? "end" : "start";
+      const response = await fetch(
+        `/api/reception/bookings/${booking.id}/break/${action}`,
+        { method: "POST" }
+      );
+      const result = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(result.error || "Attendance update failed.");
+      await loadBookings();
+      toast.success(resume ? `Play resumed for ${booking.fullName}.` : `Break started for ${booking.fullName}.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not update attendance.");
+      await loadBookings().catch(() => undefined);
+    } finally {
+      setActingId("");
+    }
+  };
+
   const handleReviewBooking = async (
     booking: ReceptionBooking,
     status: "APPROVED" | "REJECTED"
@@ -350,7 +416,7 @@ export function ReceptionDashboardView() {
         (filter === "PENDING_CHECKIN" &&
           b.bookingStatus === "APPROVED" &&
           b.checkInStatus === "PENDING") ||
-        (filter === "CHECKED_IN" && b.checkInStatus === "CHECKED_IN") ||
+        (filter === "CHECKED_IN" && (b.checkInStatus === "CHECKED_IN" || b.checkInStatus === "ON_BREAK")) ||
         (filter === "WITH_FOOD" &&
           b.checkInStatus !== "CHECKED_OUT" &&
           b.foodOrders.length > 0) ||
@@ -463,6 +529,8 @@ export function ReceptionDashboardView() {
         />
       </section>
 
+      <AttendanceLeaderboard />
+
       {/* Search & Filter Bar */}
       <Card className="border-[#E8D5CF] bg-white shadow-xs">
         <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -527,7 +595,8 @@ export function ReceptionDashboardView() {
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {filteredBookings.map((booking) => {
-            const isCheckedIn = booking.checkInStatus === "CHECKED_IN";
+            const isOnBreak = booking.checkInStatus === "ON_BREAK";
+            const isCheckedIn = booking.checkInStatus === "CHECKED_IN" || isOnBreak;
             const isCheckedOut = booking.checkInStatus === "CHECKED_OUT";
             const isPendingTable = booking.bookingStatus === "PENDING_REVIEW";
             const isBusy = actingId === booking.id;
@@ -578,7 +647,7 @@ export function ReceptionDashboardView() {
                             isCheckedOut
                               ? "Checked Out"
                               : isCheckedIn
-                                ? "Checked-In"
+                                ? isOnBreak ? "On Break" : "Checked-In"
                                 : isPendingTable
                                   ? "Awaiting Table"
                                   : "Pending Check-In"
@@ -587,7 +656,7 @@ export function ReceptionDashboardView() {
                             isCheckedOut
                               ? "neutral"
                               : isCheckedIn
-                                ? "success"
+                                ? isOnBreak ? "gold" : "success"
                                 : isPendingTable
                                   ? "warning"
                                   : "gold"
@@ -784,13 +853,7 @@ export function ReceptionDashboardView() {
                           <LogOut className="h-3.5 w-3.5 text-[#B76E79]" />
                           Checked out{" "}
                           {booking.checkedOutAt
-                            ? new Date(booking.checkedOutAt).toLocaleTimeString(
-                                [],
-                                {
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                }
-                              )
+                            ? formatClubTime(booking.checkedOutAt)
                             : ""}
                         </span>
                         {booking.checkedOutByName && (
@@ -802,10 +865,7 @@ export function ReceptionDashboardView() {
                       {booking.checkedInAt && (
                         <p className="text-[11px] text-[#A18B8C]">
                           Entered at{" "}
-                          {new Date(booking.checkedInAt).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
+                          {formatClubTime(booking.checkedInAt)}
                           {booking.chairs.length > 0
                             ? " · Seat(s) released"
                             : " · Table released"}
@@ -816,17 +876,8 @@ export function ReceptionDashboardView() {
                     <div className="space-y-2.5">
                       <div className="flex items-center justify-between gap-2 text-xs text-[#92505B]">
                         <span className="inline-flex items-center gap-1.5 font-semibold">
-                          <CheckCircle2 className="h-4 w-4" />
-                          Checked in{" "}
-                          {booking.checkedInAt
-                            ? new Date(booking.checkedInAt).toLocaleTimeString(
-                                [],
-                                {
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                }
-                              )
-                            : ""}
+                          {isOnBreak ? <Coffee className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
+                          {isOnBreak ? "Break started" : "Checked in"} {formatClubTime(isOnBreak ? booking.breaks?.find((pause) => !pause.endedAt)?.startedAt : booking.checkedInAt)}
                         </span>
                         {booking.checkedInByName && (
                           <span className="text-[11px] text-[#806C6D]">
@@ -834,18 +885,44 @@ export function ReceptionDashboardView() {
                           </span>
                         )}
                       </div>
+                      <div className="flex items-center justify-between rounded-lg bg-[#FFF8F0] px-3 py-2 text-xs">
+                        <span className="text-[#806C6D]">{isOnBreak ? "Play timer paused" : "Playing time"}</span>
+                        <BookingPlayTimer booking={booking} />
+                      </div>
+                      {(booking.breaks?.length ?? 0) > 0 && (
+                        <div className="space-y-1 rounded-lg border border-[#E8D5CF] bg-[#FFFCF8] px-3 py-2 text-[11px] text-[#806C6D]">
+                          {booking.breaks?.map((pause, index) => (
+                            <p key={pause.id}>
+                              Break {index + 1}: {formatClubTime(pause.startedAt)} – {pause.endedAt ? formatClubTime(pause.endedAt) : "now"}
+                            </p>
+                          ))}
+                        </div>
+                      )}
                       {isReceptionist && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="w-full"
-                          isLoading={isBusy}
-                          disabled={Boolean(actingId)}
-                          leftIcon={<LogOut className="h-3.5 w-3.5" />}
-                          onClick={() => setCheckOutTarget(booking)}
-                        >
-                          Check Out &amp; Release Seat
-                        </Button>
+                        <div className="grid grid-cols-2 gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="w-full"
+                            isLoading={isBusy}
+                            disabled={Boolean(actingId)}
+                            leftIcon={<Coffee className="h-3.5 w-3.5" />}
+                            onClick={() => void handleBreakToggle(booking, isOnBreak)}
+                          >
+                            {isOnBreak ? "Resume Play" : "Start Break"}
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="w-full"
+                            isLoading={isBusy}
+                            disabled={Boolean(actingId)}
+                            leftIcon={<LogOut className="h-3.5 w-3.5" />}
+                            onClick={() => setCheckOutTarget(booking)}
+                          >
+                            Check Out
+                          </Button>
+                        </div>
                       )}
                     </div>
                   ) : isSuperAdmin ? (

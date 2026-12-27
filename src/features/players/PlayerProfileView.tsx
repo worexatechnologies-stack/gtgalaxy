@@ -42,6 +42,25 @@ import { cn } from "@/utils";
 
 type ProfileTabId = "overview" | "documents" | "activity";
 
+type AttendanceVisit = {
+  id: string;
+  table: string;
+  seats: string[];
+  checkedInAt: string;
+  checkedOutAt: string | null;
+  checkedInBy: string | null;
+  checkedOutBy: string | null;
+  status: "PLAYING" | "ON_BREAK" | "CHECKED_OUT" | "NOT_CHECKED_IN";
+  playingSeconds: number;
+  breaks: Array<{
+    id: string;
+    startedAt: string;
+    endedAt: string | null;
+    startedBy: string;
+    endedBy: string | null;
+  }>;
+};
+
 const PROFILE_TABS: {
   id: ProfileTabId;
   label: string;
@@ -69,6 +88,10 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
   const [activeTab, setActiveTab] = React.useState<ProfileTabId>("overview");
   const [docPreview, setDocPreview] =
     React.useState<UploadedMemberDocument | null>(null);
+  const [attendanceVisits, setAttendanceVisits] = React.useState<AttendanceVisit[]>([]);
+  const [attendanceError, setAttendanceError] = React.useState("");
+  const [attendanceLoading, setAttendanceLoading] = React.useState(true);
+  const [attendanceTick, setAttendanceTick] = React.useState(0);
 
   React.useEffect(() => {
     const allowed = visibleTabs.map((t) => t.id);
@@ -126,6 +149,39 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
       ),
     [players, playerId]
   );
+
+  const canViewAttendance = user?.role === "SUPER_ADMIN" || (user?.role as string | undefined) === "ADMIN";
+  const attendanceMemberId = player?.id;
+  const loadAttendance = React.useCallback(async () => {
+    if (!canViewAttendance || !attendanceMemberId) return;
+    try {
+      const response = await fetch(`/api/reception/players/${attendanceMemberId}/attendance`, {
+        cache: "no-store",
+      });
+      const payload = (await response.json()) as { visits?: AttendanceVisit[]; error?: string };
+      if (!response.ok) throw new Error(payload.error || "Attendance history could not be loaded.");
+      setAttendanceVisits(payload.visits ?? []);
+      setAttendanceTick(0);
+      setAttendanceError("");
+    } catch (error) {
+      setAttendanceError(error instanceof Error ? error.message : "Attendance history could not be loaded.");
+    } finally {
+      setAttendanceLoading(false);
+    }
+  }, [attendanceMemberId, canViewAttendance]);
+
+  React.useEffect(() => {
+    const timer = window.setTimeout(() => void loadAttendance(), 0);
+    return () => window.clearTimeout(timer);
+  }, [loadAttendance]);
+
+  useRealtimeRefresh("attendance.updated", loadAttendance);
+
+  React.useEffect(() => {
+    if (!canViewAttendance || !attendanceMemberId) return;
+    const timer = window.setInterval(() => setAttendanceTick((tick) => tick + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [attendanceMemberId, canViewAttendance]);
 
   if (!hasHydrated) {
     return (
@@ -599,48 +655,52 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
             </CardContent>
           </Card>
 
-          <Card>
+          {canViewAttendance && <Card>
             <CardHeader>
-              <CardTitle className="text-base">
-                Recorded Check-Ins ({player.clubVisits.length})
-              </CardTitle>
+              <CardTitle className="text-base">Attendance History ({attendanceVisits.length})</CardTitle>
               <CardDescription>
-                Door check-in timestamps recorded by Reception
+                Check-in, breaks, checkout, and net playing time for every saved visit
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-2.5">
-              {player.clubVisits.length === 0 ? (
+            <CardContent className="space-y-2.5" data-tick={attendanceTick}>
+              {attendanceLoading && attendanceVisits.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-[#E8D5CF] bg-[#FFF8F0] px-4 py-8 text-center text-xs text-[#806C6D]">Loading full attendance history…</p>
+              ) : attendanceError ? (
+                <p className="rounded-xl border border-[#E8C6BE] bg-[#FFF4EF] px-4 py-4 text-xs text-[#92505B]">{attendanceError}</p>
+              ) : attendanceVisits.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-[#E8D5CF] bg-[#FFF8F0] px-4 py-8 text-center text-xs text-[#806C6D]">
                   No door check-ins recorded yet.
                 </p>
               ) : (
-                player.clubVisits.map((visit) => (
+                attendanceVisits.map((visit) => {
+                  const liveSeconds = visit.playingSeconds + (visit.status === "PLAYING" ? attendanceTick : 0);
+                  const durationText = [Math.floor(liveSeconds / 3600), Math.floor((liveSeconds % 3600) / 60), liveSeconds % 60].map((value) => String(value).padStart(2, "0")).join(":");
+                  const formatTime = (value: string) => new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "medium" }).format(new Date(value));
+                  return (
                   <div
                     key={visit.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] px-4 py-3 text-xs"
+                    className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] px-4 py-3 text-xs"
                   >
-                    <div>
-                      <p className="font-semibold text-[#49363A]">
-                        {visit.entryType}
-                      </p>
-                      <p className="mt-0.5 font-mono text-[#806C6D]">
-                        In: {visit.checkInAt}
-                        {visit.checkOutAt ? ` · Out: ${visit.checkOutAt}` : ""}
-                      </p>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <p className="font-semibold text-[#49363A]">{visit.table}{visit.seats.length ? ` · ${visit.seats.join(", ")}` : ""}</p>
+                        <p className="mt-1 font-mono text-[#806C6D]">Check in: {formatTime(visit.checkedInAt)}{visit.checkedInBy ? ` · ${visit.checkedInBy}` : ""}</p>
+                        <p className="mt-0.5 font-mono text-[#806C6D]">Check out: {visit.checkedOutAt ? `${formatTime(visit.checkedOutAt)}${visit.checkedOutBy ? ` · ${visit.checkedOutBy}` : ""}` : "Still checked in"}</p>
+                      </div>
+                      <div className="text-right">
+                        <StatusBadge label={visit.status === "PLAYING" ? "Playing" : visit.status === "ON_BREAK" ? "On Break" : "Checked Out"} variant={visit.status === "PLAYING" ? "success" : visit.status === "ON_BREAK" ? "gold" : "neutral"} />
+                        <p className="mt-1 font-mono font-bold tabular-nums text-[#254E3C]">{durationText} played</p>
+                      </div>
                     </div>
-                    <StatusBadge
-                      label={
-                        visit.status === "Completed" ? "Checked Out" : "Checked In"
-                      }
-                      variant={
-                        visit.status === "Completed" ? "neutral" : "success"
-                      }
-                    />
+                    {visit.breaks.length > 0 && <div className="mt-3 space-y-1 border-t border-[#E8D5CF] pt-2">
+                      <p className="font-semibold text-[#92505B]">Breaks ({visit.breaks.length})</p>
+                      {visit.breaks.map((pause) => <p key={pause.id} className="font-mono text-[#806C6D]">{formatTime(pause.startedAt)} – {pause.endedAt ? formatTime(pause.endedAt) : "On break"}{pause.startedBy ? ` · started by ${pause.startedBy}` : ""}{pause.endedBy ? ` · ended by ${pause.endedBy}` : ""}</p>)}
+                    </div>}
                   </div>
-                ))
+                );})
               )}
             </CardContent>
-          </Card>
+          </Card>}
         </div>
       )}
 

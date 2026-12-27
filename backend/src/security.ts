@@ -1,4 +1,4 @@
-import { CanActivate, ExecutionContext, Injectable, SetMetadata, UnauthorizedException, ForbiddenException } from "@nestjs/common";
+import { CanActivate, ExecutionContext, Injectable, SetMetadata, UnauthorizedException, ForbiddenException, HttpException, HttpStatus } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import type { Request } from "express";
 import { JwtService } from "@nestjs/jwt";
@@ -7,6 +7,7 @@ import type { User } from "@prisma/client";
 
 export type AuthRequest = Request & { user: User };
 const ROLES_KEY = "poker.roles";
+const attendanceActionWindows = new Map<string, { startedAt: number; count: number }>();
 export const Roles = (...roles: User["role"][]) => SetMetadata(ROLES_KEY, roles);
 
 export function isCookieSecure(): boolean {
@@ -87,4 +88,39 @@ export function cleanPhone(value: string) {
 export function requiredUser(request: AuthRequest) {
   if (!request.user) throw new UnauthorizedException("Sign in to continue.");
   return request.user;
+}
+
+/** Check that state-changing attendance requests came from the configured club UI. */
+export function protectAttendanceMutation(request: AuthRequest) {
+  const origin = request.headers.origin;
+  const allowed = (process.env.FRONTEND_URL || "http://localhost:3000")
+    .split(",")
+    .map((value) => {
+      try {
+        return new URL(value.trim()).origin;
+      } catch {
+        return "";
+      }
+    })
+    .filter(Boolean);
+  if (!origin || !allowed.includes(origin)) {
+    throw new ForbiddenException("Attendance changes must come from the club website.");
+  }
+
+  const now = Date.now();
+  const key = request.user.id;
+  const entry = attendanceActionWindows.get(key);
+  if (!entry || now - entry.startedAt >= 60_000) {
+    attendanceActionWindows.set(key, { startedAt: now, count: 1 });
+  } else {
+    entry.count += 1;
+    if (entry.count > 30) {
+      throw new HttpException("Too many attendance changes. Wait a moment and try again.", HttpStatus.TOO_MANY_REQUESTS);
+    }
+  }
+  if (attendanceActionWindows.size > 10_000) {
+    for (const [entryKey, value] of attendanceActionWindows) {
+      if (now - value.startedAt >= 60_000) attendanceActionWindows.delete(entryKey);
+    }
+  }
 }
