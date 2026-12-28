@@ -33,47 +33,77 @@ async function verifyPassword(password: string, stored: string) {
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-export const HARDCODED_STAFF: ReadonlyArray<{
+type BootstrapStaff = {
   email: string;
   password: string;
   fullName: string;
   role: UserRole;
   employeeId: string;
   shift: string;
-}> = [
-  {
-    email: (process.env.ADMIN_EMAIL || "admin@gtgalaxy.com").trim().toLowerCase(),
-    password: process.env.ADMIN_PASSWORD || "admin123",
-    fullName: process.env.ADMIN_NAME?.trim() || "Club Super Admin",
-    role: "SUPER_ADMIN",
-    employeeId: "ADMIN-001",
-    shift: "Management",
-  },
-  {
-    email: (process.env.LEADERBOARD_EMAIL || "gtgalaxy@leaderboard").trim().toLowerCase(),
-    password: process.env.LEADERBOARD_PASSWORD || "leaderboard@123",
-    fullName: process.env.LEADERBOARD_NAME?.trim() || "Leaderboard Display",
-    role: "LEADERBOARD",
-    employeeId: "LB-001",
-    shift: "Rankings",
-  },
-  {
-    email: (process.env.DEALER_EMAIL || "gtgalaxy@dealer").trim().toLowerCase(),
-    password: process.env.DEALER_PASSWORD || "dealer@123",
-    fullName: process.env.DEALER_NAME?.trim() || "Club Dealer",
-    role: "DEALER",
-    employeeId: "DLR-001",
-    shift: "Table Games",
-  },
-];
+};
+
+function configuredBootstrapStaff(): BootstrapStaff[] {
+  const definitions: Array<Omit<BootstrapStaff, "password"> & { password?: string }> = [
+    {
+      email: (process.env.ADMIN_EMAIL || "admin@gtgalaxy.com").trim().toLowerCase(),
+      password: process.env.ADMIN_PASSWORD,
+      fullName: process.env.ADMIN_NAME?.trim() || "Club Super Admin",
+      role: "SUPER_ADMIN",
+      employeeId: "ADMIN-001",
+      shift: "Management",
+    },
+    {
+      email: (process.env.LEADERBOARD_EMAIL || "gtgalaxy@leaderboard").trim().toLowerCase(),
+      password: process.env.LEADERBOARD_PASSWORD,
+      fullName: process.env.LEADERBOARD_NAME?.trim() || "Leaderboard Display",
+      role: "LEADERBOARD",
+      employeeId: "LB-001",
+      shift: "Rankings",
+    },
+    {
+      email: (process.env.DEALER_EMAIL || "gtgalaxy@dealer").trim().toLowerCase(),
+      password: process.env.DEALER_PASSWORD,
+      fullName: process.env.DEALER_NAME?.trim() || "Club Dealer",
+      role: "DEALER",
+      employeeId: "DLR-001",
+      shift: "Table Games",
+    },
+    {
+      email: (process.env.RECEPTION_EMAIL || "reception@gtgalaxy.com").trim().toLowerCase(),
+      password: process.env.RECEPTION_PASSWORD,
+      fullName: process.env.RECEPTION_NAME?.trim() || "Club Receptionist",
+      role: "RECEPTIONIST",
+      employeeId: "REC-001",
+      shift: "Front Desk & Check-In",
+    },
+    {
+      email: (process.env.KITCHEN_EMAIL || "kitchen@gtgalaxy.com").trim().toLowerCase(),
+      password: process.env.KITCHEN_PASSWORD,
+      fullName: process.env.KITCHEN_NAME?.trim() || "Kitchen & Bar Chef",
+      role: "KITCHEN_STAFF",
+      employeeId: "KIT-001",
+      shift: "Kitchen Service",
+    },
+  ];
+
+  return definitions.flatMap((account) =>
+    account.password
+      ? [{ ...account, password: account.password }]
+      : []
+  );
+}
 
 export async function ensureHardcodedStaff(prisma: { user: PrismaService["user"] }) {
-  for (const account of HARDCODED_STAFF) {
+  for (const account of configuredBootstrapStaff()) {
     const existing = await prisma.user.findUnique({
       where: { email: account.email },
     });
-    if (existing?.role === "PLAYER") continue;
-    if ((account.role === "LEADERBOARD" || account.role === "DEALER") && existing) continue;
+    if (existing) continue;
+    const employeeIdOwner = await prisma.user.findFirst({
+      where: { employeeId: account.employeeId },
+      select: { id: true },
+    });
+    if (employeeIdOwner) continue;
     const passwordHash = await hashPassword(account.password);
     await prisma.user.upsert({
       where: { email: account.email },
@@ -85,13 +115,7 @@ export async function ensureHardcodedStaff(prisma: { user: PrismaService["user"]
         shift: account.shift,
         passwordHash,
       },
-      update: {
-        fullName: account.fullName,
-        role: account.role,
-        employeeId: account.employeeId,
-        shift: account.shift,
-        passwordHash,
-      },
+      update: {},
     });
   }
 }
@@ -102,9 +126,6 @@ export class AuthService implements OnModuleInit {
 
   async onModuleInit() {
     if (process.env.NODE_ENV === "production") {
-      if ((process.env.ADMIN_PASSWORD || "admin123") === "admin123") {
-        console.warn("SECURITY WARNING: Set a strong ADMIN_PASSWORD in environment before exposing production.");
-      }
       if (!process.env.RENFLAIR_API_KEY?.trim() && !process.env.SMS_WEBHOOK_URL?.trim()) {
         console.warn("WARNING: Neither RENFLAIR_API_KEY nor SMS_WEBHOOK_URL is set. Phone OTP will fail in production.");
       }
@@ -141,34 +162,7 @@ export class AuthService implements OnModuleInit {
 
   async staffLogin(identifier: string, password: string) {
     const email = identifier.trim().toLowerCase();
-    let user = await this.prisma.user.findUnique({ where: { email } });
-    const hardcoded = HARDCODED_STAFF.find(
-      (account) =>
-        account.role === "SUPER_ADMIN" &&
-        account.email === email &&
-        account.password === password
-    );
-    if (hardcoded && (!user || user.role !== "PLAYER")) {
-      const passwordHash = await hashPassword(hardcoded.password);
-      user = await this.prisma.user.upsert({
-        where: { email: hardcoded.email },
-        create: {
-          email: hardcoded.email,
-          fullName: hardcoded.fullName,
-          role: hardcoded.role,
-          employeeId: hardcoded.employeeId,
-          shift: hardcoded.shift,
-          passwordHash,
-        },
-        update: {
-          fullName: hardcoded.fullName,
-          role: hardcoded.role,
-          employeeId: hardcoded.employeeId,
-          shift: hardcoded.shift,
-          passwordHash,
-        },
-      });
-    }
+    const user = await this.prisma.user.findUnique({ where: { email } });
     if (!user?.passwordHash || !(await verifyPassword(password, user.passwordHash))) {
       throw new UnauthorizedException("Login ID or password is incorrect.");
     }
