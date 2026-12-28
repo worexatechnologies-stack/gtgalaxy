@@ -77,7 +77,7 @@ export function ChipReceiptConfirmModal({
           <Button
             variant="primary"
             isLoading={submitting}
-            leftIcon={<CheckCircle2 className="h-4 w-4 text-[#B76E79]" />}
+            leftIcon={<CheckCircle2 className="h-4 w-4 text-[#C9687A]" />}
             onClick={handleConfirm}
           >
             Confirm Chip Receipt
@@ -86,24 +86,24 @@ export function ChipReceiptConfirmModal({
       }
     >
       <div className="space-y-4 text-xs">
-        <div className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/80 p-4 space-y-2">
+        <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/80 p-4 space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[#806C6D]">Player & Table</span>
-            <span className="font-semibold text-[#49363A]">
+            <span className="text-[#4B5563]">Player & Table</span>
+            <span className="font-semibold text-[#111827]">
               {transaction.playerName} · Table #{transaction.tableNumber}, Seat{" "}
               {transaction.seatNumber}
             </span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-[#806C6D]">Chips Approved</span>
-            <span className="font-mono font-semibold text-[#49363A]">
+            <span className="text-[#4B5563]">Chips Approved</span>
+            <span className="font-mono font-semibold text-[#111827]">
               {transaction.quantity} × {formatINR(transaction.denomination)} ={" "}
               {formatINR(transaction.totalValue)}
             </span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-[#806C6D]">Payment Verified</span>
-            <span className="font-mono text-[#92505B] font-semibold">
+            <span className="text-[#4B5563]">Payment Verified</span>
+            <span className="font-mono text-[#A84D5F] font-semibold">
               {transaction.paymentMethod} · {transaction.paymentReference}
             </span>
           </div>
@@ -212,23 +212,23 @@ export function ChipHandoverConfirmModal({
       }
     >
       <div className="space-y-4 text-xs">
-        <div className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/70 p-4 space-y-2">
+        <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/70 p-4 space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[#806C6D]">Recipient Player</span>
-            <span className="font-semibold text-[#49363A]">
+            <span className="text-[#4B5563]">Recipient Player</span>
+            <span className="font-semibold text-[#111827]">
               {transaction.playerName} ({transaction.playerId})
             </span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-[#806C6D]">Table & Seat</span>
-            <span className="font-semibold text-[#49363A]">
+            <span className="text-[#4B5563]">Table & Seat</span>
+            <span className="font-semibold text-[#111827]">
               Table #{transaction.tableNumber} · {transaction.tableName} · Seat{" "}
               {transaction.seatNumber}
             </span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-[#806C6D]">Chips to Issue</span>
-            <span className="font-mono font-bold text-[#92505B]">
+            <span className="text-[#4B5563]">Chips to Issue</span>
+            <span className="font-mono font-bold text-[#A84D5F]">
               {transaction.quantity} × {formatINR(transaction.denomination)} ={" "}
               {formatINR(transaction.totalValue)}
             </span>
@@ -272,8 +272,8 @@ export function ChipTransactionDetailsModal({
     >
       <div className="space-y-5 text-xs">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-lg border border-[#E8D5CF] p-3">
-            <p className="text-[#806C6D]">Status</p>
+          <div className="rounded-lg border border-[#E5E7EB] p-3">
+            <p className="text-[#4B5563]">Status</p>
             <div className="mt-1">
               <StatusBadge
                 label={statusMeta.label}
@@ -281,21 +281,21 @@ export function ChipTransactionDetailsModal({
               />
             </div>
           </div>
-          <div className="rounded-lg border border-[#E8D5CF] p-3">
-            <p className="text-[#806C6D]">Denomination × Qty</p>
-            <p className="mt-1 font-mono font-semibold text-[#49363A]">
+          <div className="rounded-lg border border-[#E5E7EB] p-3">
+            <p className="text-[#4B5563]">Denomination × Qty</p>
+            <p className="mt-1 font-mono font-semibold text-[#111827]">
               {formatINR(transaction.denomination)} × {transaction.quantity}
             </p>
           </div>
-          <div className="rounded-lg border border-[#E8D5CF] p-3">
-            <p className="text-[#806C6D]">Total Value</p>
-            <p className="mt-1 font-mono font-bold text-[#92505B]">
+          <div className="rounded-lg border border-[#E5E7EB] p-3">
+            <p className="text-[#4B5563]">Total Value</p>
+            <p className="mt-1 font-mono font-bold text-[#A84D5F]">
               {formatINR(transaction.totalValue)}
             </p>
           </div>
-          <div className="rounded-lg border border-[#E8D5CF] p-3">
-            <p className="text-[#806C6D]">Payment</p>
-            <p className="mt-1 font-mono font-medium text-[#49363A]">
+          <div className="rounded-lg border border-[#E5E7EB] p-3">
+            <p className="text-[#4B5563]">Payment</p>
+            <p className="mt-1 font-mono font-medium text-[#111827]">
               {transaction.paymentMethod
                 ? `${transaction.paymentMethod} (${transaction.paymentReference})`
                 : "Awaiting Cashier"}
@@ -304,8 +304,8 @@ export function ChipTransactionDetailsModal({
         </div>
 
         <div className="space-y-2.5">
-          <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#806C6D]">
-            <ShieldCheck className="h-4 w-4 text-[#92505B]" />
+          <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#4B5563]">
+            <ShieldCheck className="h-4 w-4 text-[#A84D5F]" />
             Workflow Timeline ({transaction.timeline.length})
           </p>
           <div className="space-y-2">
@@ -314,25 +314,25 @@ export function ChipTransactionDetailsModal({
               return (
                 <div
                   key={step.id}
-                  className="flex items-start gap-3 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/60 p-3"
+                  className="flex items-start gap-3 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/60 p-3"
                 >
-                  <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#92505B]" />
+                  <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#A84D5F]" />
                   <div className="flex-1 min-w-0">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <span className="font-semibold text-[#49363A]">
+                        <span className="font-semibold text-[#111827]">
                           {step.actionLabel}
                         </span>
                         <StatusBadge label={meta.label} variant={meta.variant} />
                       </div>
-                      <span className="font-mono text-[11px] text-[#A18B8C]">
+                      <span className="font-mono text-[11px] text-[#6B7280]">
                         {step.timestamp}
                       </span>
                     </div>
                     {step.notes && (
-                      <p className="mt-1 text-[#806C6D]">{step.notes}</p>
+                      <p className="mt-1 text-[#4B5563]">{step.notes}</p>
                     )}
-                    <p className="mt-1 text-[11px] text-[#A18B8C]">
+                    <p className="mt-1 text-[11px] text-[#6B7280]">
                       Actor: {step.actorName} ({step.actorRole})
                     </p>
                   </div>

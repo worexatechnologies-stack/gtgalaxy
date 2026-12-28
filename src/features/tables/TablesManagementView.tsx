@@ -596,15 +596,15 @@ export function TablesManagementView() {
       </Card>
 
       {/* Seat Legend */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E8D5CF] bg-[#FFFCF8] px-4 py-2.5 text-xs text-[#806C6D]">
-        <span className="font-semibold text-[#49363A]">Seat Key:</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-white px-4 py-2.5 text-xs text-[#4B5563]">
+        <span className="font-semibold text-[#111827]">Seat Key:</span>
         <div className="flex flex-wrap items-center gap-4">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full border border-[#B76E79] bg-white" />
+            <span className="h-2.5 w-2.5 rounded-full border border-[#C9687A] bg-white" />
             <span>Open</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full border border-[#92505B] bg-[#B76E79]" />
+            <span className="h-2.5 w-2.5 rounded-full border border-[#A84D5F] bg-[#C9687A]" />
             <span>Booked / Occupied</span>
           </span>
         </div>
@@ -640,7 +640,7 @@ export function TablesManagementView() {
               <Card
                 key={table.id}
                 className={cn(
-                  "flex flex-col justify-between overflow-hidden border-[#E8D5CF] bg-[#FFFCF8] transition",
+                  "flex flex-col justify-between overflow-hidden border-[#E5E7EB] bg-white transition",
                   !table.active && "opacity-75"
                 )}
               >
@@ -654,17 +654,17 @@ export function TablesManagementView() {
                             className={cn(
                               "rounded-md px-2 py-0.5 font-mono text-[11px] font-bold text-white",
                               table.zone === "VIP"
-                                ? "bg-[#92505B]"
-                                : "bg-[#B76E79]"
+                                ? "bg-[#A84D5F]"
+                                : "bg-[#C9687A]"
                             )}
                           >
                             {table.number}
                           </span>
-                          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#806C6D]">
+                          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#4B5563]">
                             {table.zone === "VIP" ? "VIP Zone" : "Normal Zone"}
                           </span>
                         </div>
-                        <h3 className="mt-2 text-lg font-bold tracking-tight text-[#244a3a] decoration-[#c99a4c] decoration-2 underline-offset-4">
+                        <h3 className="mt-2 text-lg font-bold tracking-tight text-[#A84D5F] decoration-[#c99a4c] decoration-2 underline-offset-4">
                           {table.name}
                         </h3>
                       </div>
@@ -676,28 +676,28 @@ export function TablesManagementView() {
                     </div>
 
                     {/* Occupancy Metrics */}
-                    <div className="grid grid-cols-3 gap-2 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] p-3 text-center text-xs tabular-nums">
+                    <div className="grid grid-cols-3 gap-2 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3 text-center text-xs tabular-nums">
                       <div>
-                        <p className="text-[11px] text-[#806C6D]">Total</p>
-                        <p className="mt-0.5 font-mono text-sm font-semibold text-[#49363A]">
+                        <p className="text-[11px] text-[#4B5563]">Total</p>
+                        <p className="mt-0.5 font-mono text-sm font-semibold text-[#111827]">
                           {table.seats}
                         </p>
                       </div>
-                      <div className="border-x border-[#E8D5CF]">
-                        <p className="text-[11px] text-[#806C6D]">Booked</p>
-                        <p className="mt-0.5 font-mono text-sm font-semibold text-[#92505B]">
+                      <div className="border-x border-[#E5E7EB]">
+                        <p className="text-[11px] text-[#4B5563]">Booked</p>
+                        <p className="mt-0.5 font-mono text-sm font-semibold text-[#A84D5F]">
                           {table.occupiedSeats}
                         </p>
                       </div>
                       <div>
-                        <p className="text-[11px] text-[#806C6D]">Open</p>
-                        <p className="mt-0.5 font-mono text-sm font-semibold text-[#92505B]">
+                        <p className="text-[11px] text-[#4B5563]">Open</p>
+                        <p className="mt-0.5 font-mono text-sm font-semibold text-[#A84D5F]">
                           {table.openSeats}
                         </p>
                       </div>
                     </div>
 
-                    {/* 7 Chair Dots */}
+                    {/* Chair Dots */}
                     <div className="flex flex-wrap items-center gap-1.5">
                       {(chairs.length > 0
                         ? chairs
@@ -727,7 +727,7 @@ export function TablesManagementView() {
                               "inline-flex h-7 min-w-8 items-center justify-center rounded-md border px-1.5 font-mono text-[10px] font-bold transition cursor-pointer",
                               isBooked
                                 ? "border-[#8d2631] bg-[#c73543] text-white shadow-[0_2px_10px_-3px_rgba(199,53,67,0.8)]"
-                                : "border-[#B76E79] bg-white text-[#92505B] hover:bg-[#F5EBDD]"
+                                : "border-[#C9687A] bg-white text-[#A84D5F] hover:bg-[#FDF2F4]"
                             )}
                           >
                             C{chair.chairNumber}
@@ -738,7 +738,7 @@ export function TablesManagementView() {
                   </div>
 
                   {/* Footer Actions */}
-                  <div className="flex flex-wrap items-center gap-2 border-t border-[#E8D5CF] pt-3.5">
+                  <div className="flex flex-wrap items-center gap-2 border-t border-[#E5E7EB] pt-3.5">
                     <Button
                       variant="primary"
                       size="sm"
@@ -782,15 +782,15 @@ export function TablesManagementView() {
           aria-label={`Live seats for ${previewTable.name}`}
         >
           <div
-            className="fixed inset-0 bg-[#49363A]/45 backdrop-blur-[2px]"
+            className="fixed inset-0 bg-[#111827]/45 backdrop-blur-[2px]"
             onClick={() => setPreviewTable(null)}
             aria-hidden="true"
           />
-          <div className="relative z-10 max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#E8D5CF] bg-[#FFFCF8] p-5 shadow-2xl">
+          <div className="relative z-10 max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-2xl">
             <div className="mb-4 flex items-start justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <h3 className="text-lg font-semibold text-[#49363A]">
+                  <h3 className="text-lg font-semibold text-[#111827]">
                     {previewTable.name}
                   </h3>
                   <StatusBadge
@@ -798,7 +798,7 @@ export function TablesManagementView() {
                     variant={previewTable.active ? "success" : "neutral"}
                   />
                 </div>
-                <p className="mt-0.5 text-xs text-[#806C6D]">
+                <p className="mt-0.5 text-xs text-[#4B5563]">
                   {previewTable.zone === "VIP" ? "VIP Zone" : "Normal Zone"} ·{" "}
                   {previewTable.occupiedSeats} booked · {previewTable.openSeats}{" "}
                   open
@@ -809,7 +809,7 @@ export function TablesManagementView() {
                   <button
                     type="button"
                     onClick={() => setShow3D((prev) => !prev)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#D9A0A8] bg-[#FFF8F0] px-2.5 py-1.5 text-xs font-semibold text-[#92505B] hover:bg-[#F5EBDD] cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#F0B8C2] bg-[#F8FAFC] px-2.5 py-1.5 text-xs font-semibold text-[#A84D5F] hover:bg-[#FDF2F4] cursor-pointer"
                   >
                     <Box className="h-3.5 w-3.5" />
                     {show3D ? "Seat Map" : "View in 3D"}
@@ -819,7 +819,7 @@ export function TablesManagementView() {
                   type="button"
                   onClick={() => setPreviewTable(null)}
                   aria-label="Close table layout"
-                  className="rounded-lg p-1.5 text-[#806C6D] hover:bg-[#F5EBDD] hover:text-[#49363A] cursor-pointer"
+                  className="rounded-lg p-1.5 text-[#4B5563] hover:bg-[#FDF2F4] hover:text-[#111827] cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -847,16 +847,16 @@ export function TablesManagementView() {
             )}
 
             {/* Live Occupant List */}
-            <div className="mt-4 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] p-3.5">
-              <p className="text-xs font-semibold uppercase tracking-wider text-[#92505B]">
+            <div className="mt-4 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3.5">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#A84D5F]">
                 Current Chair Status
               </p>
               {previewBookedLabels.length === 0 ? (
-                <p className="mt-2 text-xs text-[#806C6D]">
+                <p className="mt-2 text-xs text-[#4B5563]">
                   All {previewTable.seats} chairs are currently open.
                 </p>
               ) : (
-                <ul className="mt-2 divide-y divide-[#E8D5CF]">
+                <ul className="mt-2 divide-y divide-[#E5E7EB]">
                   {previewBookedLabels.map((label) => {
                     const occupant = occupantsByChair[label];
                     return (
@@ -864,9 +864,9 @@ export function TablesManagementView() {
                         key={label}
                         className="flex items-center justify-between gap-2 py-2 text-xs"
                       >
-                        <span className="font-semibold text-[#49363A]">
+                        <span className="font-semibold text-[#111827]">
                           {formatChairReadable(label)}{" "}
-                          <span className="font-mono text-[11px] text-[#806C6D]">
+                          <span className="font-mono text-[11px] text-[#4B5563]">
                             ({label})
                           </span>
                         </span>
@@ -887,7 +887,7 @@ export function TablesManagementView() {
                                 if (occupant && chairId) setMemberProfile({ bookingId: occupant.bookingId, chairId, userId: occupant.userId, fullName: occupant.fullName, profilePhotoUrl: occupant.profilePhotoUrl, phone: occupant.phone, chairLabel: label, tableName: previewTable.name, checkedIn: occupant.checkedIn });
                               }
                             }}
-                            className={`inline-flex items-center gap-2 rounded-lg px-1.5 py-1 text-left font-bold text-[#244a3a] underline decoration-[#c99a4c] decoration-2 underline-offset-2 transition hover:bg-[#eaf0e9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B76E79] ${occupant?.userId && previewFloorTable?.chairs.some((chair) => chair.label === label) ? "cursor-pointer" : "cursor-default no-underline opacity-60"}`}
+                            className={`inline-flex items-center gap-2 rounded-lg px-1.5 py-1 text-left font-bold text-[#A84D5F] underline decoration-[#c99a4c] decoration-2 underline-offset-2 transition hover:bg-[#eaf0e9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9687A] ${occupant?.userId && previewFloorTable?.chairs.some((chair) => chair.label === label) ? "cursor-pointer" : "cursor-default no-underline opacity-60"}`}
                           >
                             {occupant?.profilePhotoUrl ? (
                               <ViewProfilePhotoButton src={occupant.profilePhotoUrl} name={occupant.fullName} size="sm" rounded="full" className="h-7 w-7 border border-[#d8b66f]" />
@@ -948,11 +948,11 @@ export function TablesManagementView() {
             placeholder="Search by name or mobile number"
             leftIcon={<Search className="h-4 w-4" />}
           />
-          <div className="max-h-52 space-y-1 overflow-y-auto rounded-xl border border-[#E8D5CF] bg-white p-1.5">
+          <div className="max-h-52 space-y-1 overflow-y-auto rounded-xl border border-[#E5E7EB] bg-white p-1.5">
             {loadingStaffMembers ? (
-              <p className="px-3 py-5 text-center text-sm text-[#806C6D]">Loading members…</p>
+              <p className="px-3 py-5 text-center text-sm text-[#4B5563]">Loading members…</p>
             ) : matchingStaffMembers.length === 0 ? (
-              <p className="px-3 py-5 text-center text-sm text-[#806C6D]">No members match that search.</p>
+              <p className="px-3 py-5 text-center text-sm text-[#4B5563]">No members match that search.</p>
             ) : matchingStaffMembers.map((member) => {
               const disabled = Boolean(member.activeBookingLabel);
               const selected = member.id === staffBookingMemberId;
@@ -964,15 +964,15 @@ export function TablesManagementView() {
                   onClick={() => setStaffBookingMemberId(member.id)}
                   className={cn(
                     "flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left transition",
-                    selected ? "bg-[#e8eee5] ring-1 ring-[#68866c]" : "hover:bg-[#FFF8F0]",
+                    selected ? "bg-[#e8eee5] ring-1 ring-[#68866c]" : "hover:bg-[#F8FAFC]",
                     disabled && "cursor-not-allowed opacity-55"
                   )}
                 >
                   <span className="min-w-0">
-                    <span className="block truncate text-sm font-semibold text-[#244a3a]">{member.fullName}</span>
-                    <span className="block text-xs text-[#806C6D]">{member.phone ? `+91 ${member.phone}` : "No mobile number"}</span>
+                    <span className="block truncate text-sm font-semibold text-[#A84D5F]">{member.fullName}</span>
+                    <span className="block text-xs text-[#4B5563]">{member.phone ? `+91 ${member.phone}` : "No mobile number"}</span>
                   </span>
-                  <span className="shrink-0 text-right text-[11px] font-medium text-[#806C6D]">
+                  <span className="shrink-0 text-right text-[11px] font-medium text-[#4B5563]">
                     {member.activeBookingLabel ? `Already booked · ${member.activeBookingLabel}` : selected ? "Selected" : "Available to book"}
                   </span>
                 </button>
@@ -991,14 +991,14 @@ export function TablesManagementView() {
               options={availableStaffTables.map((table) => ({ value: table.id, label: `${table.name} · ${table.zone === "VIP" ? "VIP" : "Normal"}` }))}
             />
           ) : (
-            <p className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] p-3 text-sm text-[#806C6D]">There are no active tables with open seats.</p>
+            <p className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3 text-sm text-[#4B5563]">There are no active tables with open seats.</p>
           )}
 
           {selectedStaffTable && (
-            <div className="space-y-2 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] p-3.5">
+            <div className="space-y-2 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3.5">
               <div className="flex items-center justify-between gap-3">
-                <p className="text-sm font-semibold text-[#49363A]">Choose one seat</p>
-                <span className="text-xs font-medium text-[#806C6D]">{staffBookingChairIds.length}/{maxSeatsPerBooking} selected · {selectedStaffTable.chairs.filter((chair) => chair.status === "AVAILABLE").length} open</span>
+                <p className="text-sm font-semibold text-[#111827]">Choose one seat</p>
+                <span className="text-xs font-medium text-[#4B5563]">{staffBookingChairIds.length}/{maxSeatsPerBooking} selected · {selectedStaffTable.chairs.filter((chair) => chair.status === "AVAILABLE").length} open</span>
               </div>
               <div className="flex flex-wrap gap-2">
                 {selectedStaffTable.chairs.map((chair) => {
@@ -1019,7 +1019,7 @@ export function TablesManagementView() {
                       })}
                       className={cn(
                         "min-w-20 rounded-lg border px-3 py-2 text-xs font-bold transition",
-                        selected ? "border-[#244a3a] bg-[#244a3a] text-white shadow-sm" : available ? "border-[#68866c] bg-white text-[#244a3a] hover:bg-[#e8eee5]" : "cursor-not-allowed border-[#cbd0ca] bg-[#e5e7e4] text-[#7c817b]"
+                        selected ? "border-[#A84D5F] bg-[#A84D5F] text-white shadow-sm" : available ? "border-[#68866c] bg-white text-[#A84D5F] hover:bg-[#e8eee5]" : "cursor-not-allowed border-[#cbd0ca] bg-[#e5e7e4] text-[#7c817b]"
                       )}
                     >
                       {chair.label}
@@ -1051,7 +1051,7 @@ export function TablesManagementView() {
         }
       >
         <div className="space-y-4">
-          {tableEditor?.mode === "edit" && <div className="rounded-lg border border-[#E8D5CF] bg-[#F5EBDD]/60 px-3 py-2 text-xs"><span className="text-[#806C6D]">Table code: </span><span className="font-mono font-semibold text-[#49363A]">{tableEditor.table.number}</span></div>}
+          {tableEditor?.mode === "edit" && <div className="rounded-lg border border-[#E5E7EB] bg-[#FDF2F4]/60 px-3 py-2 text-xs"><span className="text-[#4B5563]">Table code: </span><span className="font-mono font-semibold text-[#111827]">{tableEditor.table.number}</span></div>}
           <Input label="Table name" required maxLength={60} value={tableForm.name} onChange={(event) => setTableForm((form) => ({ ...form, name: event.target.value }))} placeholder="Example: VIP Table 2" />
           <div className="grid gap-4 sm:grid-cols-2">
             <Select label="Zone" value={tableForm.zone} onChange={(event) => setTableForm((form) => ({ ...form, zone: event.target.value as "VIP" | "NORMAL" }))} options={[{ value: "NORMAL", label: "Normal" }, { value: "VIP", label: "VIP" }]} />
@@ -1059,7 +1059,7 @@ export function TablesManagementView() {
           </div>
           <Input label="Game" required maxLength={80} value={tableForm.game} onChange={(event) => setTableForm((form) => ({ ...form, game: event.target.value }))} placeholder="Example: Texas Hold’em" />
           <Input label="Stakes" required maxLength={50} value={tableForm.stakes} onChange={(event) => setTableForm((form) => ({ ...form, stakes: event.target.value }))} placeholder="Example: 1/2" />
-          {tableEditor?.mode === "edit" && <p className="rounded-lg bg-[#FFF8F0] p-3 text-xs leading-relaxed text-[#806C6D]">Table name, zone, game, and stakes can be changed after current bookings are checked out. Reducing seats also requires the removed seats to be empty.</p>}
+          {tableEditor?.mode === "edit" && <p className="rounded-lg bg-[#F8FAFC] p-3 text-xs leading-relaxed text-[#4B5563]">Table name, zone, game, and stakes can be changed after current bookings are checked out. Reducing seats also requires the removed seats to be empty.</p>}
         </div>
       </Modal>
       <ConfirmDialog
@@ -1095,21 +1095,21 @@ export function TablesManagementView() {
       {memberProfile && (
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#15241f]/55 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={`${memberProfile.fullName} profile`} onClick={() => setMemberProfile(null)}>
           <div className="relative w-full max-w-sm overflow-hidden rounded-3xl border border-[#d8b66f] bg-[#fffaf0] shadow-[0_28px_90px_-25px_rgba(11,27,21,0.7)]" onClick={(event) => event.stopPropagation()}>
-            <div className="h-24 bg-gradient-to-br from-[#183b32] via-[#285542] to-[#bd9148]" />
-            <button type="button" aria-label="Close member profile" onClick={() => setMemberProfile(null)} className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-[#fffaf0]/90 text-[#244a3a] shadow-md transition hover:rotate-90 hover:bg-white"><X className="h-4 w-4" /></button>
+            <div className="h-24 bg-gradient-to-br from-[#9A4052] via-[#285542] to-[#bd9148]" />
+            <button type="button" aria-label="Close member profile" onClick={() => setMemberProfile(null)} className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-[#fffaf0]/90 text-[#A84D5F] shadow-md transition hover:rotate-90 hover:bg-white"><X className="h-4 w-4" /></button>
             <div className="px-6 pb-6">
               <div className="-mt-12 flex items-end justify-between">
                 <ViewProfilePhotoButton src={memberProfile.profilePhotoUrl} name={memberProfile.fullName} size="xl" rounded="full" className="h-[88px] w-[88px] border-4 border-[#fffaf0] shadow-lg" />
                 <StatusBadge label={memberProfile.checkedIn ? "Checked In" : "Booked"} variant={memberProfile.checkedIn ? "success" : "gold"} />
               </div>
               <p className="mt-4 text-[10px] font-bold uppercase tracking-[0.2em] text-[#96733c]">GT Galaxy member</p>
-              <h2 className="mt-1 text-2xl font-bold tracking-tight text-[#244a3a]">{memberProfile.fullName}</h2>
+              <h2 className="mt-1 text-2xl font-bold tracking-tight text-[#A84D5F]">{memberProfile.fullName}</h2>
               <div className="mt-5 grid grid-cols-2 gap-2 rounded-2xl border border-[#e8dcc5] bg-white/75 p-3 text-sm">
-                <span className="text-[#817766]">Table</span><span className="text-right font-semibold text-[#244a3a]">{memberProfile.tableName}</span>
-                <span className="border-t border-[#eee5d5] pt-2 text-[#817766]">Seat</span><span className="border-t border-[#eee5d5] pt-2 text-right font-semibold text-[#244a3a]">{memberProfile.chairLabel}</span>
-                <span className="border-t border-[#eee5d5] pt-2 text-[#817766]">Phone</span><span className="border-t border-[#eee5d5] pt-2 text-right font-semibold text-[#244a3a]">{memberProfile.phone ? <a href={`tel:+91${memberProfile.phone}`} className="hover:underline">+91 {memberProfile.phone}</a> : "Not provided"}</span>
+                <span className="text-[#817766]">Table</span><span className="text-right font-semibold text-[#A84D5F]">{memberProfile.tableName}</span>
+                <span className="border-t border-[#eee5d5] pt-2 text-[#817766]">Seat</span><span className="border-t border-[#eee5d5] pt-2 text-right font-semibold text-[#A84D5F]">{memberProfile.chairLabel}</span>
+                <span className="border-t border-[#eee5d5] pt-2 text-[#817766]">Phone</span><span className="border-t border-[#eee5d5] pt-2 text-right font-semibold text-[#A84D5F]">{memberProfile.phone ? <a href={`tel:+91${memberProfile.phone}`} className="hover:underline">+91 {memberProfile.phone}</a> : "Not provided"}</span>
               </div>
-              <Link href={`/players/${encodeURIComponent(memberProfile.userId)}`} className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-[#244a3a] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#183b32] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c99a4c]">
+              <Link href={`/players/${encodeURIComponent(memberProfile.userId)}`} className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-[#A84D5F] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#9A4052] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c99a4c]">
                 View full profile
               </Link>
               {isSuperAdmin && (

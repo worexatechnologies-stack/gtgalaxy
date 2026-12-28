@@ -175,22 +175,23 @@ function buildCarpetMaps(isMobile: boolean) {
   const scale = size / 1024;
 
   if (color.ctx && bump.ctx) {
-    color.ctx.fillStyle = "#1c2940";
+    // Bold modern swirling ribbons matching the GT Galaxy Normal room carpet
+    color.ctx.fillStyle = "#181a22";
     color.ctx.fillRect(0, 0, size, size);
     bump.ctx.fillStyle = "#787878";
     bump.ctx.fillRect(0, 0, size, size);
 
-    // Rich wavy luxury ribbons inspired directly by the attached venue photos
     const ribbons = [
-      { c: "#c29b53", w: 34, phase: 0.0, amp: 40 },
-      { c: "#253e68", w: 31, phase: 0.42, amp: 43 },
-      { c: "#7a2c36", w: 26, phase: 0.85, amp: 36 },
-      { c: "#e6dbc5", w: 17, phase: 1.5, amp: 38 },
-      { c: "#4e6248", w: 46, phase: 2.05, amp: 44 },
-      { c: "#232522", w: 24, phase: 2.8, amp: 32 },
-      { c: "#b89056", w: 16, phase: 3.6, amp: 42 },
-      { c: "#58222a", w: 22, phase: 4.3, amp: 36 },
-      { c: "#263b5a", w: 24, phase: 5.1, amp: 35 },
+      { c: "#6e1f2a", w: 38, phase: 0.0, amp: 52 },
+      { c: "#1f3761", w: 34, phase: 0.48, amp: 48 },
+      { c: "#c99b42", w: 22, phase: 0.92, amp: 56 },
+      { c: "#e6dac2", w: 18, phase: 1.48, amp: 44 },
+      { c: "#285848", w: 46, phase: 2.02, amp: 50 },
+      { c: "#1d1d1c", w: 30, phase: 2.75, amp: 38 },
+      { c: "#b8893e", w: 18, phase: 3.45, amp: 52 },
+      { c: "#541c24", w: 26, phase: 4.18, amp: 46 },
+      { c: "#263f6b", w: 26, phase: 4.95, amp: 42 },
+      { c: "#d8ccb2", w: 11, phase: 5.5, amp: 46 },
     ];
 
     color.ctx.lineCap = "round";
@@ -254,56 +255,82 @@ function buildWallpaperMap() {
   const size = 512;
   const { canvas, ctx } = makeCanvas(size, size);
   if (ctx) {
-    ctx.fillStyle = "#e9e2d3";
+    // Warm ivory damask ground matching the recessed green wall panels
+    ctx.fillStyle = "#e8e2ce";
     ctx.fillRect(0, 0, size, size);
 
-    // Fine, muted botanical damask like the framed wall panels in the club.
-    // Keep the contrast low so it reads as wallpaper instead of a loud print.
-    const drawMotif = (cx: number, cy: number) => {
+    // Repeating stylized Mughal flowering tree motif from the real GT Galaxy wall panels
+    const drawTreeMotif = (cx: number, cy: number) => {
       ctx.save();
       ctx.translate(cx, cy);
-      ctx.strokeStyle = "rgba(115, 105, 83, 0.53)";
-      ctx.fillStyle = "rgba(151, 130, 95, 0.28)";
-      ctx.lineWidth = 1.65;
+
+      // Subtle diamond trellis vine frame
+      ctx.strokeStyle = "rgba(130, 118, 92, 0.26)";
+      ctx.lineWidth = 1.1;
       ctx.beginPath();
-      ctx.moveTo(0, 24);
-      ctx.bezierCurveTo(-4, 5, -3, -10, 0, -24);
+      ctx.moveTo(0, -48);
+      ctx.quadraticCurveTo(34, -22, 34, 0);
+      ctx.quadraticCurveTo(34, 24, 0, 48);
+      ctx.quadraticCurveTo(-34, 24, -34, 0);
+      ctx.quadraticCurveTo(-34, -22, 0, -48);
       ctx.stroke();
 
-      for (const direction of [-1, 1]) {
-        for (const step of [-14, 0, 14]) {
-          const y = step;
-          ctx.beginPath();
-          ctx.moveTo(0, y + 7);
-          ctx.bezierCurveTo(direction * 8, y + 4, direction * 8, y - 5, direction * 16, y - 8);
-          ctx.bezierCurveTo(direction * 15, y + 2, direction * 10, y + 8, 0, y + 7);
-          ctx.fill();
-          ctx.stroke();
-        }
-      }
-
+      // Slender trunk & root mound
+      ctx.fillStyle = "rgba(128, 108, 82, 0.48)";
       ctx.beginPath();
-      ctx.ellipse(0, -26, 5, 8, 0, 0, Math.PI * 2);
+      ctx.moveTo(-10, 32);
+      ctx.quadraticCurveTo(0, 22, 10, 32);
+      ctx.closePath();
       ctx.fill();
+
+      ctx.strokeStyle = "rgba(108, 92, 68, 0.62)";
+      ctx.lineWidth = 2.1;
+      ctx.beginPath();
+      ctx.moveTo(0, 29);
+      ctx.lineTo(0, -8);
       ctx.stroke();
+
+      // Scalloped canopy silhouette
+      ctx.fillStyle = "rgba(132, 128, 96, 0.34)";
+      ctx.beginPath();
+      ctx.arc(0, -14, 15, 0, Math.PI * 2);
+      ctx.arc(-11, -6, 10, 0, Math.PI * 2);
+      ctx.arc(11, -6, 10, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Delicate branches & tiny olive/taupe blossom clusters
+      ctx.fillStyle = "rgba(155, 116, 78, 0.56)";
+      const blooms = [
+        [0, -22], [-9, -14], [9, -14], [-14, -4], [14, -4],
+        [0, -10], [-6, -2], [6, -2], [-22, 16], [22, 16],
+      ];
+      for (const [bx, by] of blooms) {
+        ctx.beginPath();
+        ctx.arc(bx, by, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = "rgba(244, 238, 222, 0.72)";
+      for (const [bx, by] of [[0, -17], [-8, -9], [8, -9]]) {
+        ctx.beginPath();
+        ctx.arc(bx, by, 1.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     };
 
-    ctx.strokeStyle = "rgba(143, 124, 91, 0.3)";
-    ctx.lineWidth = 1;
-    for (let y = 0; y <= size; y += 82) {
-      for (let x = 0; x <= size; x += 72) {
-        drawMotif(x + (Math.floor(y / 82) % 2) * 36, y + 40);
+    for (let row = 0; row < 6; row += 1) {
+      const y = row * 96 + 48;
+      const offset = row % 2 === 0 ? 0 : 48;
+      for (let col = -1; col < 6; col += 1) {
+        drawTreeMotif(col * 96 + offset, y);
       }
     }
-    ctx.strokeStyle = "rgba(255, 251, 241, 0.32)";
-    ctx.strokeRect(4, 4, size - 8, size - 8);
   }
   return configureTexture(canvas, {
     srgb: true,
     wrap: THREE.RepeatWrapping,
-    repeatX: 2,
-    repeatY: 2,
+    repeatX: 1.5,
+    repeatY: 1.5,
   });
 }
 
@@ -314,31 +341,40 @@ function buildFeltMaps() {
   const rand = seededRandom(77);
 
   if (color.ctx && bump.ctx) {
-    // Warm golden-ochre felt directly from reference table photos
-    color.ctx.fillStyle = "#e0b36c";
+    // Warm champagne-tan / peach felt matching the overhead GT Galaxy table photo
+    color.ctx.fillStyle = "#d9aa78";
     color.ctx.fillRect(0, 0, size, size);
     bump.ctx.fillStyle = "#808080";
     bump.ctx.fillRect(0, 0, size, size);
 
-    // Repeating subtle GT spade monogram watermark
-    color.ctx.save();
-    color.ctx.fillStyle = "rgba(255, 240, 200, 0.23)";
-    color.ctx.strokeStyle = "rgba(255, 240, 200, 0.23)";
-    color.ctx.font = "bold 20px Georgia, serif";
-    color.ctx.textAlign = "center";
-    color.ctx.textBaseline = "middle";
-    for (let y = 24; y < size + 64; y += 64) {
-      for (let x = 24; x < size + 64; x += 64) {
-        color.ctx.save();
-        color.ctx.translate(x + (Math.floor(y / 64) % 2) * 32, y);
-        color.ctx.rotate(-0.22);
-        color.ctx.fillText("GT", 0, 0);
-        color.ctx.restore();
+    // Repeating subtle diagonal GT-in-spade monogram watermark from the real felt
+    const drawWatermark = (x: number, y: number) => {
+      if (!color.ctx) return;
+      color.ctx.save();
+      color.ctx.translate(x, y);
+      color.ctx.rotate(-0.28);
+      color.ctx.strokeStyle = "rgba(255, 245, 224, 0.3)";
+      color.ctx.fillStyle = "rgba(255, 245, 224, 0.28)";
+      color.ctx.lineWidth = 1.6;
+      color.ctx.beginPath();
+      color.ctx.moveTo(0, -16);
+      color.ctx.bezierCurveTo(15, -5, 16, 8, 0, 7);
+      color.ctx.bezierCurveTo(-16, 8, -15, -5, 0, -16);
+      color.ctx.stroke();
+      color.ctx.font = "bold 14px Georgia, serif";
+      color.ctx.textAlign = "center";
+      color.ctx.textBaseline = "middle";
+      color.ctx.fillText("GT", 0, 0);
+      color.ctx.restore();
+    };
+
+    for (let y = 24; y < size + 56; y += 64) {
+      for (let x = 24; x < size + 56; x += 64) {
+        drawWatermark(x + (Math.floor(y / 64) % 2) * 32, y);
       }
     }
-    color.ctx.restore();
 
-    // Subtle micro felt texture
+    // Subtle micro speed-cloth weave
     for (let i = 0; i < 4800; i += 1) {
       const x = rand() * size;
       const y = rand() * size;
@@ -354,8 +390,8 @@ function buildFeltMaps() {
   return {
     feltColor: configureTexture(color.canvas, {
       srgb: true,
-      repeatX: 1.8,
-      repeatY: 1.2,
+      repeatX: 2.0,
+      repeatY: 1.35,
     }),
     feltBump: configureTexture(bump.canvas, { repeatX: 3.5, repeatY: 2.5 }),
   };
@@ -365,17 +401,18 @@ function buildBettingRingWoodMap() {
   const { canvas, ctx } = makeCanvas(512, 256);
   const rand = seededRandom(55);
   if (ctx) {
-    // Light grey-taupe wood grain inner betting ring from photos #1 and #3
-    ctx.fillStyle = "#b5aca5";
+    // Sleek muted grey-taupe linear brushed oak racetrack from the overhead table photo
+    ctx.fillStyle = "#9d958b";
     ctx.fillRect(0, 0, 512, 256);
-    for (let y = 0; y < 256; y += 2) {
-      const alpha = 0.04 + rand() * 0.09;
+    for (let y = 0; y < 256; y += 1) {
+      const wave = Math.sin(y * 0.14) * 0.03;
+      const alpha = Math.max(0.02, 0.05 + wave + rand() * 0.09);
       ctx.fillStyle =
-        rand() > 0.45 ? `rgba(115,102,94,${alpha})` : `rgba(220,213,205,${alpha})`;
-      ctx.fillRect(0, y, 512, 1 + rand() * 2);
+        rand() > 0.45 ? `rgba(92,82,74,${alpha})` : `rgba(216,208,198,${alpha})`;
+      ctx.fillRect(0, y, 512, 1 + rand() * 1.5);
     }
   }
-  return configureTexture(canvas, { srgb: true, repeatX: 2.2, repeatY: 2.2 });
+  return configureTexture(canvas, { srgb: true, repeatX: 2.4, repeatY: 2.4 });
 }
 
 function buildDealerBadgeMap() {
@@ -383,15 +420,15 @@ function buildDealerBadgeMap() {
   if (ctx) {
     ctx.clearRect(0, 0, 1024, 640);
 
-    // Draw the crisp GT Galaxy T-shaped black dealer panel with double gold pinstripe
+    // Crisp jet-black GT Galaxy T-shaped dealer mat with double gold pinstripe matching Image 3
     const drawTPath = (offset: number) => {
       const cx = 512;
-      const topY = 128 - offset;
-      const barBottom = 312 + offset;
-      const barHalf = 365 + offset;
-      const stemHalf = 118 + offset;
-      const stemBottom = 550 + offset;
-      const capR = 92 + offset;
+      const topY = 122 - offset;
+      const barBottom = 322 + offset;
+      const barHalf = 378 + offset;
+      const stemHalf = 124 + offset;
+      const stemBottom = 562 + offset;
+      const capR = 98 + offset;
 
       ctx.beginPath();
       ctx.moveTo(cx - barHalf + capR, topY);
@@ -411,54 +448,64 @@ function buildDealerBadgeMap() {
     };
 
     // Outer gold border
-    drawTPath(14);
-    ctx.fillStyle = "#edc978";
+    drawTPath(13);
+    ctx.fillStyle = "#e6c36a";
     ctx.fill();
 
     // Inner thin black separation
-    drawTPath(6);
-    ctx.fillStyle = "#141414";
+    drawTPath(5);
+    ctx.fillStyle = "#111214";
     ctx.fill();
 
-    // Gold inner pinstripe
-    drawTPath(1);
-    ctx.strokeStyle = "#f2d282";
-    ctx.lineWidth = 4;
+    // Fine gold inner pinstripe
+    drawTPath(0);
+    ctx.strokeStyle = "#f0cf7b";
+    ctx.lineWidth = 3.5;
     ctx.stroke();
 
-    // Black felt fill
-    drawTPath(-3);
-    ctx.fillStyle = "#121212";
+    // Deep jet-black felt fill
+    drawTPath(-4);
+    ctx.fillStyle = "#111214";
     ctx.fill();
 
-    // Draw "GT GALAXY" spade marks on left and right arms
+    // Draw "GT GALAXY" spade logo + tiny suit strip on both rounded arms
     const drawEmblem = (x: number, y: number, rotation: number) => {
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(rotation);
-      ctx.fillStyle = "#efd080";
-      ctx.strokeStyle = "#efd080";
+      ctx.fillStyle = "#eed07c";
+      ctx.strokeStyle = "#eed07c";
       ctx.lineWidth = 4;
 
-      // Spade outline emblem
+      // Spade outline
       ctx.beginPath();
-      ctx.moveTo(0, -48);
-      ctx.bezierCurveTo(38, -14, 42, 18, 0, 12);
-      ctx.bezierCurveTo(-42, 18, -38, -14, 0, -48);
+      ctx.moveTo(0, -54);
+      ctx.bezierCurveTo(42, -16, 46, 18, 0, 12);
+      ctx.bezierCurveTo(-46, 18, -42, -16, 0, -54);
       ctx.stroke();
 
-      ctx.font = "bold 46px Georgia, serif";
+      // Tiny inner spade pip above GT
+      ctx.beginPath();
+      ctx.moveTo(0, -39);
+      ctx.bezierCurveTo(7, -30, 8, -24, 0, -25);
+      ctx.bezierCurveTo(-8, -24, -7, -30, 0, -39);
+      ctx.fill();
+
+      ctx.font = "bold 44px Georgia, serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("GT", 0, -6);
+      ctx.fillText("GT", 0, -4);
 
       ctx.font = "bold 20px Georgia, serif";
-      ctx.fillText("GALAXY", 0, 42);
+      ctx.fillText("GALAXY", 0, 36);
+
+      ctx.font = "14px Georgia, serif";
+      ctx.fillText("— ♠ ♥ ♦ ♣ —", 0, 56);
       ctx.restore();
     };
 
-    drawEmblem(276, 222, -Math.PI / 2);
-    drawEmblem(748, 222, Math.PI / 2);
+    drawEmblem(270, 222, -Math.PI / 2);
+    drawEmblem(754, 222, Math.PI / 2);
   }
   return configureTexture(canvas, {
     srgb: true,

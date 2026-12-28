@@ -1,7 +1,6 @@
 "use client";
 
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
 import type { EmployeeRecord, EmployeeStatus, UserRole } from "@/types";
 import { INITIAL_EMPLOYEES } from "@/mock-data";
 
@@ -64,11 +63,9 @@ function nextEmployeeId(list: EmployeeRecord[]): string {
   return `EMP-${maxNum + 1}`;
 }
 
-export const useEmployeesStore = create<EmployeesState>()(
-  persist(
-    (set, get) => ({
+export const useEmployeesStore = create<EmployeesState>()((set, get) => ({
       employees: INITIAL_EMPLOYEES,
-      hasHydrated: false,
+      hasHydrated: true,
       setHasHydrated: (hydrated) => set({ hasHydrated: hydrated }),
 
       addEmployee: (input) => {
@@ -183,17 +180,4 @@ export const useEmployeesStore = create<EmployeesState>()(
       },
 
       resetDemoEmployees: () => set({ employees: INITIAL_EMPLOYEES }),
-    }),
-    {
-      name: "poker-club-employees-storage",
-      version: 2,
-      migrate: () => ({ employees: [] }),
-      partialize: (state) => ({
-        employees: state.employees,
-      }),
-      onRehydrateStorage: () => (state) => {
-        state?.setHasHydrated(true);
-      },
-    }
-  )
-);
+    }));

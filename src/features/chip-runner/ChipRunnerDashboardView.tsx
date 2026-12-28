@@ -152,10 +152,10 @@ export function ChipRunnerDashboardView() {
       header: "Task / Tx ID",
       render: (r) => (
         <div>
-          <p className="font-mono text-xs font-semibold text-[#92505B]">
+          <p className="font-mono text-xs font-semibold text-[#A84D5F]">
             {r.id}
           </p>
-          <p className="font-mono text-[11px] text-[#A18B8C]">
+          <p className="font-mono text-[11px] text-[#6B7280]">
             {r.requestedAt}
           </p>
         </div>
@@ -166,10 +166,10 @@ export function ChipRunnerDashboardView() {
       header: "Player Details",
       render: (r) => (
         <div>
-          <p className="text-xs font-semibold text-[#49363A]">
+          <p className="text-xs font-semibold text-[#111827]">
             {r.playerName}
           </p>
-          <p className="font-mono text-[11px] text-[#806C6D]">
+          <p className="font-mono text-[11px] text-[#4B5563]">
             {r.playerId}
             {r.playerMobile ? ` · ${r.playerMobile}` : ""}
           </p>
@@ -181,10 +181,10 @@ export function ChipRunnerDashboardView() {
       header: "Table & Seat",
       render: (r) => (
         <div>
-          <p className="text-xs font-medium text-[#49363A]">
+          <p className="text-xs font-medium text-[#111827]">
             Table #{r.tableNumber} · {r.tableName}
           </p>
-          <p className="text-[11px] text-[#806C6D]">Seat {r.seatNumber}</p>
+          <p className="text-[11px] text-[#4B5563]">Seat {r.seatNumber}</p>
         </div>
       ),
     },
@@ -194,10 +194,10 @@ export function ChipRunnerDashboardView() {
       align: "right",
       render: (r) => (
         <div className="text-right tabular-nums">
-          <p className="font-mono text-xs font-bold text-[#49363A]">
+          <p className="font-mono text-xs font-bold text-[#111827]">
             {formatINR(r.totalValue)}
           </p>
-          <p className="font-mono text-[11px] text-[#806C6D]">
+          <p className="font-mono text-[11px] text-[#4B5563]">
             {r.quantity} × {formatINR(r.denomination)}
           </p>
         </div>
@@ -223,7 +223,7 @@ export function ChipRunnerDashboardView() {
             ) : (
               <StatusBadge label="Pending Verification" variant="warning" />
             )}
-            <p className="text-[10px] text-[#806C6D]">{txMeta.label}</p>
+            <p className="text-[10px] text-[#4B5563]">{txMeta.label}</p>
           </div>
         );
       },
@@ -268,8 +268,8 @@ export function ChipRunnerDashboardView() {
       header: "Verified At",
       render: (r) => (
         <div>
-          <p className="font-mono text-xs text-[#49363A]">{r.verifiedAt}</p>
-          <p className="font-mono text-[11px] text-[#A18B8C]">
+          <p className="font-mono text-xs text-[#111827]">{r.verifiedAt}</p>
+          <p className="font-mono text-[11px] text-[#6B7280]">
             {r.id} · {r.transactionId}
           </p>
         </div>
@@ -280,10 +280,10 @@ export function ChipRunnerDashboardView() {
       header: "Player & Table",
       render: (r) => (
         <div>
-          <p className="text-xs font-semibold text-[#49363A]">
+          <p className="text-xs font-semibold text-[#111827]">
             {r.playerName} ({r.playerId})
           </p>
-          <p className="text-[11px] text-[#806C6D]">
+          <p className="text-[11px] text-[#4B5563]">
             Table #{r.tableNumber} · {r.tableName} · Seat {r.seatNumber}
           </p>
         </div>
@@ -294,7 +294,7 @@ export function ChipRunnerDashboardView() {
       header: "Manager Count",
       align: "right",
       render: (r) => (
-        <span className="font-mono text-xs font-medium text-[#49363A] tabular-nums">
+        <span className="font-mono text-xs font-medium text-[#111827] tabular-nums">
           {formatINR(r.expectedTotalValue)}
         </span>
       ),
@@ -305,11 +305,11 @@ export function ChipRunnerDashboardView() {
       align: "right",
       render: (r) => (
         <div className="text-right tabular-nums">
-          <p className="font-mono text-xs font-semibold text-[#49363A]">
+          <p className="font-mono text-xs font-semibold text-[#111827]">
             {formatINR(r.runnerTotalValue)}
           </p>
           {r.varianceAmount !== 0 && (
-            <p className="font-mono text-[11px] text-[#B76E79]">
+            <p className="font-mono text-[11px] text-[#C9687A]">
               Var: {r.varianceAmount > 0 ? "+" : ""}
               {formatINR(r.varianceAmount)}
             </p>
@@ -333,7 +333,7 @@ export function ChipRunnerDashboardView() {
       key: "notes",
       header: "Notes",
       render: (r) => (
-        <span className="text-xs text-[#806C6D]">{r.notes ?? "—"}</span>
+        <span className="text-xs text-[#4B5563]">{r.notes ?? "—"}</span>
       ),
     },
   ];
@@ -378,9 +378,9 @@ export function ChipRunnerDashboardView() {
       />
 
       {/* Compliance Guard Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E8C6BE] bg-[#FDF2F3] px-4 py-3 text-xs text-[#49363A] shadow-2xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F6D8DD] bg-[#FEF2F2] px-4 py-3 text-xs text-[#111827] shadow-2xs">
         <div className="flex items-center gap-2.5">
-          <Lock className="h-4 w-4 shrink-0 text-[#92505B]" />
+          <Lock className="h-4 w-4 shrink-0 text-[#A84D5F]" />
           <span>
             <strong>Separation of Duties Active:</strong> Chip Runner can
             independently verify physical chip counts and report discrepancies,
@@ -427,7 +427,7 @@ export function ChipRunnerDashboardView() {
       </div>
 
       {/* Tabs */}
-      <div className="border-b border-[#E8D5CF] overflow-x-auto">
+      <div className="border-b border-[#E5E7EB] overflow-x-auto">
         <div className="flex items-center gap-1 min-w-max">
           {[
             {
@@ -471,14 +471,14 @@ export function ChipRunnerDashboardView() {
                 className={cn(
                   "inline-flex items-center gap-2 border-b-2 px-3.5 py-2.5 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap cursor-pointer",
                   isActive
-                    ? "border-[#B76E79] text-[#92505B] font-semibold"
-                    : "border-transparent text-[#806C6D] hover:border-[#E8C6BE] hover:text-[#49363A]"
+                    ? "border-[#C9687A] text-[#A84D5F] font-semibold"
+                    : "border-transparent text-[#4B5563] hover:border-[#F6D8DD] hover:text-[#111827]"
                 )}
               >
                 <Icon
                   className={cn(
                     "h-4 w-4",
-                    isActive ? "text-[#92505B]" : "text-[#A18B8C]"
+                    isActive ? "text-[#A84D5F]" : "text-[#6B7280]"
                   )}
                 />
                 <span>{tab.label}</span>
@@ -486,8 +486,8 @@ export function ChipRunnerDashboardView() {
                   className={cn(
                     "rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums",
                     isActive
-                      ? "bg-[#92505B] text-white"
-                      : "bg-[#F5EBDD] text-[#806C6D]"
+                      ? "bg-[#A84D5F] text-white"
+                      : "bg-[#FDF2F4] text-[#4B5563]"
                   )}
                 >
                   {tab.count}
@@ -509,10 +509,10 @@ export function ChipRunnerDashboardView() {
           toolbar={
             <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h2 className="text-sm font-semibold text-[#49363A]">
+                <h2 className="text-sm font-semibold text-[#111827]">
                   Chip Verification History ({filteredHistory.length})
                 </h2>
-                <p className="text-xs text-[#806C6D]">
+                <p className="text-xs text-[#4B5563]">
                   Independent runner counts compared against Manager records
                 </p>
               </div>
@@ -536,10 +536,10 @@ export function ChipRunnerDashboardView() {
           toolbar={
             <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h2 className="text-sm font-semibold text-[#49363A]">
+                <h2 className="text-sm font-semibold text-[#111827]">
                   Runner Chip Tasks ({visibleTasks.length})
                 </h2>
-                <p className="text-xs text-[#806C6D]">
+                <p className="text-xs text-[#4B5563]">
                   Inspect player & seat, verify denomination counts, or report discrepancies
                 </p>
               </div>
@@ -557,11 +557,11 @@ export function ChipRunnerDashboardView() {
 
       {/* Quick Verification Highlight Card if any pending */}
       {buckets.pendingVerification.length > 0 && activeTab !== "history" && (
-        <Card className="border-[#E8D5CF] bg-[#FFF8F0]/40">
+        <Card className="border-[#E5E7EB] bg-[#F8FAFC]/40">
           <CardHeader className="sm:flex-row sm:items-center sm:justify-between">
             <div>
               <CardTitle className="flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 text-[#92505B]" />
+                <AlertTriangle className="h-4 w-4 text-[#A84D5F]" />
                 Action Required: {buckets.pendingVerification.length} Chip Run(s)
                 Awaiting Verification
               </CardTitle>
@@ -579,9 +579,9 @@ export function ChipRunnerDashboardView() {
               Verify Next Task ({buckets.pendingVerification[0].id})
             </Button>
           </CardHeader>
-          <CardContent className="pt-0 text-xs text-[#806C6D]">
+          <CardContent className="pt-0 text-xs text-[#4B5563]">
             Next up:{" "}
-            <strong className="text-[#49363A]">
+            <strong className="text-[#111827]">
               {buckets.pendingVerification[0].playerName}
             </strong>{" "}
             at Table #{buckets.pendingVerification[0].tableNumber}, Seat{" "}

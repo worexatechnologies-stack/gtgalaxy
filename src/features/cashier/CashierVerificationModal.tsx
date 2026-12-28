@@ -141,48 +141,48 @@ function CashierVerificationBody({
     <div className="space-y-5 text-xs">
       {/* Step 3: Player & Table Details */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/70 p-3.5 space-y-1.5">
-          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#806C6D]">
-            <User className="h-3.5 w-3.5 text-[#92505B]" /> Player Details
+        <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/70 p-3.5 space-y-1.5">
+          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#4B5563]">
+            <User className="h-3.5 w-3.5 text-[#A84D5F]" /> Player Details
           </p>
-          <p className="text-sm font-semibold text-[#49363A]">
+          <p className="text-sm font-semibold text-[#111827]">
             {transaction.playerName}
           </p>
-          <p className="font-mono text-[#806C6D]">
+          <p className="font-mono text-[#4B5563]">
             {transaction.playerId}
             {transaction.playerMobile ? ` · ${transaction.playerMobile}` : ""}
           </p>
         </div>
 
-        <div className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/70 p-3.5 space-y-1.5">
-          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#806C6D]">
-            <Grid2x2 className="h-3.5 w-3.5 text-[#92505B]" /> Table & Request
+        <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/70 p-3.5 space-y-1.5">
+          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#4B5563]">
+            <Grid2x2 className="h-3.5 w-3.5 text-[#A84D5F]" /> Table & Request
           </p>
-          <p className="text-sm font-semibold text-[#49363A]">
+          <p className="text-sm font-semibold text-[#111827]">
             Table #{transaction.tableNumber} · {transaction.tableName}
           </p>
-          <p className="text-[#806C6D]">
+          <p className="text-[#4B5563]">
             Seat {transaction.seatNumber} · Requested by {transaction.requestedBy}
           </p>
         </div>
       </div>
 
       {/* Requested Chips Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/70 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/70 px-4 py-3">
         <div className="flex items-center gap-2.5">
-          <Coins className="h-5 w-5 text-[#92505B]" />
+          <Coins className="h-5 w-5 text-[#A84D5F]" />
           <div>
-            <p className="font-semibold text-[#49363A]">
+            <p className="font-semibold text-[#111827]">
               {transaction.quantity} × {formatINR(transaction.denomination)} chips
             </p>
-            <p className="text-[11px] text-[#806C6D]">
+            <p className="text-[11px] text-[#4B5563]">
               Requested at {transaction.requestedAt}
             </p>
           </div>
         </div>
 
         <div className="text-right">
-          <p className="font-mono text-lg font-bold text-[#92505B] tabular-nums">
+          <p className="font-mono text-lg font-bold text-[#A84D5F] tabular-nums">
             {formatINR(transaction.totalValue)}
           </p>
           <StatusBadge label={statusMeta.label} variant={statusMeta.variant} />
@@ -190,7 +190,7 @@ function CashierVerificationBody({
       </div>
 
       {isAlreadyProcessed ? (
-        <div className="rounded-xl border border-[#D9A0A8] bg-[#F5EBDD] p-4 text-[#92505B]">
+        <div className="rounded-xl border border-[#F0B8C2] bg-[#FDF2F4] p-4 text-[#A84D5F]">
           <p className="font-semibold">Already Processed (Duplicate Guard)</p>
           <p className="mt-1">
             This request has already been marked as{" "}
@@ -201,14 +201,14 @@ function CashierVerificationBody({
       ) : (
         <>
           {/* Mode Toggle: Approve vs Reject */}
-          <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] p-1">
+          <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-1">
             <button
               type="button"
               onClick={() => setMode("APPROVE")}
               className={
                 mode === "APPROVE"
-                  ? "flex items-center justify-center gap-1.5 rounded-lg bg-[#92505B] py-2 font-semibold text-white cursor-pointer"
-                  : "flex items-center justify-center gap-1.5 rounded-lg py-2 font-medium text-[#806C6D] hover:text-[#49363A] cursor-pointer"
+                  ? "flex items-center justify-center gap-1.5 rounded-lg bg-[#A84D5F] py-2 font-semibold text-white cursor-pointer"
+                  : "flex items-center justify-center gap-1.5 rounded-lg py-2 font-medium text-[#4B5563] hover:text-[#111827] cursor-pointer"
               }
             >
               <CreditCard className="h-3.5 w-3.5" />
@@ -220,8 +220,8 @@ function CashierVerificationBody({
               onClick={() => setMode("REJECT")}
               className={
                 mode === "REJECT"
-                  ? "flex items-center justify-center gap-1.5 rounded-lg bg-[#B76E79] py-2 font-semibold text-white cursor-pointer"
-                  : "flex items-center justify-center gap-1.5 rounded-lg py-2 font-medium text-[#806C6D] hover:text-[#49363A] cursor-pointer"
+                  ? "flex items-center justify-center gap-1.5 rounded-lg bg-[#C9687A] py-2 font-semibold text-white cursor-pointer"
+                  : "flex items-center justify-center gap-1.5 rounded-lg py-2 font-medium text-[#4B5563] hover:text-[#111827] cursor-pointer"
               }
             >
               <ShieldX className="h-3.5 w-3.5" />
@@ -258,14 +258,14 @@ function CashierVerificationBody({
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2.5 border-t border-[#E8D5CF] pt-4">
+              <div className="flex items-center justify-end gap-2.5 border-t border-[#E5E7EB] pt-4">
                 <Button variant="outline" onClick={onClose}>
                   Cancel
                 </Button>
                 <Button
                   type="submit"
                   variant="primary"
-                  leftIcon={<CheckCircle2 className="h-4 w-4 text-[#B76E79]" />}
+                  leftIcon={<CheckCircle2 className="h-4 w-4 text-[#C9687A]" />}
                 >
                   Approve Chip Request
                 </Button>
@@ -287,7 +287,7 @@ function CashierVerificationBody({
                 {...rejectForm.register("rejectionReason")}
               />
 
-              <div className="flex items-center justify-end gap-2.5 border-t border-[#E8D5CF] pt-4">
+              <div className="flex items-center justify-end gap-2.5 border-t border-[#E5E7EB] pt-4">
                 <Button variant="outline" onClick={onClose}>
                   Cancel
                 </Button>

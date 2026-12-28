@@ -52,14 +52,14 @@ export function ProfileModal({
       }
     >
       <div className="space-y-5">
-        <div className="flex items-center justify-between gap-4 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] p-4">
+        <div className="flex items-center justify-between gap-4 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-4">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#B76E79] text-sm font-semibold text-white">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#C9687A] text-sm font-semibold text-white">
               {user.avatarInitials}
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <p className="text-sm font-semibold text-[#49363A]">
+                <p className="text-sm font-semibold text-[#111827]">
                   {user.name}
                 </p>
                 <StatusBadge
@@ -67,7 +67,7 @@ export function ProfileModal({
                   variant={roleConfig.badgeVariant}
                 />
               </div>
-              <p className="mt-0.5 font-mono text-xs text-[#806C6D]">
+              <p className="mt-0.5 font-mono text-xs text-[#4B5563]">
                 {user.employeeId}
               </p>
             </div>
@@ -75,28 +75,28 @@ export function ProfileModal({
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 text-xs">
-          <div className="rounded-lg border border-[#E8D5CF] bg-[#FFF8F0] p-3">
-            <p className="flex items-center gap-1.5 text-[#806C6D]">
-              <Mail className="h-3.5 w-3.5 text-[#B76E79]" />
+          <div className="rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] p-3">
+            <p className="flex items-center gap-1.5 text-[#4B5563]">
+              <Mail className="h-3.5 w-3.5 text-[#C9687A]" />
               Club Email
             </p>
-            <p className="mt-1 font-medium text-[#49363A] truncate">
+            <p className="mt-1 font-medium text-[#111827] truncate">
               {user.email}
             </p>
           </div>
 
-          <div className="rounded-lg border border-[#E8D5CF] bg-[#FFF8F0] p-3">
-            <p className="flex items-center gap-1.5 text-[#806C6D]">
-              <Clock className="h-3.5 w-3.5 text-[#B76E79]" />
+          <div className="rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] p-3">
+            <p className="flex items-center gap-1.5 text-[#4B5563]">
+              <Clock className="h-3.5 w-3.5 text-[#C9687A]" />
               Assigned Shift
             </p>
-            <p className="mt-1 font-medium text-[#49363A]">{user.shift}</p>
+            <p className="mt-1 font-medium text-[#111827]">{user.shift}</p>
           </div>
         </div>
 
         <div className="space-y-2">
-          <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#806C6D]">
-            <ShieldCheck className="h-3.5 w-3.5 text-[#B76E79]" />
+          <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#4B5563]">
+            <ShieldCheck className="h-3.5 w-3.5 text-[#C9687A]" />
             Authorized Modules ({permittedItems.length})
           </p>
           <div className="flex flex-wrap gap-2">
@@ -105,7 +105,7 @@ export function ProfileModal({
                 key={item.id}
                 href={item.href}
                 onClick={onClose}
-                className="rounded-lg border border-[#E8C6BE] bg-[#FFF8F0] px-2.5 py-1.5 text-xs font-medium text-[#49363A] transition-colors hover:border-[#B76E79] hover:bg-[#F5EBDD] hover:text-[#92505B]"
+                className="rounded-lg border border-[#F6D8DD] bg-[#F8FAFC] px-2.5 py-1.5 text-xs font-medium text-[#111827] transition-colors hover:border-[#C9687A] hover:bg-[#FDF2F4] hover:text-[#A84D5F]"
               >
                 {item.label}
               </Link>

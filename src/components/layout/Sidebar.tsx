@@ -49,6 +49,7 @@ function SidebarContent({
       const primary = new Set([
         "/reception",
         "/players",
+        "/leaderboard",
         "/kyc",
         "/tables",
         "/kitchen",
@@ -59,7 +60,7 @@ function SidebarContent({
       return allowed.filter((item) => primary.has(item.href));
     }
     if (user.role === "RECEPTIONIST") {
-      const primary = new Set(["/reception", "/players", "/tables"]);
+      const primary = new Set(["/reception", "/players", "/leaderboard", "/tables"]);
       return allowed.filter((item) => primary.has(item.href));
     }
     return allowed;
@@ -69,11 +70,11 @@ function SidebarContent({
   const roleConfig = user ? getRoleConfig(user.role) : null;
 
   return (
-    <div className="flex h-full flex-col bg-[#F5EBDD] text-[#49363A] select-none">
+    <div className="flex h-full flex-col bg-white text-[#111827] select-none">
       {/* Brand Header */}
       <div
         className={cn(
-          "flex h-16 shrink-0 items-center border-b border-[#E8D5CF] bg-[#FFF8F0]/70 px-4",
+          "flex h-16 shrink-0 items-center border-b border-[#E5E7EB] bg-white px-4",
           collapsed ? "justify-center" : "justify-between"
         )}
       >
@@ -82,15 +83,15 @@ function SidebarContent({
           onClick={onNavigate}
           className="flex items-center gap-3 min-w-0"
         >
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#D9A0A8] bg-[#B76E79] text-white shadow-xs overflow-hidden">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#F0B8C2] bg-[#C9687A] text-white shadow-xs overflow-hidden">
             <ClubLogo iconClassName="h-4.5 w-4.5" alt={clubName} />
           </div>
           {!collapsed && (
             <div className="min-w-0 leading-tight">
-              <p className="truncate text-sm font-semibold tracking-tight text-[#49363A]">
+              <p className="truncate text-sm font-semibold tracking-tight text-[#111827]">
                 {clubName}
               </p>
-              <p className="truncate text-[11px] font-medium text-[#92505B]">
+              <p className="truncate text-[11px] font-medium text-[#A84D5F]">
                 {clubProfile.tagline}
               </p>
             </div>
@@ -102,7 +103,7 @@ function SidebarContent({
             type="button"
             onClick={toggleSidebar}
             aria-label="Collapse sidebar"
-            className="hidden lg:inline-flex h-7 w-7 items-center justify-center rounded-md text-[#806C6D] transition-colors hover:bg-[#E8C6BE]/40 hover:text-[#92505B] cursor-pointer"
+            className="hidden lg:inline-flex h-7 w-7 items-center justify-center rounded-md text-[#4B5563] transition-colors hover:bg-[#F6D8DD]/40 hover:text-[#A84D5F] cursor-pointer"
           >
             <ChevronsLeft className="h-4 w-4" />
           </button>
@@ -121,11 +122,11 @@ function SidebarContent({
           return (
             <div key={section} className="space-y-1">
               {!collapsed ? (
-                <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-widest text-[#A18B8C]">
+                <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-widest text-[#6B7280]">
                   {section}
                 </p>
               ) : (
-                <div className="mx-auto my-2 h-px w-6 bg-[#E8D5CF]" />
+                <div className="mx-auto my-2 h-px w-6 bg-[#E5E7EB]" />
               )}
 
               {items.map((item) => {
@@ -147,13 +148,13 @@ function SidebarContent({
                         ? "justify-center px-2 py-2.5"
                         : "gap-3 px-3 py-2",
                       isActive
-                        ? "bg-[#FFFCF8] text-[#92505B] border border-[#E8C6BE] shadow-[0_4px_14px_-4px_rgba(146,80,91,0.12)]"
-                        : "text-[#806C6D] border border-transparent hover:bg-[#FFF8F0]/75 hover:text-[#49363A]"
+                        ? "bg-[#FDF2F4]/65 text-[#A84D5F] border border-[#F6D8DD] shadow-[0_4px_14px_-4px_rgba(15,23,42,0.12)]"
+                        : "text-[#4B5563] border border-transparent hover:bg-[#FDF2F4]/35 hover:text-[#111827]"
                     )}
                   >
                     {isActive && (
                       <span
-                        className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r bg-[#B76E79]"
+                        className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r bg-[#C9687A]"
                         aria-hidden="true"
                       />
                     )}
@@ -163,8 +164,8 @@ function SidebarContent({
                       className={cn(
                         "h-4.5 w-4.5 shrink-0 transition-colors",
                         isActive
-                          ? "text-[#B76E79]"
-                          : "text-[#A18B8C] group-hover:text-[#92505B]"
+                          ? "text-[#C9687A]"
+                          : "text-[#6B7280] group-hover:text-[#A84D5F]"
                       )}
                     />
 
@@ -181,8 +182,8 @@ function SidebarContent({
                             className={cn(
                               "ml-auto rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums",
                               isActive
-                                ? "bg-[#B76E79] text-white"
-                                : "bg-[#E8C6BE]/60 text-[#92505B]"
+                                ? "bg-[#C9687A] text-white"
+                                : "bg-[#F6D8DD]/60 text-[#A84D5F]"
                             )}
                           >
                             {pendingMemberKycCount}
@@ -194,8 +195,8 @@ function SidebarContent({
                             className={cn(
                               "ml-auto rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums",
                               isActive
-                                ? "bg-[#B76E79] text-white"
-                                : "bg-[#E8C6BE]/60 text-[#92505B]"
+                                ? "bg-[#C9687A] text-white"
+                                : "bg-[#F6D8DD]/60 text-[#A84D5F]"
                             )}
                           >
                             {unreadNotificationsCount}
@@ -211,7 +212,7 @@ function SidebarContent({
       </nav>
 
       {/* Footer / Role Status */}
-      <div className="shrink-0 space-y-2 border-t border-[#E8D5CF] bg-[#FFF8F0]/70 p-3">
+      <div className="shrink-0 space-y-2 border-t border-[#E5E7EB] bg-white p-3">
         {collapsed ? (
           <div className="hidden lg:flex flex-col items-center gap-1.5">
             <button
@@ -219,21 +220,21 @@ function SidebarContent({
               onClick={toggleSidebar}
               aria-label="Expand sidebar"
               title="Expand sidebar"
-              className="flex h-8 w-full items-center justify-center rounded-lg text-[#806C6D] transition-colors hover:bg-[#E8C6BE]/40 hover:text-[#92505B] cursor-pointer"
+              className="flex h-8 w-full items-center justify-center rounded-lg text-[#4B5563] transition-colors hover:bg-[#F6D8DD]/40 hover:text-[#A84D5F] cursor-pointer"
             >
               <ChevronsRight className="h-4 w-4" />
             </button>
           </div>
         ) : (
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-[#E8D5CF] bg-[#FFFCF8] px-3 py-2.5">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-white px-3 py-2.5">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#B76E79]" />
-                <span className="truncate text-xs font-semibold text-[#49363A]">
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#C9687A]" />
+                <span className="truncate text-xs font-semibold text-[#111827]">
                   {roleConfig?.label ?? "Club Terminal"}
                 </span>
               </div>
-              <p className="mt-0.5 truncate text-[11px] text-[#806C6D]">
+              <p className="mt-0.5 truncate text-[11px] text-[#4B5563]">
                 {visibleItems.length} section
                 {visibleItems.length === 1 ? "" : "s"}
               </p>
@@ -255,7 +256,7 @@ export function Sidebar() {
       {/* Desktop Sidebar */}
       <aside
         className={cn(
-          "no-print hidden lg:sticky lg:top-0 lg:flex lg:h-dvh lg:flex-col lg:shrink-0 border-r border-[#E8D5CF] transition-[width] duration-200 ease-in-out",
+          "no-print hidden lg:sticky lg:top-0 lg:flex lg:h-dvh lg:flex-col lg:shrink-0 border-r border-[#E5E7EB] transition-[width] duration-200 ease-in-out",
           sidebarCollapsed ? "lg:w-[74px]" : "lg:w-64"
         )}
       >
@@ -271,7 +272,7 @@ export function Sidebar() {
           aria-label="Mobile navigation drawer"
         >
           <div
-            className="fixed inset-0 bg-[#49363A]/40 backdrop-blur-[2px]"
+            className="fixed inset-0 bg-[#111827]/40 backdrop-blur-[2px]"
             onClick={() => setMobileSidebarOpen(false)}
             aria-hidden="true"
           />
@@ -281,7 +282,7 @@ export function Sidebar() {
               type="button"
               onClick={() => setMobileSidebarOpen(false)}
               aria-label="Close navigation menu"
-              className="absolute right-3 top-4 z-20 rounded-lg p-1.5 text-[#806C6D] hover:bg-[#E8C6BE]/40 hover:text-[#49363A] cursor-pointer"
+              className="absolute right-3 top-4 z-20 rounded-lg p-1.5 text-[#4B5563] hover:bg-[#F6D8DD]/40 hover:text-[#111827] cursor-pointer"
             >
               <X className="h-4.5 w-4.5" />
             </button>

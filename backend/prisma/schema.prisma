@@ -16,6 +16,7 @@ enum UserRole {
   RECEPTIONIST
   CHIP_RUNNER
   KITCHEN_STAFF
+  LEADERBOARD
   PLAYER
 }
 
@@ -49,6 +50,28 @@ enum OrderStatus {
   COMPLETED
 }
 
+enum WaitlistStatus {
+  WAITING
+  PROMOTED
+  CANCELLED
+}
+
+enum TokenTransactionType {
+  ALLOCATION
+  MOVE_TO_TABLE
+  CHIPS_RECEIVED
+  CHIPS_RETURNED
+  CHIPS_USED
+  TRANSFER_OUT
+  TRANSFER_IN
+  REVERSAL
+}
+
+enum TableTokenSessionStatus {
+  ACTIVE
+  CLOSED
+}
+
 model User {
   id                      String                 @id @default(uuid()) @db.Uuid
   email                   String?                @unique
@@ -66,6 +89,7 @@ model User {
   tableRequests           TableRequest[]
   memberOrders            MemberOrder[]
   seatBookings            SeatBooking[]
+  waitlistEntries         TableWaitlistEntry[]
   startedAttendanceBreaks AttendanceBreak[]      @relation("AttendanceBreakStartActor")
   endedAttendanceBreaks   AttendanceBreak[]      @relation("AttendanceBreakEndActor")
   reviewedKyc             MemberKycApplication[] @relation("KycReviewer")
@@ -74,6 +98,18 @@ model User {
   checkedInSeatBooks      SeatBooking[]          @relation("SeatBookingCheckInActor")
   checkedOutTableReqs     TableRequest[]         @relation("TableCheckOutActor")
   checkedOutSeatBooks     SeatBooking[]          @relation("SeatBookingCheckOutActor")
+  tokenBalance            PlayerTokenBalance?
+  tokenAllocations        TokenAllocation[]      @relation("PlayerTokenAllocations")
+  receivedTokenAllocs     TokenAllocation[]      @relation("ReceptionistTokenAllocations")
+  dealerTokenAllocs       TokenAllocation[]      @relation("DealerTokenAllocations")
+  reconciledTokenAllocs   TokenAllocation[]      @relation("CashierTokenReconciliations")
+  tableTokenSessions      TableTokenSession[]    @relation("PlayerTableTokenSessions")
+  dealerTokenSessions     TableTokenSession[]    @relation("DealerTableTokenSessions")
+  tokenTransactions       TokenTransaction[]     @relation("PlayerTokenTransactions")
+  receptionTokenTx        TokenTransaction[]     @relation("ReceptionistTokenTransactions")
+  dealerTokenTx           TokenTransaction[]     @relation("DealerTokenTransactions")
+  cashierTokenTx          TokenTransaction[]     @relation("CashierTokenTransactions")
+  counterpartyTokenTx     TokenTransaction[]     @relation("CounterpartyTokenTransactions")
 }
 
 model OtpCode {
@@ -148,8 +184,12 @@ model ClubTable {
   updatedAt    DateTime       @updatedAt
   updatedBy    String?        @db.Uuid
   requests     TableRequest[]
-  chairs       TableChair[]
-  seatBookings SeatBooking[]
+  chairs          TableChair[]
+  seatBookings    SeatBooking[]
+  waitlistEntries TableWaitlistEntry[]
+  tokenAllocations TokenAllocation[]
+  tableTokenSessions TableTokenSession[]
+  tokenTransactions TokenTransaction[]
 }
 
 model TableChair {
@@ -184,6 +224,9 @@ model SeatBooking {
   checkOutActor   User?              @relation("SeatBookingCheckOutActor", fields: [checkedOutBy], references: [id], onDelete: SetNull)
   chairs          SeatBookingChair[]
   breaks          AttendanceBreak[]
+  tokenAllocation TokenAllocation?
+  tableTokenSession TableTokenSession?
+  tokenTransactions TokenTransaction[]
 
   @@index([userId, createdAt])
   @@index([tableId, status])
@@ -202,6 +245,25 @@ model SeatBookingChair {
 
   @@index([bookingId])
   @@index([chairId])
+}
+
+model TableWaitlistEntry {
+  id                 String         @id @default(uuid()) @db.Uuid
+  userId             String         @db.Uuid
+  tableId            String
+  zone               ZoneType
+  tableLabel         String
+  status             WaitlistStatus @default(WAITING)
+  promotedBookingId  String?        @db.Uuid
+  promotedChairLabel String?
+  createdAt          DateTime       @default(now())
+  promotedAt         DateTime?
+  cancelledAt        DateTime?
+  user               User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  table              ClubTable      @relation(fields: [tableId], references: [id], onDelete: Restrict)
+
+  @@index([tableId, status, createdAt])
+  @@index([userId, status])
 }
 
 model AttendanceBreak {
@@ -314,4 +376,101 @@ model ClubBranding {
   logoUpdatedAt DateTime?
   updatedAt     DateTime  @updatedAt
   updatedBy     String?   @db.Uuid
+}
+
+model PlayerTokenBalance {
+  userId          String   @id @db.Uuid
+  totalAllocated  Int      @default(0)
+  availableTokens Int      @default(0)
+  tokensAtTable   Int      @default(0)
+  tokensUsed      Int      @default(0)
+  tokensReturned  Int      @default(0)
+  totalAmountInr  Int      @default(0)
+  updatedAt       DateTime @updatedAt
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model TokenAllocation {
+  id                String             @id @default(uuid()) @db.Uuid
+  seatBookingId     String             @unique @db.Uuid
+  userId            String             @db.Uuid
+  tableId           String
+  tableLabel        String
+  receptionistId    String             @db.Uuid
+  dealerId          String?            @db.Uuid
+  amountInr         Int
+  conversionRateInr Int                @default(100)
+  tokensAllocated   Int
+  paymentReference  String?
+  reconciledAt      DateTime?
+  reconciledById    String?            @db.Uuid
+  note              String?
+  createdAt         DateTime           @default(now())
+  seatBooking       SeatBooking        @relation(fields: [seatBookingId], references: [id], onDelete: Restrict)
+  user              User               @relation("PlayerTokenAllocations", fields: [userId], references: [id], onDelete: Cascade)
+  table             ClubTable          @relation(fields: [tableId], references: [id], onDelete: Restrict)
+  receptionist      User               @relation("ReceptionistTokenAllocations", fields: [receptionistId], references: [id], onDelete: Restrict)
+  dealer            User?              @relation("DealerTokenAllocations", fields: [dealerId], references: [id], onDelete: SetNull)
+  reconciledBy      User?              @relation("CashierTokenReconciliations", fields: [reconciledById], references: [id], onDelete: SetNull)
+  transactions      TokenTransaction[]
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+  @@index([tableId])
+  @@index([reconciledAt])
+}
+
+model TableTokenSession {
+  id            String                  @id @default(uuid()) @db.Uuid
+  tableId       String
+  userId        String                  @db.Uuid
+  seatBookingId String                  @unique @db.Uuid
+  dealerId      String?                 @db.Uuid
+  tokensAtTable Int                     @default(0)
+  status        TableTokenSessionStatus @default(ACTIVE)
+  openedAt      DateTime                @default(now())
+  closedAt      DateTime?
+  table         ClubTable               @relation(fields: [tableId], references: [id], onDelete: Restrict)
+  user          User                    @relation("PlayerTableTokenSessions", fields: [userId], references: [id], onDelete: Cascade)
+  seatBooking   SeatBooking             @relation(fields: [seatBookingId], references: [id], onDelete: Restrict)
+  dealer        User?                   @relation("DealerTableTokenSessions", fields: [dealerId], references: [id], onDelete: SetNull)
+
+  @@index([tableId, status])
+  @@index([userId, status])
+}
+
+model TokenTransaction {
+  id                 String               @id @default(uuid()) @db.Uuid
+  userId             String               @db.Uuid
+  seatBookingId      String?              @db.Uuid
+  allocationId       String?              @db.Uuid
+  tableId            String?
+  tableLabel         String?
+  receptionistId     String?              @db.Uuid
+  dealerId           String?              @db.Uuid
+  cashierId          String?              @db.Uuid
+  counterpartyUserId String?              @db.Uuid
+  reversalOfId       String?              @unique @db.Uuid
+  type               TokenTransactionType
+  quantity           Int
+  amountInr          Int                  @default(0)
+  source             String?
+  note               String?
+  createdAt          DateTime             @default(now())
+  user               User                 @relation("PlayerTokenTransactions", fields: [userId], references: [id], onDelete: Cascade)
+  seatBooking        SeatBooking?         @relation(fields: [seatBookingId], references: [id], onDelete: SetNull)
+  allocation         TokenAllocation?     @relation(fields: [allocationId], references: [id], onDelete: SetNull)
+  table              ClubTable?           @relation(fields: [tableId], references: [id], onDelete: SetNull)
+  receptionist       User?                @relation("ReceptionistTokenTransactions", fields: [receptionistId], references: [id], onDelete: SetNull)
+  dealer             User?                @relation("DealerTokenTransactions", fields: [dealerId], references: [id], onDelete: SetNull)
+  cashier            User?                @relation("CashierTokenTransactions", fields: [cashierId], references: [id], onDelete: SetNull)
+  counterpartyUser   User?                @relation("CounterpartyTokenTransactions", fields: [counterpartyUserId], references: [id], onDelete: SetNull)
+  reversalOf         TokenTransaction?    @relation("TokenTransactionReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
+  reversedBy         TokenTransaction?    @relation("TokenTransactionReversal")
+
+  @@index([userId, createdAt])
+  @@index([tableId, createdAt])
+  @@index([allocationId])
+  @@index([type, createdAt])
+  @@index([createdAt])
 }

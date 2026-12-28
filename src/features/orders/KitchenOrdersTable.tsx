@@ -78,12 +78,12 @@ function formatCompletedStamp(iso: string) {
 
 function actionButtonClass(status: MemberOrder["status"]) {
   if (status === "NEW") {
-    return "bg-[#92505B] hover:bg-[#7A3F49] border-[#92505B] text-white";
+    return "bg-[#A84D5F] hover:bg-[#8F3D4E] border-[#A84D5F] text-white";
   }
   if (status === "PREPARING") {
-    return "bg-[#B76E79] hover:bg-[#92505B] border-[#B76E79] text-white";
+    return "bg-[#C9687A] hover:bg-[#A84D5F] border-[#C9687A] text-white";
   }
-  return "bg-[#92505B] hover:bg-[#92505B] border-[#92505B] text-white";
+  return "bg-[#A84D5F] hover:bg-[#A84D5F] border-[#A84D5F] text-white";
 }
 
 function summarizeItems(order: MemberOrder) {
@@ -152,7 +152,7 @@ export function KitchenOrdersTable({
           checked={allVisibleSelected}
           disabled={selectableVisible.length === 0}
           onChange={(e) => onToggleSelectAllVisible(e.target.checked)}
-          className="h-4 w-4 rounded border-[#D9A0A8] accent-[#B76E79] cursor-pointer"
+          className="h-4 w-4 rounded border-[#F0B8C2] accent-[#C9687A] cursor-pointer"
         />
       ),
       render: (row) => (
@@ -163,7 +163,7 @@ export function KitchenOrdersTable({
           disabled={row.status === "COMPLETED"}
           onClick={(e) => e.stopPropagation()}
           onChange={() => onToggleSelect(row.id)}
-          className="h-4 w-4 rounded border-[#D9A0A8] accent-[#B76E79] cursor-pointer disabled:opacity-40"
+          className="h-4 w-4 rounded border-[#F0B8C2] accent-[#C9687A] cursor-pointer disabled:opacity-40"
         />
       ),
     });
@@ -173,10 +173,10 @@ export function KitchenOrdersTable({
     {
       key: "ticket",
       header: "Order",
-      width: "84px",
+      width: "72px",
       sortable: true,
       render: (row) => (
-        <span className="font-mono text-xs font-bold text-[#92505B] whitespace-nowrap">
+        <span className="font-mono text-xs font-bold text-[#A84D5F] whitespace-nowrap">
           {formatTicketNumber(row)}
         </span>
       ),
@@ -184,7 +184,7 @@ export function KitchenOrdersTable({
     {
       key: "guest",
       header: "Guest",
-      width: "215px",
+      width: "180px",
       sortable: true,
       render: (row) => (
         <div className="flex min-w-0 items-center gap-2.5">
@@ -195,10 +195,10 @@ export function KitchenOrdersTable({
             rounded="lg"
           />
           <div className="min-w-0">
-            <p className="truncate font-semibold text-[#49363A]">
+            <p className="truncate font-semibold text-[#111827]">
               {row.customer_name}
             </p>
-            <p className="truncate font-mono text-[11px] text-[#806C6D]">
+            <p className="truncate font-mono text-[11px] text-[#4B5563]">
               {row.customer_phone || "Member"}
             </p>
           </div>
@@ -208,23 +208,23 @@ export function KitchenOrdersTable({
     {
       key: "table",
       header: "Table / Seat",
-      width: "165px",
+      width: "136px",
       sortable: true,
       render: (row) => {
         const parts = parseTableParts(row.table_label);
         return (
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="rounded-md bg-[#F5EBDD] px-2 py-0.5 font-mono text-[11px] font-bold text-[#92505B] whitespace-nowrap">
+              <span className="rounded-md bg-[#FDF2F4] px-2 py-0.5 font-mono text-[11px] font-bold text-[#A84D5F] whitespace-nowrap">
                 {parts.code}
               </span>
               {row.zone === "VIP" && (
-                <span className="rounded bg-[#92505B] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white">
+                <span className="rounded bg-[#A84D5F] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white">
                   VIP
                 </span>
               )}
             </div>
-            <p className="mt-0.5 truncate text-[11px] text-[#806C6D]">
+            <p className="mt-0.5 truncate text-[11px] text-[#4B5563]">
               {row.seat_label || parts.name || "Standard"}
             </p>
           </div>
@@ -239,21 +239,21 @@ export function KitchenOrdersTable({
         return (
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <p className="truncate text-sm font-medium text-[#49363A]">
+              <p className="truncate text-sm font-medium text-[#111827]">
                 {summary.primary}
               </p>
               {summary.extraCount > 0 && (
-                <span className="shrink-0 rounded-full border border-[#E8D5CF] bg-[#FFF8F0] px-1.5 py-0.5 text-[10px] font-semibold text-[#806C6D]">
+                <span className="shrink-0 rounded-full border border-[#E5E7EB] bg-[#F8FAFC] px-1.5 py-0.5 text-[10px] font-semibold text-[#4B5563]">
                   +{summary.extraCount}
                 </span>
               )}
             </div>
             <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px]">
-              <span className="text-[#806C6D] tabular-nums">
+              <span className="text-[#4B5563] tabular-nums">
                 {summary.totalQty} {summary.totalQty === 1 ? "unit" : "units"}
               </span>
               {row.note && (
-                <span className="inline-flex items-center gap-0.5 rounded bg-[#FDF2F4] px-1.5 py-0.5 text-[10px] font-semibold text-[#92505B]">
+                <span className="inline-flex items-center gap-0.5 rounded bg-[#FDF2F4] px-1.5 py-0.5 text-[10px] font-semibold text-[#A84D5F]">
                   <StickyNote className="h-2.5 w-2.5" />
                   Note
                 </span>
@@ -266,7 +266,7 @@ export function KitchenOrdersTable({
     {
       key: "status",
       header: "Status",
-      width: "118px",
+      width: "104px",
       sortable: true,
       render: (row) => (
         <StatusBadge
@@ -278,7 +278,7 @@ export function KitchenOrdersTable({
     {
       key: "createdAt",
       header: isCompletedTab ? "Completed" : "Wait",
-      width: "96px",
+      width: "84px",
       sortable: true,
       render: (row) => {
         if (row.status === "COMPLETED") {
@@ -286,10 +286,10 @@ export function KitchenOrdersTable({
           if (typeof stamp === "string") return stamp;
           return (
             <div className="whitespace-nowrap">
-              <p className="font-mono text-xs font-medium text-[#49363A] tabular-nums">
+              <p className="font-mono text-xs font-medium text-[#111827] tabular-nums">
                 {stamp.time}
               </p>
-              <p className="font-mono text-[10px] text-[#A18B8C] tabular-nums">
+              <p className="font-mono text-[10px] text-[#6B7280] tabular-nums">
                 {stamp.day}
               </p>
             </div>
@@ -305,8 +305,8 @@ export function KitchenOrdersTable({
               urgent
                 ? "text-[#A94452]"
                 : warn
-                  ? "text-[#92505B]"
-                  : "text-[#806C6D]"
+                  ? "text-[#A84D5F]"
+                  : "text-[#4B5563]"
             }`}
           >
             {urgent && <AlertTriangle className="h-3 w-3 shrink-0" />}
@@ -318,7 +318,7 @@ export function KitchenOrdersTable({
     {
       key: "actions",
       header: "Action",
-      width: "120px",
+      width: "102px",
       align: "right",
       render: (row) => {
         const nextStatus = nextOrderStatus(row.status);
@@ -368,10 +368,10 @@ export function KitchenOrdersTable({
     <div className="flex w-full flex-col gap-3">
       {toolbar}
       {!isCompletedTab && selectedIds.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#D9A0A8] bg-[#F5EBDD] px-3 py-2 text-xs">
-          <span className="font-semibold text-[#49363A]">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#F0B8C2] bg-[#FDF2F4] px-3 py-2 text-xs">
+          <span className="font-semibold text-[#111827]">
             {selectedIds.length} selected
-            <span className="ml-2 font-normal text-[#806C6D]">
+            <span className="ml-2 font-normal text-[#4B5563]">
               ({[
                 selectedNewCount > 0 ? `${selectedNewCount} New` : null,
                 selectedPrepCount > 0 ? `${selectedPrepCount} Preparing` : null,
@@ -422,7 +422,7 @@ export function KitchenOrdersTable({
   );
 
   const mobileRows = (
-    <div className="divide-y divide-[#E8D5CF]/80">
+    <div className="divide-y divide-[#E5E7EB]/80">
       {orders.map((row) => {
         const parts = parseTableParts(row.table_label);
         const summary = summarizeItems(row);
@@ -435,7 +435,7 @@ export function KitchenOrdersTable({
           <div
             key={row.id}
             onClick={() => onSelectOrder(row)}
-            className={`flex items-center gap-3 px-4 py-3 transition hover:bg-[#F5EBDD]/50 cursor-pointer ${
+            className={`flex items-center gap-3 px-4 py-3 transition hover:bg-[#FDF2F4]/50 cursor-pointer ${
               urgent ? "border-l-2 border-l-[#A94452] bg-[#FDF2F4]/40" : ""
             }`}
           >
@@ -448,10 +448,10 @@ export function KitchenOrdersTable({
 
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-mono text-xs font-bold text-[#92505B]">
+                <span className="font-mono text-xs font-bold text-[#A84D5F]">
                   {formatTicketNumber(row)}
                 </span>
-                <span className="rounded bg-[#F5EBDD] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#92505B]">
+                <span className="rounded bg-[#FDF2F4] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#A84D5F]">
                   {parts.code}
                 </span>
                 <StatusBadge
@@ -459,14 +459,14 @@ export function KitchenOrdersTable({
                   variant={ORDER_STATUS_VARIANTS[row.status]}
                 />
               </div>
-              <p className="truncate text-xs font-semibold text-[#49363A]">
+              <p className="truncate text-xs font-semibold text-[#111827]">
                 {row.customer_name} ·{" "}
-                <span className="font-normal text-[#806C6D]">
+                <span className="font-normal text-[#4B5563]">
                   {summary.primary}
                   {summary.extraCount > 0 ? ` +${summary.extraCount}` : ""}
                 </span>
               </p>
-              <div className="flex items-center gap-2 font-mono text-[11px] text-[#806C6D]">
+              <div className="flex items-center gap-2 font-mono text-[11px] text-[#4B5563]">
                 <span>
                   {summary.totalQty} {summary.totalQty === 1 ? "unit" : "units"}
                 </span>
@@ -482,7 +482,7 @@ export function KitchenOrdersTable({
                     : formatAgeLabel(row.created_at, nowMs)}
                 </span>
                 {row.note && (
-                  <span className="rounded bg-[#FDF2F4] px-1 py-0.5 text-[10px] font-semibold text-[#92505B]">
+                  <span className="rounded bg-[#FDF2F4] px-1 py-0.5 text-[10px] font-semibold text-[#A84D5F]">
                     Note
                   </span>
                 )}
@@ -534,7 +534,7 @@ export function KitchenOrdersTable({
           totalItems={total}
           page={page}
           pageSize={pageSize}
-          pageSizeOptions={[10, 25, 50]}
+          pageSizeOptions={[15, 30, 50]}
           itemLabel="orders"
           onPageChange={onPageChange}
           onPageSizeChange={onPageSizeChange}

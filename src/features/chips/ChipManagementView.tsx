@@ -155,7 +155,7 @@ export function ChipManagementView() {
             >
               {meta.label}
             </span>
-            <span className="text-xs text-[#806C6D]">{r.chipColor}</span>
+            <span className="text-xs text-[#4B5563]">{r.chipColor}</span>
           </div>
         );
       },
@@ -165,7 +165,7 @@ export function ChipManagementView() {
       header: "Available Quantity",
       align: "right",
       render: (r) => (
-        <span className="font-mono text-xs font-semibold text-[#49363A] tabular-nums">
+        <span className="font-mono text-xs font-semibold text-[#111827] tabular-nums">
           {formatNumber(r.availableQty)}
         </span>
       ),
@@ -175,7 +175,7 @@ export function ChipManagementView() {
       header: "Total Chip Value",
       align: "right",
       render: (r) => (
-        <span className="font-mono text-xs font-semibold text-[#92505B] tabular-nums">
+        <span className="font-mono text-xs font-semibold text-[#A84D5F] tabular-nums">
           {formatINR(r.availableQty * r.denomination)}
         </span>
       ),
@@ -186,10 +186,10 @@ export function ChipManagementView() {
       align: "right",
       render: (r) => (
         <div className="text-right">
-          <p className="font-mono text-xs font-medium text-[#49363A] tabular-nums">
+          <p className="font-mono text-xs font-medium text-[#111827] tabular-nums">
             {formatNumber(r.issuedQty)}
           </p>
-          <p className="font-mono text-[11px] text-[#806C6D] tabular-nums">
+          <p className="font-mono text-[11px] text-[#4B5563] tabular-nums">
             {formatINR(r.issuedQty * r.denomination)}
           </p>
         </div>
@@ -201,10 +201,10 @@ export function ChipManagementView() {
       align: "right",
       render: (r) => (
         <div className="text-right">
-          <p className="font-mono text-xs font-medium text-[#49363A] tabular-nums">
+          <p className="font-mono text-xs font-medium text-[#111827] tabular-nums">
             {formatNumber(r.returnedQty)}
           </p>
-          <p className="font-mono text-[11px] text-[#806C6D] tabular-nums">
+          <p className="font-mono text-[11px] text-[#4B5563] tabular-nums">
             {formatINR(r.returnedQty * r.denomination)}
           </p>
         </div>
@@ -218,10 +218,10 @@ export function ChipManagementView() {
         const p = pendingByDenom[r.denomination];
         return (
           <div className="text-right">
-            <p className="font-mono text-xs font-medium text-[#92505B] tabular-nums">
+            <p className="font-mono text-xs font-medium text-[#A84D5F] tabular-nums">
               {formatNumber(p.qty)} chips
             </p>
-            <p className="font-mono text-[11px] text-[#806C6D] tabular-nums">
+            <p className="font-mono text-[11px] text-[#4B5563] tabular-nums">
               {formatINR(p.value)}
             </p>
           </div>
@@ -236,10 +236,10 @@ export function ChipManagementView() {
       header: "Request ID",
       render: (r) => (
         <div>
-          <p className="font-mono text-xs font-semibold text-[#92505B]">
+          <p className="font-mono text-xs font-semibold text-[#A84D5F]">
             {r.id}
           </p>
-          <p className="font-mono text-[11px] text-[#A18B8C]">
+          <p className="font-mono text-[11px] text-[#6B7280]">
             {r.requestedAt}
           </p>
         </div>
@@ -250,11 +250,11 @@ export function ChipManagementView() {
       header: "Player & Seat",
       render: (r) => (
         <div>
-          <p className="text-xs font-semibold text-[#49363A]">
+          <p className="text-xs font-semibold text-[#111827]">
             {r.playerName}{" "}
-            <span className="font-mono text-[#806C6D]">({r.playerId})</span>
+            <span className="font-mono text-[#4B5563]">({r.playerId})</span>
           </p>
-          <p className="text-[11px] text-[#806C6D]">
+          <p className="text-[11px] text-[#4B5563]">
             Table #{r.tableNumber} · {r.tableName} · Seat {r.seatNumber}
           </p>
         </div>
@@ -266,10 +266,10 @@ export function ChipManagementView() {
       align: "right",
       render: (r) => (
         <div className="text-right">
-          <p className="font-mono text-xs font-bold text-[#49363A] tabular-nums">
+          <p className="font-mono text-xs font-bold text-[#111827] tabular-nums">
             {formatINR(r.totalValue)}
           </p>
-          <p className="font-mono text-[11px] text-[#806C6D] tabular-nums">
+          <p className="font-mono text-[11px] text-[#4B5563] tabular-nums">
             {r.quantity} × {formatINR(r.denomination)}
           </p>
         </div>
@@ -281,15 +281,15 @@ export function ChipManagementView() {
       render: (r) =>
         r.paymentMethod ? (
           <div>
-            <p className="text-xs font-medium text-[#49363A]">
+            <p className="text-xs font-medium text-[#111827]">
               {r.paymentMethod}
             </p>
-            <p className="font-mono text-[11px] text-[#806C6D]">
+            <p className="font-mono text-[11px] text-[#4B5563]">
               {r.paymentReference}
             </p>
           </div>
         ) : (
-          <span className="text-xs text-[#A18B8C]">Awaiting Cashier</span>
+          <span className="text-xs text-[#6B7280]">Awaiting Cashier</span>
         ),
     },
     {
@@ -310,7 +310,7 @@ export function ChipManagementView() {
             <Button
               variant="primary"
               size="sm"
-              leftIcon={<CheckCircle2 className="h-3.5 w-3.5 text-[#B76E79]" />}
+              leftIcon={<CheckCircle2 className="h-3.5 w-3.5 text-[#C9687A]" />}
               onClick={() => setReceiptTarget(r)}
             >
               Confirm Receipt
@@ -456,42 +456,42 @@ export function ChipManagementView() {
                   >
                     {meta.label}
                   </span>
-                  <span className="text-[11px] text-[#806C6D]">
+                  <span className="text-[11px] text-[#4B5563]">
                     {item.chipColor}
                   </span>
                 </div>
 
                 <div>
-                  <p className="text-[11px] uppercase tracking-wider text-[#806C6D]">
+                  <p className="text-[11px] uppercase tracking-wider text-[#4B5563]">
                     Total Chip Value
                   </p>
-                  <p className="font-mono text-xl font-bold text-[#49363A] tabular-nums">
+                  <p className="font-mono text-xl font-bold text-[#111827] tabular-nums">
                     {formatINR(item.availableQty * item.denomination)}
                   </p>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 border-t border-[#F5EBDD] pt-2.5 text-xs tabular-nums">
+                <div className="grid grid-cols-2 gap-2 border-t border-[#FDF2F4] pt-2.5 text-xs tabular-nums">
                   <div>
-                    <p className="text-[11px] text-[#806C6D]">Available</p>
-                    <p className="font-mono font-semibold text-[#49363A]">
+                    <p className="text-[11px] text-[#4B5563]">Available</p>
+                    <p className="font-mono font-semibold text-[#111827]">
                       {formatNumber(item.availableQty)}
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] text-[#806C6D]">Issued</p>
-                    <p className="font-mono font-semibold text-[#49363A]">
+                    <p className="text-[11px] text-[#4B5563]">Issued</p>
+                    <p className="font-mono font-semibold text-[#111827]">
                       {formatNumber(item.issuedQty)}
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] text-[#806C6D]">Returned</p>
-                    <p className="font-mono font-semibold text-[#92505B]">
+                    <p className="text-[11px] text-[#4B5563]">Returned</p>
+                    <p className="font-mono font-semibold text-[#A84D5F]">
                       {formatNumber(item.returnedQty)}
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] text-[#806C6D]">Pending</p>
-                    <p className="font-mono font-semibold text-[#92505B]">
+                    <p className="text-[11px] text-[#4B5563]">Pending</p>
+                    <p className="font-mono font-semibold text-[#A84D5F]">
                       {formatNumber(pending.qty)}
                     </p>
                   </div>
@@ -509,10 +509,10 @@ export function ChipManagementView() {
         keyExtractor={(r) => String(r.denomination)}
         toolbar={
           <div>
-            <h2 className="text-sm font-semibold text-[#49363A]">
+            <h2 className="text-sm font-semibold text-[#111827]">
               Denomination-Wise Vault Ledger
             </h2>
-            <p className="text-xs text-[#806C6D]">
+            <p className="text-xs text-[#4B5563]">
               Live vault counts automatically updated when player chip handovers complete
             </p>
           </div>
@@ -529,10 +529,10 @@ export function ChipManagementView() {
         toolbar={
           <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="text-sm font-semibold text-[#49363A]">
+              <h2 className="text-sm font-semibold text-[#111827]">
                 Chip Requests & Floor Handover Queue
               </h2>
-              <p className="text-xs text-[#806C6D]">
+              <p className="text-xs text-[#4B5563]">
                 Confirm receipt from Cashier, then confirm player handover at table
               </p>
             </div>

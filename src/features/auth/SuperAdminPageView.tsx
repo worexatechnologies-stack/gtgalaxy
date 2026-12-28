@@ -6,8 +6,10 @@ import {
   ArrowRight,
   CheckCircle2,
   Coffee,
+  Coins,
   Grid2x2,
   RefreshCw,
+  Spade,
   UserCheck,
   Users,
 } from "lucide-react";
@@ -122,16 +124,30 @@ export function SuperAdminPageView() {
         "Track complimentary food & drink orders and upload dish photos.",
       icon: Coffee,
     },
+    {
+      href: "/dealer",
+      title: "Dealer Token Management",
+      description:
+        "Monitor checked-in player token balances, table totals, and game movements.",
+      icon: Spade,
+    },
+    {
+      href: "/cashier",
+      title: "Cashier Token Monitoring",
+      description:
+        "Review daily token summary, player allocations, and payment reconciliation.",
+      icon: Coins,
+    },
   ];
 
   return (
     <main className="mx-auto w-full max-w-6xl space-y-6 pb-8">
-      <div className="flex flex-col gap-3 border-b border-[#E8D5CF] pb-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-3 border-b border-[#E5E7EB] pb-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-[#49363A] sm:text-2xl">
+          <h1 className="text-xl font-semibold tracking-tight text-[#111827] sm:text-2xl">
             Club Overview
           </h1>
-          <p className="mt-1 text-sm text-[#806C6D]">
+          <p className="mt-1 text-sm text-[#4B5563]">
             One clean hub for guest check-in, members, tables, and complimentary food.
           </p>
         </div>
@@ -182,7 +198,7 @@ export function SuperAdminPageView() {
         />
       </section>
 
-      <AttendanceLeaderboard />
+      <AttendanceLeaderboard compact />
 
       <section className="grid gap-4 sm:grid-cols-2">
         {shortcuts.map((item) => {
@@ -191,22 +207,22 @@ export function SuperAdminPageView() {
             <Link
               key={item.href}
               href={item.href}
-              className="group flex items-start justify-between gap-4 rounded-2xl border border-[#E8D5CF] bg-[#FFFCF8] p-5 shadow-[0_6px_22px_-10px_rgba(146,80,91,0.12)] transition hover:-translate-y-0.5 hover:border-[#B76E79]"
+              className="group flex items-start justify-between gap-4 rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-[0_6px_22px_-10px_rgba(15,23,42,0.12)] transition hover:-translate-y-0.5 hover:border-[#C9687A]"
             >
               <div className="flex items-start gap-3.5">
-                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#F5EBDD] text-[#92505B] transition group-hover:bg-[#B76E79] group-hover:text-white">
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#FDF2F4] text-[#A84D5F] transition group-hover:bg-[#C9687A] group-hover:text-white">
                   <Icon className="h-5 w-5" />
                 </span>
                 <div>
-                  <h2 className="text-base font-semibold text-[#49363A]">
+                  <h2 className="text-base font-semibold text-[#111827]">
                     {item.title}
                   </h2>
-                  <p className="mt-1 text-xs leading-relaxed text-[#806C6D]">
+                  <p className="mt-1 text-xs leading-relaxed text-[#4B5563]">
                     {item.description}
                   </p>
                 </div>
               </div>
-              <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-[#B76E79] transition-transform group-hover:translate-x-0.5" />
+              <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-[#C9687A] transition-transform group-hover:translate-x-0.5" />
             </Link>
           );
         })}

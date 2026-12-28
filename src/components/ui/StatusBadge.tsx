@@ -11,21 +11,21 @@ export interface StatusBadgeProps {
 }
 
 const variantClasses: Record<StatusVariant, string> = {
-  success: "bg-[#F5EBDD] text-[#92505B] border-[#D9A0A8]",
-  warning: "bg-[#E8C6BE]/45 text-[#49363A] border-[#D9A0A8]",
-  danger: "bg-[#FDF2F3] text-[#92505B] border-[#D9A0A8]",
-  info: "bg-[#FFF8F0] text-[#806C6D] border-[#E8C6BE]",
-  neutral: "bg-[#F5EBDD] text-[#806C6D] border-[#E8D5CF]",
-  gold: "bg-[#E8C6BE]/45 text-[#92505B] border-[#D9A0A8]",
+  success: "bg-emerald-50 text-emerald-800 border-emerald-200",
+  warning: "bg-amber-50 text-amber-800 border-amber-200",
+  danger: "bg-red-50 text-red-700 border-red-200",
+  info: "bg-slate-50 text-slate-700 border-slate-200",
+  neutral: "bg-gray-50 text-gray-600 border-gray-200",
+  gold: "bg-amber-50 text-amber-900 border-amber-300",
 };
 
 const dotClasses: Record<StatusVariant, string> = {
-  success: "bg-[#B76E79]",
-  warning: "bg-[#92505B]",
-  danger: "bg-[#A94452]",
-  info: "bg-[#B76E79]",
-  neutral: "bg-[#A18B8C]",
-  gold: "bg-[#B76E79]",
+  success: "bg-emerald-600",
+  warning: "bg-amber-500",
+  danger: "bg-red-600",
+  info: "bg-slate-500",
+  neutral: "bg-gray-400",
+  gold: "bg-amber-600",
 };
 
 export function StatusBadge({

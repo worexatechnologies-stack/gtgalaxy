@@ -3,12 +3,25 @@
 import * as React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useBrandingStore } from "@/store/useBrandingStore";
+import { SmoothScrollProvider } from "@/components/layout/SmoothScrollProvider";
 
 declare global {
   interface Window {
     __pokerRealtimeConnected?: boolean;
   }
 }
+
+const LEGACY_STORAGE_KEYS = [
+  "poker-club-players-storage",
+  "poker-club-staff-workflow-v1",
+  "poker-club-employees-storage",
+  "poker-club-chips-cashier-storage",
+  "poker-club-operations-storage",
+  "poker-club-dealer-runner-storage",
+  "poker-club-settlements-storage",
+  "poker-club-notifications-storage",
+  "poker-club-settings-storage",
+] as const;
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = React.useState(
@@ -22,14 +35,26 @@ export function Providers({ children }: { children: React.ReactNode }) {
   );
 
   React.useEffect(() => {
+    try {
+      for (const key of LEGACY_STORAGE_KEYS) {
+        window.localStorage.removeItem(key);
+      }
+    } catch {
+      // Ignore storage access errors in restricted browsing modes
+    }
+
     void useBrandingStore.getState().fetchBranding();
 
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const developmentBackend =
-      process.env.NODE_ENV === "development"
+    const isLocalSplitPorts =
+      (window.location.hostname === "localhost" ||
+        window.location.hostname === "127.0.0.1") &&
+      window.location.port === "3001";
+    const realtimeBase =
+      process.env.NODE_ENV === "development" || isLocalSplitPorts
         ? `${protocol}//${window.location.hostname}:4001`
         : window.location.origin.replace(/^http/, "ws");
-    const host = `${developmentBackend}/api/events`;
+    const host = `${realtimeBase}/api/events`;
     let socket: WebSocket | null = null;
     let retryTimer = 0;
     let retryDelay = 1000;
@@ -99,6 +124,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
   }, [queryClient]);
 
   return (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <SmoothScrollProvider>{children}</SmoothScrollProvider>
+    </QueryClientProvider>
   );
 }

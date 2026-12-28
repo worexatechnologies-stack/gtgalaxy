@@ -1,7 +1,6 @@
 "use client";
 
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
 import type {
   ChipRunnerVerificationEntry,
   ChipWorkflowTransaction,
@@ -111,13 +110,11 @@ export function computeCountsTotal(counts: DenominationCounts): number {
   );
 }
 
-export const useDealerRunnerStore = create<DealerRunnerState>()(
-  persist(
-    (set, get) => ({
+export const useDealerRunnerStore = create<DealerRunnerState>()((set, get) => ({
       sessions: INITIAL_DEALER_SESSIONS,
       activityHistory: INITIAL_DEALER_ACTIVITY,
       runnerVerifications: INITIAL_RUNNER_VERIFICATIONS,
-      hasHydrated: false,
+      hasHydrated: true,
       setHasHydrated: (hydrated) => set({ hasHydrated: hydrated }),
 
       startPlayerSession: ({
@@ -485,23 +482,4 @@ export const useDealerRunnerStore = create<DealerRunnerState>()(
           activityHistory: INITIAL_DEALER_ACTIVITY,
           runnerVerifications: INITIAL_RUNNER_VERIFICATIONS,
         }),
-    }),
-    {
-      name: "poker-club-dealer-runner-storage",
-      version: 2,
-      migrate: () => ({
-        sessions: [],
-        activityHistory: [],
-        runnerVerifications: [],
-      }),
-      partialize: (state) => ({
-        sessions: state.sessions,
-        activityHistory: state.activityHistory,
-        runnerVerifications: state.runnerVerifications,
-      }),
-      onRehydrateStorage: () => (state) => {
-        state?.setHasHydrated(true);
-      },
-    }
-  )
-);
+    }));

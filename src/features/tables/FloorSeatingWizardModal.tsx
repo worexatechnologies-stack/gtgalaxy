@@ -228,7 +228,7 @@ function FloorSeatingWizardBody({
   return (
     <div className="space-y-5">
       {/* 5-Step Progress Indicator */}
-      <div className="grid grid-cols-5 gap-1.5 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/70 p-2">
+      <div className="grid grid-cols-5 gap-1.5 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/70 p-2">
         {stepLabels.map((s) => {
           const isCurrent = step === s.num;
           const isCompleted = step > s.num;
@@ -238,10 +238,10 @@ function FloorSeatingWizardBody({
               className={cn(
                 "flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-medium transition-colors",
                 isCurrent
-                  ? "bg-[#92505B] text-white"
+                  ? "bg-[#A84D5F] text-white"
                   : isCompleted
-                    ? "bg-[#F5EBDD] text-[#92505B]"
-                    : "text-[#806C6D]"
+                    ? "bg-[#FDF2F4] text-[#A84D5F]"
+                    : "text-[#4B5563]"
               )}
             >
               <span className="font-mono font-bold">{s.num}.</span>
@@ -269,7 +269,7 @@ function FloorSeatingWizardBody({
             />
           ) : (
             <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-[#806C6D]">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#4B5563]">
                 Select Waiting Player from Lounge ({waitingEntries.length})
               </p>
               <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
@@ -283,18 +283,18 @@ function FloorSeatingWizardBody({
                       className={cn(
                         "flex w-full items-center justify-between gap-3 rounded-xl border p-3.5 text-left transition-all cursor-pointer",
                         isSelected
-                          ? "border-[#92505B] bg-[#F5EBDD]/80 ring-1 ring-[#92505B]/20"
-                          : "border-[#E8C6BE] bg-[#FDF2F3] hover:border-[#D9A0A8]"
+                          ? "border-[#A84D5F] bg-[#FDF2F4]/80 ring-1 ring-[#A84D5F]/20"
+                          : "border-[#F6D8DD] bg-[#FEF2F2] hover:border-[#F0B8C2]"
                       )}
                     >
                       <div>
-                        <p className="text-sm font-semibold text-[#49363A]">
+                        <p className="text-sm font-semibold text-[#111827]">
                           {entry.playerName}{" "}
-                          <span className="font-mono text-xs text-[#806C6D]">
+                          <span className="font-mono text-xs text-[#4B5563]">
                             ({entry.playerId})
                           </span>
                         </p>
-                        <p className="text-xs text-[#806C6D]">
+                        <p className="text-xs text-[#4B5563]">
                           {entry.preferredGame} · Entered {entry.entryDateDisplay}
                         </p>
                       </div>
@@ -305,7 +305,7 @@ function FloorSeatingWizardBody({
               </div>
 
               {doubleSeatCheck.seated && (
-                <div className="flex items-center gap-2 rounded-lg border border-[#E8C6BE] bg-[#FDF2F3] p-3 text-xs text-[#92505B]">
+                <div className="flex items-center gap-2 rounded-lg border border-[#F6D8DD] bg-[#FEF2F2] p-3 text-xs text-[#A84D5F]">
                   <AlertCircle className="h-4 w-4 shrink-0" />
                   <span>
                     Player already seated at {doubleSeatCheck.tableName} (Seat{" "}
@@ -316,7 +316,7 @@ function FloorSeatingWizardBody({
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2 border-t border-[#E8D5CF] pt-4">
+          <div className="flex items-center justify-end gap-2 border-t border-[#E5E7EB] pt-4">
             <Button variant="outline" onClick={onClose}>
               Cancel
             </Button>
@@ -334,7 +334,7 @@ function FloorSeatingWizardBody({
       {/* STEP 2: Select Available Table */}
       {step === 2 && (
         <div className="space-y-4">
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#806C6D]">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#4B5563]">
             Select Table with Available Seats
           </p>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -356,18 +356,18 @@ function FloorSeatingWizardBody({
                   className={cn(
                     "flex flex-col justify-between rounded-xl border p-3.5 text-left transition-all",
                     disabled
-                      ? "border-[#E8D5CF] bg-[#F5EBDD] opacity-60 cursor-not-allowed"
+                      ? "border-[#E5E7EB] bg-[#FDF2F4] opacity-60 cursor-not-allowed"
                       : isSelected
-                        ? "border-[#92505B] bg-[#F5EBDD]/80 ring-1 ring-[#92505B]/20 cursor-pointer"
-                        : "border-[#E8C6BE] bg-[#FDF2F3] hover:border-[#D9A0A8] cursor-pointer"
+                        ? "border-[#A84D5F] bg-[#FDF2F4]/80 ring-1 ring-[#A84D5F]/20 cursor-pointer"
+                        : "border-[#F6D8DD] bg-[#FEF2F2] hover:border-[#F0B8C2] cursor-pointer"
                   )}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <p className="text-xs font-semibold text-[#49363A]">
+                      <p className="text-xs font-semibold text-[#111827]">
                         Table #{t.tableNumber} · {t.tableName}
                       </p>
-                      <p className="text-[11px] text-[#806C6D]">
+                      <p className="text-[11px] text-[#4B5563]">
                         {t.gameType} ·{" "}
                         <span className="font-mono">{t.stakes}</span>
                       </p>
@@ -378,7 +378,7 @@ function FloorSeatingWizardBody({
                       dot={false}
                     />
                   </div>
-                  <p className="mt-2 font-mono text-[11px] text-[#806C6D]">
+                  <p className="mt-2 font-mono text-[11px] text-[#4B5563]">
                     {occupiedCount} / {t.maxSeats} occupied
                   </p>
                 </button>
@@ -386,7 +386,7 @@ function FloorSeatingWizardBody({
             })}
           </div>
 
-          <div className="flex items-center justify-between border-t border-[#E8D5CF] pt-4">
+          <div className="flex items-center justify-between border-t border-[#E5E7EB] pt-4">
             <Button variant="outline" onClick={() => setStep(1)}>
               Back
             </Button>
@@ -405,10 +405,10 @@ function FloorSeatingWizardBody({
       {step === 3 && selectedTable && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#806C6D]">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#4B5563]">
               Pick an Available Seat · Table #{selectedTable.tableNumber}
             </p>
-            <span className="text-xs font-medium text-[#49363A]">
+            <span className="text-xs font-medium text-[#111827]">
               {selectedSeatNumber
                 ? `Seat ${selectedSeatNumber} selected`
                 : "Select a seat"}
@@ -433,19 +433,19 @@ function FloorSeatingWizardBody({
                   className={cn(
                     "flex flex-col items-center justify-center rounded-xl border px-2 py-3 text-center transition-all",
                     !isAvailable
-                      ? "border-[#E8D5CF] bg-[#F5EBDD] text-[#A18B8C] cursor-not-allowed"
+                      ? "border-[#E5E7EB] bg-[#FDF2F4] text-[#6B7280] cursor-not-allowed"
                       : isSelected
-                        ? "border-[#B76E79] bg-[#FFF8F0] text-[#49363A] ring-1 ring-[#B76E79] cursor-pointer"
-                        : "border-[#E8C6BE] bg-[#FDF2F3] text-[#49363A] hover:border-[#B76E79] hover:bg-[#F5EBDD]/60 cursor-pointer"
+                        ? "border-[#C9687A] bg-[#F8FAFC] text-[#111827] ring-1 ring-[#C9687A] cursor-pointer"
+                        : "border-[#F6D8DD] bg-[#FEF2F2] text-[#111827] hover:border-[#C9687A] hover:bg-[#FDF2F4]/60 cursor-pointer"
                   )}
                 >
                   <div className="flex items-center gap-1 text-xs font-semibold">
                     {isSelected ? (
-                      <Check className="h-3.5 w-3.5 text-[#92505B]" />
+                      <Check className="h-3.5 w-3.5 text-[#A84D5F]" />
                     ) : !isAvailable ? (
                       <User className="h-3.5 w-3.5" />
                     ) : (
-                      <Grid2x2 className="h-3.5 w-3.5 text-[#A18B8C]" />
+                      <Grid2x2 className="h-3.5 w-3.5 text-[#6B7280]" />
                     )}
                     <span>Seat {seatNum}</span>
                   </div>
@@ -459,7 +459,7 @@ function FloorSeatingWizardBody({
             })}
           </div>
 
-          <div className="flex items-center justify-between border-t border-[#E8D5CF] pt-4">
+          <div className="flex items-center justify-between border-t border-[#E5E7EB] pt-4">
             <Button variant="outline" onClick={() => setStep(2)}>
               Back
             </Button>
@@ -477,31 +477,31 @@ function FloorSeatingWizardBody({
       {/* STEP 4: Confirm Seating */}
       {step === 4 && selectedEntry && selectedTable && selectedSeatNumber && (
         <div className="space-y-4">
-          <div className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/70 p-4 text-xs space-y-2.5">
-            <p className="text-sm font-semibold text-[#49363A]">
+          <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/70 p-4 text-xs space-y-2.5">
+            <p className="text-sm font-semibold text-[#111827]">
               Confirm Seating Assignment
             </p>
             <div className="grid grid-cols-2 gap-3 pt-1">
               <div>
-                <p className="text-[#806C6D]">Player</p>
-                <p className="font-semibold text-[#49363A]">
+                <p className="text-[#4B5563]">Player</p>
+                <p className="font-semibold text-[#111827]">
                   {selectedEntry.playerName} ({selectedEntry.playerId})
                 </p>
               </div>
               <div>
-                <p className="text-[#806C6D]">Destination</p>
-                <p className="font-semibold text-[#49363A]">
+                <p className="text-[#4B5563]">Destination</p>
+                <p className="font-semibold text-[#111827]">
                   Table #{selectedTable.tableNumber} · {selectedTable.tableName}
                 </p>
               </div>
               <div>
-                <p className="text-[#806C6D]">Seat Number</p>
-                <p className="font-mono font-semibold text-[#92505B]">
+                <p className="text-[#4B5563]">Seat Number</p>
+                <p className="font-mono font-semibold text-[#A84D5F]">
                   Seat {selectedSeatNumber}
                 </p>
               </div>
               <div>
-                <p className="text-[#806C6D]">New Player Status</p>
+                <p className="text-[#4B5563]">New Player Status</p>
                 <StatusBadge label="Seated" variant="gold" />
               </div>
             </div>
@@ -514,7 +514,7 @@ function FloorSeatingWizardBody({
             placeholder="e.g. Seated with $1,000 chip buy-in pending"
           />
 
-          <div className="flex items-center justify-between border-t border-[#E8D5CF] pt-4">
+          <div className="flex items-center justify-between border-t border-[#E5E7EB] pt-4">
             <Button
               variant="outline"
               onClick={() => setStep(3)}
@@ -541,8 +541,8 @@ function FloorSeatingWizardBody({
           className="space-y-4"
           noValidate
         >
-          <div className="flex items-center gap-3 rounded-xl border border-[#D9A0A8] bg-[#F5EBDD] p-3.5 text-xs text-[#92505B]">
-            <CheckCircle2 className="h-4.5 w-4.5 shrink-0 text-[#B76E79]" />
+          <div className="flex items-center gap-3 rounded-xl border border-[#F0B8C2] bg-[#FDF2F4] p-3.5 text-xs text-[#A84D5F]">
+            <CheckCircle2 className="h-4.5 w-4.5 shrink-0 text-[#C9687A]" />
             <div>
               <p className="font-semibold">
                 {seatedInfo.playerName} is now Seated at Table #
@@ -585,9 +585,9 @@ function FloorSeatingWizardBody({
             />
           </div>
 
-          <div className="flex items-center justify-between rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/70 px-4 py-2.5 text-xs">
-            <span className="text-[#806C6D]">Total Request Value</span>
-            <span className="font-mono text-base font-bold text-[#92505B] tabular-nums">
+          <div className="flex items-center justify-between rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/70 px-4 py-2.5 text-xs">
+            <span className="text-[#4B5563]">Total Request Value</span>
+            <span className="font-mono text-base font-bold text-[#A84D5F] tabular-nums">
               {formatINR(chipDenom * (Number.isFinite(chipQty) ? chipQty : 0))}
             </span>
           </div>
@@ -598,7 +598,7 @@ function FloorSeatingWizardBody({
             {...register("notes")}
           />
 
-          <div className="flex items-center justify-between border-t border-[#E8D5CF] pt-4">
+          <div className="flex items-center justify-between border-t border-[#E5E7EB] pt-4">
             <Button type="button" variant="outline" onClick={onClose}>
               Skip Chip Request
             </Button>
@@ -606,7 +606,7 @@ function FloorSeatingWizardBody({
               type="submit"
               variant="primary"
               isLoading={isSubmitting}
-              leftIcon={<Coins className="h-4 w-4 text-[#D9A0A8]" />}
+              leftIcon={<Coins className="h-4 w-4 text-[#F0B8C2]" />}
             >
               Create Chip Request & Finish
             </Button>

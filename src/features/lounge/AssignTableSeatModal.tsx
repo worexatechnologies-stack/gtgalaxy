@@ -106,15 +106,15 @@ function AssignModalBody({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/70 px-4 py-3 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/70 px-4 py-3 text-xs">
         <div>
-          <p className="font-semibold text-[#49363A]">
+          <p className="font-semibold text-[#111827]">
             {entry.playerName}{" "}
-            <span className="font-mono text-[#806C6D]">({entry.playerId})</span>
+            <span className="font-mono text-[#4B5563]">({entry.playerId})</span>
           </p>
-          <p className="text-[#806C6D]">
+          <p className="text-[#4B5563]">
             Requested:{" "}
-            <strong className="text-[#49363A]">{entry.preferredGame}</strong>
+            <strong className="text-[#111827]">{entry.preferredGame}</strong>
           </p>
         </div>
         <StatusBadge
@@ -126,7 +126,7 @@ function AssignModalBody({
 
       {/* Step 1: Select Table */}
       <div className="space-y-2">
-        <p className="text-xs font-semibold uppercase tracking-wider text-[#806C6D]">
+        <p className="text-xs font-semibold uppercase tracking-wider text-[#4B5563]">
           1. Select Poker Table
         </p>
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -143,16 +143,16 @@ function AssignModalBody({
                 className={cn(
                   "flex flex-col justify-between rounded-xl border p-3.5 text-left transition-all cursor-pointer",
                   isSelected
-                    ? "border-[#92505B] bg-[#F5EBDD]/80 ring-1 ring-[#92505B]/20"
-                    : "border-[#E8C6BE] bg-[#FDF2F3] hover:border-[#D9A0A8]"
+                    ? "border-[#A84D5F] bg-[#FDF2F4]/80 ring-1 ring-[#A84D5F]/20"
+                    : "border-[#F6D8DD] bg-[#FEF2F2] hover:border-[#F0B8C2]"
                 )}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <p className="text-xs font-semibold text-[#49363A]">
+                    <p className="text-xs font-semibold text-[#111827]">
                       Table #{table.tableNumber} · {table.tableName}
                     </p>
-                    <p className="text-[11px] text-[#806C6D]">
+                    <p className="text-[11px] text-[#4B5563]">
                       {table.gameType} ·{" "}
                       <span className="font-mono">{table.stakes}</span>
                     </p>
@@ -163,7 +163,7 @@ function AssignModalBody({
                     dot={false}
                   />
                 </div>
-                <p className="mt-2 font-mono text-[11px] text-[#806C6D]">
+                <p className="mt-2 font-mono text-[11px] text-[#4B5563]">
                   {occupiedCount} / {table.maxSeats} seats occupied
                 </p>
               </button>
@@ -176,10 +176,10 @@ function AssignModalBody({
       {selectedTable && (
         <div className="space-y-2.5">
           <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#806C6D]">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#4B5563]">
               2. Select Available Seat at Table #{selectedTable.tableNumber}
             </p>
-            <span className="text-[11px] text-[#806C6D]">
+            <span className="text-[11px] text-[#4B5563]">
               {selectedSeat
                 ? `Selected Seat ${selectedSeat}`
                 : "Pick an available seat"}
@@ -204,19 +204,19 @@ function AssignModalBody({
                   className={cn(
                     "flex flex-col items-center justify-center rounded-xl border px-2 py-2.5 text-center transition-all",
                     !isAvailable
-                      ? "border-[#E8D5CF] bg-[#F5EBDD] text-[#A18B8C] cursor-not-allowed"
+                      ? "border-[#E5E7EB] bg-[#FDF2F4] text-[#6B7280] cursor-not-allowed"
                       : isSelected
-                        ? "border-[#B76E79] bg-[#FFF8F0] text-[#49363A] ring-1 ring-[#B76E79] cursor-pointer"
-                        : "border-[#E8C6BE] bg-[#FDF2F3] text-[#49363A] hover:border-[#B76E79] hover:bg-[#F5EBDD]/60 cursor-pointer"
+                        ? "border-[#C9687A] bg-[#F8FAFC] text-[#111827] ring-1 ring-[#C9687A] cursor-pointer"
+                        : "border-[#F6D8DD] bg-[#FEF2F2] text-[#111827] hover:border-[#C9687A] hover:bg-[#FDF2F4]/60 cursor-pointer"
                   )}
                 >
                   <div className="flex items-center gap-1 text-xs font-semibold">
                     {isSelected ? (
-                      <Check className="h-3.5 w-3.5 text-[#92505B]" />
+                      <Check className="h-3.5 w-3.5 text-[#A84D5F]" />
                     ) : !isAvailable ? (
                       <User className="h-3.5 w-3.5" />
                     ) : (
-                      <Grid2x2 className="h-3.5 w-3.5 text-[#A18B8C]" />
+                      <Grid2x2 className="h-3.5 w-3.5 text-[#6B7280]" />
                     )}
                     <span>Seat {seatNum}</span>
                   </div>
@@ -232,7 +232,7 @@ function AssignModalBody({
         </div>
       )}
 
-      <div className="flex items-center justify-end gap-2.5 border-t border-[#E8D5CF] pt-4">
+      <div className="flex items-center justify-end gap-2.5 border-t border-[#E5E7EB] pt-4">
         <Button variant="outline" onClick={onClose} disabled={submitting}>
           Cancel
         </Button>

@@ -87,14 +87,14 @@ export function LoginView() {
   };
 
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-[#FFF8F0] px-4 py-8 sm:px-6">
-      <section aria-labelledby="login-title" className="w-full max-w-md rounded-3xl border border-[#E8D5CF] bg-[#FFFCF8] p-5 shadow-[0_14px_34px_-10px_rgba(146,80,91,0.14)] sm:p-8">
+    <main className="flex min-h-dvh items-center justify-center bg-white px-4 py-8 sm:px-6">
+      <section aria-labelledby="login-title" className="w-full max-w-md rounded-3xl border border-[#E5E7EB] bg-white p-5 shadow-[0_14px_34px_-10px_rgba(15,23,42,0.14)] sm:p-8">
         <header className="mb-4 text-center">
-          <Link href="/" aria-label={`${clubName} home`} className="mx-auto mb-4 grid h-14 w-14 place-items-center overflow-hidden rounded-2xl border border-[#D9A0A8] bg-[#B76E79] text-white transition hover:bg-[#92505B]">
+          <Link href="/" aria-label={`${clubName} home`} className="mx-auto mb-4 grid h-14 w-14 place-items-center overflow-hidden rounded-2xl border border-[#F0B8C2] bg-[#C9687A] text-white transition hover:bg-[#A84D5F]">
             <ClubLogo iconClassName="h-6 w-6 fill-current" />
           </Link>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#92505B]">{clubName}</p>
-          <h1 id="login-title" className="mt-1 text-2xl font-semibold tracking-tight text-[#49363A]">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#A84D5F]">{clubName}</p>
+          <h1 id="login-title" className="mt-1 text-2xl font-semibold tracking-tight text-[#111827]">
             {activeTab === "member" ? "Member Sign In" : "Staff Sign In"}
           </h1>
         </header>
@@ -103,26 +103,26 @@ export function LoginView() {
           <MemberLoginView embedded onSwitchToStaff={() => switchTab("staff")} />
         ) : (
           <div>
-            <p className="mb-5 text-center text-sm leading-5 text-[#806C6D]">
+            <p className="mb-5 text-center text-sm leading-5 text-[#4B5563]">
               Sign in with your staff email and password.
             </p>
 
-            {!backendReady && <div role="alert" className="mb-4 flex gap-2.5 rounded-xl border border-[#D9A0A8] bg-[#F5EBDD] p-3 text-xs leading-5 text-[#92505B]"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>The sign-in service is unavailable. Check that the backend and database are running.</span></div>}
-            {authError && <div role="alert" className="mb-4 flex items-start gap-2.5 rounded-xl border border-[#E8C6BE] bg-[#FDF2F3] px-3 py-2.5 text-sm leading-5 text-[#92505B]"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>{authError}</span></div>}
+            {!backendReady && <div role="alert" className="mb-4 flex gap-2.5 rounded-xl border border-[#F0B8C2] bg-[#FDF2F4] p-3 text-xs leading-5 text-[#A84D5F]"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>The sign-in service is unavailable. Check that the backend and database are running.</span></div>}
+            {authError && <div role="alert" className="mb-4 flex items-start gap-2.5 rounded-xl border border-[#F6D8DD] bg-[#FEF2F2] px-3 py-2.5 text-sm leading-5 text-[#A84D5F]"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>{authError}</span></div>}
 
             <form onSubmit={handleSubmit(handleFormSubmit)} className="space-y-4" noValidate>
-              <Input label="Email" required type="email" autoComplete="username" leftIcon={<Mail className="h-4 w-4" />} placeholder="Enter your email" error={errors.identifier?.message} {...register("identifier")} />
-              <Input label="Password" required type={showPassword ? "text" : "password"} autoComplete="current-password" leftIcon={<LockKeyhole className="h-4 w-4" />} placeholder="Enter your password" error={errors.password?.message} rightElement={<button type="button" onClick={() => setShowPassword((previous) => !previous)} aria-label={showPassword ? "Hide password" : "Show password"} className="cursor-pointer rounded p-1 text-[#806C6D] transition hover:text-[#92505B]">{showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>} {...register("password")} />
-              <div className="flex justify-end"><button type="button" disabled={!backendReady} onClick={() => { setForgotDefaultIdentifier(getValues("identifier")); setForgotOpen(true); }} className="cursor-pointer text-xs font-semibold text-[#92505B] transition hover:underline disabled:cursor-not-allowed disabled:opacity-50">Forgot password?</button></div>
+              <Input label="Email / Login ID" required type="text" autoComplete="username" leftIcon={<Mail className="h-4 w-4" />} placeholder="Enter your email or login ID" error={errors.identifier?.message} {...register("identifier")} />
+              <Input label="Password" required type={showPassword ? "text" : "password"} autoComplete="current-password" leftIcon={<LockKeyhole className="h-4 w-4" />} placeholder="Enter your password" error={errors.password?.message} rightElement={<button type="button" onClick={() => setShowPassword((previous) => !previous)} aria-label={showPassword ? "Hide password" : "Show password"} className="cursor-pointer rounded p-1 text-[#4B5563] transition hover:text-[#A84D5F]">{showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>} {...register("password")} />
+              <div className="flex justify-end"><button type="button" disabled={!backendReady} onClick={() => { setForgotDefaultIdentifier(getValues("identifier")); setForgotOpen(true); }} className="cursor-pointer text-xs font-semibold text-[#A84D5F] transition hover:underline disabled:cursor-not-allowed disabled:opacity-50">Forgot password?</button></div>
               <Button type="submit" variant="primary" size="lg" isLoading={isSubmitting} disabled={!backendReady} className="min-h-12 w-full rounded-xl text-sm" rightIcon={<ArrowRight className="h-4 w-4" />}>{isSubmitting ? "Signing in…" : "Sign in"}</Button>
             </form>
 
-            <div className="mt-6 border-t border-[#E8D5CF] pt-4 text-center text-xs text-[#806C6D]">
+            <div className="mt-6 border-t border-[#E5E7EB] pt-4 text-center text-xs text-[#4B5563]">
               Member account?{" "}
               <button
                 type="button"
                 onClick={() => switchTab("member")}
-                className="cursor-pointer font-semibold text-[#92505B] underline-offset-2 hover:underline"
+                className="cursor-pointer font-semibold text-[#A84D5F] underline-offset-2 hover:underline"
               >
                 Member Sign In →
               </button>

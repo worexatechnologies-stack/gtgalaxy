@@ -292,7 +292,7 @@ export function ClubEntryView() {
       key: "id",
       header: "Entry ID",
       render: (r) => (
-        <span className="font-mono text-xs font-semibold text-[#92505B]">
+        <span className="font-mono text-xs font-semibold text-[#A84D5F]">
           {r.id}
         </span>
       ),
@@ -309,10 +309,10 @@ export function ClubEntryView() {
             rounded="lg"
           />
           <div>
-            <p className="text-xs font-semibold text-[#49363A]">
+            <p className="text-xs font-semibold text-[#111827]">
               {r.playerName}
             </p>
-            <p className="font-mono text-[11px] text-[#806C6D]">
+            <p className="font-mono text-[11px] text-[#4B5563]">
               {r.playerId} · {r.mobileNumber}
             </p>
           </div>
@@ -323,7 +323,7 @@ export function ClubEntryView() {
       key: "entryDateDisplay",
       header: "Entry Time",
       render: (r) => (
-        <span className="font-mono text-xs text-[#49363A] whitespace-nowrap">
+        <span className="font-mono text-xs text-[#111827] whitespace-nowrap">
           {r.entryDateDisplay}
         </span>
       ),
@@ -332,7 +332,7 @@ export function ClubEntryView() {
       key: "preferredGame",
       header: "Game Preference",
       render: (r) => (
-        <span className="text-xs text-[#49363A]">{r.preferredGame}</span>
+        <span className="text-xs text-[#111827]">{r.preferredGame}</span>
       ),
     },
     {
@@ -344,7 +344,7 @@ export function ClubEntryView() {
           <div className="space-y-1">
             <StatusBadge label={meta.label} variant={meta.variant} />
             {r.assignedTableName && (
-              <p className="text-[11px] text-[#806C6D]">
+              <p className="text-[11px] text-[#4B5563]">
                 {r.assignedTableName} · Seat {r.assignedSeatNumber}
               </p>
             )}
@@ -453,10 +453,10 @@ export function ClubEntryView() {
       {lastSuccessMessage && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D9A0A8] bg-[#F5EBDD] px-4 py-3 text-xs text-[#92505B]"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F0B8C2] bg-[#FDF2F4] px-4 py-3 text-xs text-[#A84D5F]"
         >
           <div className="flex items-center gap-2.5">
-            <CheckCircle2 className="h-4.5 w-4.5 shrink-0 text-[#B76E79]" />
+            <CheckCircle2 className="h-4.5 w-4.5 shrink-0 text-[#C9687A]" />
             <span className="font-medium">{lastSuccessMessage}</span>
           </div>
           {canOpenLounge && (
@@ -490,7 +490,7 @@ export function ClubEntryView() {
 
             {/* Quick Demo Test Pills */}
             <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span className="text-[#A18B8C] mr-1">Quick select:</span>
+              <span className="text-[#6B7280] mr-1">Quick select:</span>
               {[
                 { id: "PK-1004", label: "PK-1004 (Eligible)" },
                 { id: "PK-1002", label: "PK-1002 (KYC Pending)" },
@@ -508,8 +508,8 @@ export function ClubEntryView() {
                   className={cn(
                     "rounded-md border px-2 py-0.5 font-medium transition-colors cursor-pointer",
                     selectedPlayer?.playerId === chip.id
-                      ? "border-[#92505B] bg-[#92505B] text-white"
-                      : "border-[#E8D5CF] bg-[#FFF8F0] text-[#806C6D] hover:bg-[#F5EBDD]"
+                      ? "border-[#A84D5F] bg-[#A84D5F] text-white"
+                      : "border-[#E5E7EB] bg-[#F8FAFC] text-[#4B5563] hover:bg-[#FDF2F4]"
                   )}
                 >
                   {chip.label}
@@ -524,7 +524,7 @@ export function ClubEntryView() {
                 className="py-8"
               />
             ) : (
-              <ul className="max-h-[420px] divide-y divide-[#F5EBDD] overflow-y-auto rounded-xl border border-[#E8D5CF]">
+              <ul className="max-h-[420px] divide-y divide-[#FDF2F4] overflow-y-auto rounded-xl border border-[#E5E7EB]">
                 {matchingPlayers.map((p) => {
                   const isSelected = selectedPlayer?.playerId === p.playerId;
                   const kycMeta = KYC_STATUS_META[p.kycStatus];
@@ -545,10 +545,10 @@ export function ClubEntryView() {
                           }
                         }}
                         className={cn(
-                          "flex w-full items-center justify-between gap-3 px-3.5 py-3 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#B76E79]",
+                          "flex w-full items-center justify-between gap-3 px-3.5 py-3 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#C9687A]",
                           isSelected
-                            ? "bg-[#FFF8F0]/70"
-                            : "bg-[#FDF2F3] hover:bg-[#F5EBDD]/70"
+                            ? "bg-[#F8FAFC]/70"
+                            : "bg-[#FEF2F2] hover:bg-[#FDF2F4]/70"
                         )}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
@@ -559,10 +559,10 @@ export function ClubEntryView() {
                             rounded="lg"
                           />
                           <div className="min-w-0">
-                            <p className="truncate text-xs font-semibold text-[#49363A]">
+                            <p className="truncate text-xs font-semibold text-[#111827]">
                               {p.fullName}
                             </p>
-                            <p className="truncate font-mono text-[11px] text-[#806C6D]">
+                            <p className="truncate font-mono text-[11px] text-[#4B5563]">
                               {p.playerId} · {p.mobileNumber}
                             </p>
                           </div>
@@ -574,7 +574,7 @@ export function ClubEntryView() {
                             variant={kycMeta.variant}
                           />
                           {isInside && (
-                            <span className="text-[10px] font-semibold text-[#92505B]">
+                            <span className="text-[10px] font-semibold text-[#A84D5F]">
                               Inside Club
                             </span>
                           )}
@@ -607,7 +607,7 @@ export function ClubEntryView() {
                         <CardTitle className="text-base">
                           {selectedPlayer.fullName}
                         </CardTitle>
-                        <span className="font-mono text-xs font-semibold text-[#806C6D]">
+                        <span className="font-mono text-xs font-semibold text-[#4B5563]">
                           {selectedPlayer.playerId}
                         </span>
                       </div>
@@ -649,19 +649,19 @@ export function ClubEntryView() {
                       className={cn(
                         "rounded-lg border p-3",
                         eligibility.kycPassed
-                          ? "border-[#D9A0A8] bg-[#F5EBDD]/70"
-                          : "border-[#E8C6BE] bg-[#FDF2F3]/70"
+                          ? "border-[#F0B8C2] bg-[#FDF2F4]/70"
+                          : "border-[#F6D8DD] bg-[#FEF2F2]/70"
                       )}
                     >
-                      <p className="font-semibold text-[#49363A] flex items-center gap-1.5">
+                      <p className="font-semibold text-[#111827] flex items-center gap-1.5">
                         {eligibility.kycPassed ? (
-                          <CheckCircle2 className="h-3.5 w-3.5 text-[#B76E79]" />
+                          <CheckCircle2 className="h-3.5 w-3.5 text-[#C9687A]" />
                         ) : (
-                          <ShieldAlert className="h-3.5 w-3.5 text-[#B76E79]" />
+                          <ShieldAlert className="h-3.5 w-3.5 text-[#C9687A]" />
                         )}
                         KYC Check
                       </p>
-                      <p className="mt-1 text-[11px] text-[#806C6D]">
+                      <p className="mt-1 text-[11px] text-[#4B5563]">
                         {KYC_STATUS_META[selectedPlayer.kycStatus].label}
                       </p>
                     </div>
@@ -670,19 +670,19 @@ export function ClubEntryView() {
                       className={cn(
                         "rounded-lg border p-3",
                         eligibility.standingPassed
-                          ? "border-[#D9A0A8] bg-[#F5EBDD]/70"
-                          : "border-[#E8C6BE] bg-[#FDF2F3]/70"
+                          ? "border-[#F0B8C2] bg-[#FDF2F4]/70"
+                          : "border-[#F6D8DD] bg-[#FEF2F2]/70"
                       )}
                     >
-                      <p className="font-semibold text-[#49363A] flex items-center gap-1.5">
+                      <p className="font-semibold text-[#111827] flex items-center gap-1.5">
                         {eligibility.standingPassed ? (
-                          <CheckCircle2 className="h-3.5 w-3.5 text-[#B76E79]" />
+                          <CheckCircle2 className="h-3.5 w-3.5 text-[#C9687A]" />
                         ) : (
-                          <AlertCircle className="h-3.5 w-3.5 text-[#B76E79]" />
+                          <AlertCircle className="h-3.5 w-3.5 text-[#C9687A]" />
                         )}
                         Club Standing
                       </p>
-                      <p className="mt-1 text-[11px] text-[#806C6D]">
+                      <p className="mt-1 text-[11px] text-[#4B5563]">
                         {PLAYER_STATUS_META[selectedPlayer.playerStatus].label}
                       </p>
                     </div>
@@ -691,19 +691,19 @@ export function ClubEntryView() {
                       className={cn(
                         "rounded-lg border p-3",
                         eligibility.noDuplicatePassed
-                          ? "border-[#D9A0A8] bg-[#F5EBDD]/70"
-                          : "border-[#D9A0A8] bg-[#F5EBDD]"
+                          ? "border-[#F0B8C2] bg-[#FDF2F4]/70"
+                          : "border-[#F0B8C2] bg-[#FDF2F4]"
                       )}
                     >
-                      <p className="font-semibold text-[#49363A] flex items-center gap-1.5">
+                      <p className="font-semibold text-[#111827] flex items-center gap-1.5">
                         {eligibility.noDuplicatePassed ? (
-                          <CheckCircle2 className="h-3.5 w-3.5 text-[#B76E79]" />
+                          <CheckCircle2 className="h-3.5 w-3.5 text-[#C9687A]" />
                         ) : (
-                          <AlertCircle className="h-3.5 w-3.5 text-[#92505B]" />
+                          <AlertCircle className="h-3.5 w-3.5 text-[#A84D5F]" />
                         )}
                         Active Entry Check
                       </p>
-                      <p className="mt-1 text-[11px] text-[#806C6D]">
+                      <p className="mt-1 text-[11px] text-[#4B5563]">
                         {eligibility.noDuplicatePassed
                           ? "No active entry"
                           : "Already inside club"}
@@ -712,15 +712,15 @@ export function ClubEntryView() {
                   </div>
 
                   {eligibility.isEligible ? (
-                    <div className="flex items-center gap-2.5 rounded-lg border border-[#D9A0A8] bg-[#F5EBDD] px-3.5 py-2.5 text-xs text-[#92505B]">
-                      <UserCheck className="h-4 w-4 shrink-0 text-[#B76E79]" />
+                    <div className="flex items-center gap-2.5 rounded-lg border border-[#F0B8C2] bg-[#FDF2F4] px-3.5 py-2.5 text-xs text-[#A84D5F]">
+                      <UserCheck className="h-4 w-4 shrink-0 text-[#C9687A]" />
                       <span>
                         <strong>Eligible for Club Entry:</strong> All KYC,
                         account standing, and duplicate entry checks passed.
                       </span>
                     </div>
                   ) : (
-                    <div className="flex flex-col gap-2 rounded-lg border border-[#E8C6BE] bg-[#FDF2F3] px-3.5 py-3 text-xs text-[#92505B]">
+                    <div className="flex flex-col gap-2 rounded-lg border border-[#F6D8DD] bg-[#FEF2F2] px-3.5 py-3 text-xs text-[#A84D5F]">
                       <div className="flex items-start justify-between gap-3">
                         <div className="space-y-1">
                           <p className="font-semibold">Entry Blocked</p>
@@ -798,10 +798,10 @@ export function ClubEntryView() {
                       />
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E8D5CF] pt-4">
-                      <p className="text-xs text-[#806C6D]">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E7EB] pt-4">
+                      <p className="text-xs text-[#4B5563]">
                         Checked in by:{" "}
-                        <strong className="text-[#49363A]">
+                        <strong className="text-[#111827]">
                           {user?.name ?? "Receptionist"}
                         </strong>
                       </p>
@@ -838,10 +838,10 @@ export function ClubEntryView() {
         emptyDescription="Register a player entry above to populate the active club floor and lounge."
         toolbar={
           <div>
-            <h2 className="text-sm font-semibold text-[#49363A]">
+            <h2 className="text-sm font-semibold text-[#111827]">
               Active Club Entries ({activeEntries.length})
             </h2>
-            <p className="text-xs text-[#806C6D]">
+            <p className="text-xs text-[#4B5563]">
               Live check-ins synchronized with the Receptionist lounge
             </p>
           </div>

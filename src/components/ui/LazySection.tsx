@@ -15,5 +15,5 @@ export function LazySection({ children, label, id, className = "" }: { children:
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  return <div id={id} ref={ref} className={className}>{visible ? children : <div aria-label={`Loading ${label}`} className="animate-pulse rounded-2xl border border-[#e8d5cf] bg-[#fffcf8] p-5"><div className="h-4 w-40 rounded bg-[#f5ebdd]" /><div className="mt-3 h-3 w-64 max-w-full rounded bg-[#f5ebdd]" /><div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3"><div className="h-24 rounded-xl bg-[#f5ebdd]" /><div className="h-24 rounded-xl bg-[#f5ebdd]" /><div className="hidden h-24 rounded-xl bg-[#f5ebdd] xl:block" /></div></div>}</div>;
+  return <div id={id} ref={ref} className={className}>{visible ? children : <div aria-label={`Loading ${label}`} className="animate-pulse rounded-2xl border border-[#E5E7EB] bg-white p-5"><div className="h-4 w-40 rounded bg-[#FDF2F4]" /><div className="mt-3 h-3 w-64 max-w-full rounded bg-[#FDF2F4]" /><div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3"><div className="h-24 rounded-xl bg-[#FDF2F4]" /><div className="h-24 rounded-xl bg-[#FDF2F4]" /><div className="hidden h-24 rounded-xl bg-[#FDF2F4] xl:block" /></div></div>}</div>;
 }

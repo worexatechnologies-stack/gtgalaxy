@@ -42,12 +42,16 @@ export class AuthController {
   }
 
   @Post("otp/verify")
-  async verifyOtp(@Body() body: { mobileNumber?: string; otp?: string }, @Res({ passthrough: true }) response: Response) {
+  async verifyOtp(@Body() body: { mobileNumber?: string; otp?: string }, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
     const phone = cleanPhone(body.mobileNumber ?? "");
     const code = body.otp?.trim() ?? "";
     if (phone.length !== 10 || !/^\d{6}$/.test(code)) throw new BadRequestException("Enter a valid mobile number and 6-digit OTP.");
     const user = await this.auth.verifyOtp(phone, code);
-    return this.auth.issueSession(response, user);
+    const clientPlatform = String(request.headers["x-client-platform"] ?? "").toLowerCase();
+    if (clientPlatform === "mobile") {
+      return this.auth.issueSession(response, user);
+    }
+    return { user: await this.auth.setSession(response, user) };
   }
 
   @Post("google")

@@ -20,6 +20,11 @@ import { QueueService } from "./queue.service";
 import { RealtimeService } from "./realtime.service";
 import { SeatHoldService } from "./seat-hold.service";
 import { AuthRequest, Roles, RolesGuard, SessionGuard } from "./security";
+import {
+  getWaitlistPosition,
+  promoteNextWaitlistForChair,
+  type WaitlistPromotionResult,
+} from "./waitlist";
 
 function getSeatPrice(zone: "VIP" | "NORMAL"): number {
   const raw =
@@ -76,6 +81,7 @@ export class BookingsController {
           bookedByName: string | null;
           bookedByPhotoUrl: string | null;
           bookedByPhone: string | null;
+          bookedCheckedIn?: boolean;
           status: "AVAILABLE" | "BOOKED";
         }>;
       }>;
@@ -90,13 +96,19 @@ export class BookingsController {
         }),
         this.prisma.seatBookingChair.findMany({
           where: { activeKey: { not: null } },
-          include: { booking: { select: { userId: true, user: { select: { fullName: true, profilePhotoUrl: true, phone: true } } } } },
+          include: { booking: { select: { userId: true, checkedInAt: true, user: { select: { fullName: true, profilePhotoUrl: true, phone: true } } } } },
         }),
       ]);
 
       const bookedChairMap = new Map(activeLinks.map((link) => [
         link.chairId,
-        { userId: link.booking.userId, fullName: link.booking.user.fullName, profilePhotoUrl: link.booking.user.profilePhotoUrl, phone: link.booking.user.phone },
+        {
+          userId: link.booking.userId,
+          checkedIn: Boolean(link.booking.checkedInAt),
+          fullName: link.booking.user.fullName,
+          profilePhotoUrl: link.booking.user.profilePhotoUrl,
+          phone: link.booking.user.phone,
+        },
       ]));
 
       cachedFloor = {
@@ -119,6 +131,7 @@ export class BookingsController {
               bookedByName: bookedBy?.fullName ?? null,
               bookedByPhotoUrl: bookedBy?.profilePhotoUrl ?? null,
               bookedByPhone: bookedBy?.phone ?? null,
+              bookedCheckedIn: Boolean(bookedBy?.checkedIn),
               status: bookedBy ? "BOOKED" : "AVAILABLE",
             };
           }),
@@ -173,7 +186,31 @@ export class BookingsController {
     const allChairIds = cachedFloor.tables.flatMap((t) =>
       t.chairs.map((c) => c.id)
     );
-    const activeHolds = await this.seatHolds.getActiveHolds(allChairIds);
+    const [activeHolds, waitingEntries, myWaitingEntry] = await Promise.all([
+      this.seatHolds.getActiveHolds(allChairIds),
+      this.prisma.tableWaitlistEntry.groupBy({
+        by: ["tableId"],
+        where: { status: "WAITING" },
+        _count: { _all: true },
+      }),
+      this.prisma.tableWaitlistEntry.findFirst({
+        where: { userId: request.user.id, status: "WAITING" },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      }),
+    ]);
+    const waitlistCountMap = new Map(
+      waitingEntries.map((row) => [row.tableId, row._count._all])
+    );
+    const myWaitlist = myWaitingEntry
+      ? {
+          id: myWaitingEntry.id,
+          tableId: myWaitingEntry.tableId,
+          tableLabel: myWaitingEntry.tableLabel,
+          zone: myWaitingEntry.zone,
+          createdAt: myWaitingEntry.createdAt.toISOString(),
+          ...(await getWaitlistPosition(this.prisma, myWaitingEntry)),
+        }
+      : null;
 
     let totalSeats = 0;
     let availableSeats = 0;
@@ -186,6 +223,7 @@ export class BookingsController {
       return {
         ...t,
         seatPrice,
+        waitlistCount: waitlistCountMap.get(t.id) ?? 0,
         chairs: t.chairs.map((c) => {
           totalSeats += 1;
           const hold = activeHolds.get(c.id);
@@ -222,6 +260,7 @@ export class BookingsController {
             bookedByUserId: c.bookedByUserId,
             bookedByName: c.bookedByName,
             bookedByPhotoUrl: c.bookedByPhotoUrl,
+            bookedCheckedIn: Boolean(c.bookedCheckedIn),
             bookedByPhone:
               request.user.role === "PLAYER" && c.bookedByUserId !== request.user.id
                 ? null
@@ -245,6 +284,7 @@ export class BookingsController {
       vipTables: tablesWithMine.filter((t) => t.zone === "VIP"),
       normalTables: tablesWithMine.filter((t) => t.zone === "NORMAL"),
       menu,
+      myWaitlist,
       myBookings: myBookings.map((b) => ({
         id: b.id,
         zone: b.zone,
@@ -588,6 +628,11 @@ export class BookingsController {
           })),
         });
 
+        await tx.tableWaitlistEntry.updateMany({
+          where: { userId: request.user.id, status: "WAITING" },
+          data: { status: "CANCELLED", cancelledAt: new Date() },
+        });
+
         return {
           booking,
           table,
@@ -603,6 +648,7 @@ export class BookingsController {
       await this.invalidateAll();
       this.realtime.publish("seat.updated");
       this.realtime.publish("booking.updated");
+      this.realtime.publish("waitlist.updated");
       this.realtime.publish("table.requests.updated");
       if (result.booking.orderId) {
         this.realtime.publish("orders.updated");
@@ -764,12 +810,17 @@ export class BookingsController {
             },
           },
         });
+        await tx.tableWaitlistEntry.updateMany({
+          where: { userId: memberId, status: "WAITING" },
+          data: { status: "CANCELLED", cancelledAt: new Date() },
+        });
         return { booking, table, chairLabels, memberName: member.fullName };
       });
 
       await this.invalidateAll();
       this.realtime.publish("seat.updated");
       this.realtime.publish("booking.updated");
+      this.realtime.publish("waitlist.updated");
       this.realtime.publish("table.requests.updated");
       return {
         success: true,
@@ -785,13 +836,252 @@ export class BookingsController {
     }
   }
 
+  @Get("waitlist")
+  @Roles("SUPER_ADMIN", "RECEPTIONIST")
+  async listWaitlist() {
+    const entries = await this.prisma.tableWaitlistEntry.findMany({
+      where: { status: "WAITING" },
+      orderBy: [{ tableId: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+      include: {
+        user: {
+          select: {
+            id: true,
+            fullName: true,
+            phone: true,
+            profilePhotoUrl: true,
+            employeeId: true,
+          },
+        },
+        table: { select: { name: true, number: true, zone: true } },
+      },
+    });
+
+    const counters = new Map<string, number>();
+    const totals = new Map<string, number>();
+    for (const entry of entries) {
+      totals.set(entry.tableId, (totals.get(entry.tableId) ?? 0) + 1);
+    }
+
+    return {
+      entries: entries.map((entry) => {
+        const position = (counters.get(entry.tableId) ?? 0) + 1;
+        counters.set(entry.tableId, position);
+        return {
+          id: entry.id,
+          tableId: entry.tableId,
+          tableLabel: entry.table.name || entry.tableLabel,
+          zone: entry.table.zone || entry.zone,
+          queuePosition: position,
+          totalWaiting: totals.get(entry.tableId) ?? position,
+          memberId: entry.userId,
+          memberName: entry.user.fullName || "Club Member",
+          memberPhone: entry.user.phone ?? "",
+          profilePhotoUrl: entry.user.profilePhotoUrl,
+          playerId: entry.user.employeeId ?? "",
+          createdAt: entry.createdAt.toISOString(),
+        };
+      }),
+    };
+  }
+
+  @Post("waitlist")
+  @Roles("PLAYER", "SUPER_ADMIN")
+  async joinWaitlist(
+    @Req() request: AuthRequest,
+    @Body() body: { tableId?: string; memberId?: string }
+  ) {
+    const tableId = typeof body?.tableId === "string" ? body.tableId.trim() : "";
+    if (!tableId) {
+      throw new BadRequestException("Select a table to join its waiting list.");
+    }
+
+    const isStaff = request.user.role === "SUPER_ADMIN";
+    const targetUserId =
+      isStaff && typeof body?.memberId === "string" && body.memberId.trim()
+        ? body.memberId.trim()
+        : request.user.id;
+
+    await ensureFloorPlanSeeded(this.prisma);
+    const lockKeys = [`lock:user:${targetUserId}`, `lock:table:${tableId}`];
+    const lockToken = await this.cache.acquireLocks(lockKeys, 10_000);
+    if (!lockToken) {
+      throw new ConflictException(
+        "This table waiting list is being updated. Please try again."
+      );
+    }
+
+    try {
+      const result = await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${targetUserId}::uuid FOR UPDATE`;
+        await tx.$queryRaw`SELECT "id" FROM "ClubTable" WHERE "id" = ${tableId} FOR UPDATE`;
+
+        const table = await tx.clubTable.findUnique({
+          where: { id: tableId },
+          include: { chairs: { orderBy: { chairNumber: "asc" } } },
+        });
+        if (!table || !table.active) {
+          throw new NotFoundException("This table is not currently available.");
+        }
+
+        const member = await tx.user.findUnique({
+          where: { id: targetUserId },
+          select: { id: true, role: true, fullName: true },
+        });
+        if (!member || member.role !== "PLAYER") {
+          throw new NotFoundException("Member account was not found.");
+        }
+
+        if (!isStaff) {
+          const application = await tx.memberKycApplication.findUnique({
+            where: { userId: targetUserId },
+            select: { status: true },
+          });
+          if (!application || application.status !== "APPROVED") {
+            throw new ConflictException(
+              "KYC approval is required before joining a waiting list."
+            );
+          }
+        }
+
+        const activeBooking = await tx.seatBooking.findFirst({
+          where: {
+            userId: targetUserId,
+            checkedOutAt: null,
+            chairs: { some: { activeKey: { not: null } } },
+          },
+          select: { tableLabel: true },
+        });
+        if (activeBooking) {
+          throw new ConflictException(
+            `You already have a booked seat at ${activeBooking.tableLabel}.`
+          );
+        }
+
+        const activeLegacyRequest = await tx.tableRequest.findFirst({
+          where: {
+            userId: targetUserId,
+            checkedOutAt: null,
+            status: { in: ["PENDING_REVIEW", "APPROVED"] },
+          },
+          select: { tableLabel: true },
+        });
+        if (activeLegacyRequest) {
+          throw new ConflictException(
+            `You already have an active table booking (${activeLegacyRequest.tableLabel}).`
+          );
+        }
+
+        const existingWait = await tx.tableWaitlistEntry.findFirst({
+          where: { userId: targetUserId, status: "WAITING" },
+        });
+        if (existingWait) {
+          if (existingWait.tableId === tableId) {
+            const pos = await getWaitlistPosition(tx, existingWait);
+            return { entry: existingWait, ...pos, alreadyWaiting: true };
+          }
+          throw new ConflictException(
+            `You are already in the waiting list for ${existingWait.tableLabel}. Leave it first to join ${table.name}.`
+          );
+        }
+
+        const validChairIds = table.chairs
+          .filter((c) => c.chairNumber <= table.seats)
+          .map((c) => c.id);
+        const occupiedCount = await tx.seatBookingChair.count({
+          where: {
+            chairId: { in: validChairIds },
+            activeKey: { not: null },
+          },
+        });
+        if (occupiedCount < validChairIds.length) {
+          throw new ConflictException(
+            `${table.name} still has open seats. Pick an available chair directly.`
+          );
+        }
+
+        const created = await tx.tableWaitlistEntry.create({
+          data: {
+            id: randomUUID(),
+            userId: targetUserId,
+            tableId: table.id,
+            zone: table.zone,
+            tableLabel: table.name,
+            status: "WAITING",
+          },
+        });
+        const pos = await getWaitlistPosition(tx, created);
+        return { entry: created, ...pos, alreadyWaiting: false };
+      });
+
+      await this.invalidateAll();
+      this.realtime.publish("waitlist.updated");
+      this.realtime.publish("booking.updated");
+      this.realtime.publish("seat.updated");
+
+      return {
+        success: true,
+        alreadyWaiting: result.alreadyWaiting,
+        entry: {
+          id: result.entry.id,
+          tableId: result.entry.tableId,
+          tableLabel: result.entry.tableLabel,
+          zone: result.entry.zone,
+          queuePosition: result.queuePosition,
+          totalWaiting: result.totalWaiting,
+          createdAt: result.entry.createdAt.toISOString(),
+        },
+      };
+    } finally {
+      await this.cache.releaseLocks(lockKeys, lockToken);
+    }
+  }
+
+  @Delete("waitlist/:id")
+  @Roles("PLAYER", "SUPER_ADMIN", "RECEPTIONIST")
+  async leaveWaitlist(@Param("id") id: string, @Req() request: AuthRequest) {
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        id
+      )
+    ) {
+      throw new NotFoundException("Waiting list entry was not found.");
+    }
+    const isStaff =
+      request.user.role === "SUPER_ADMIN" ||
+      request.user.role === "RECEPTIONIST";
+    const existing = await this.prisma.tableWaitlistEntry.findUnique({
+      where: { id },
+    });
+    if (!existing || (!isStaff && existing.userId !== request.user.id)) {
+      throw new NotFoundException("Waiting list entry was not found.");
+    }
+    if (existing.status !== "WAITING") {
+      throw new ConflictException("This waiting list entry is no longer active.");
+    }
+
+    await this.prisma.tableWaitlistEntry.update({
+      where: { id },
+      data: { status: "CANCELLED", cancelledAt: new Date() },
+    });
+
+    await this.invalidateAll();
+    this.realtime.publish("waitlist.updated");
+    this.realtime.publish("booking.updated");
+    this.realtime.publish("seat.updated");
+    return { success: true };
+  }
+
   @Delete(":id")
   @Roles("PLAYER", "SUPER_ADMIN")
   async cancelBooking(@Param("id") id: string, @Req() request: AuthRequest) {
     const staffCanManage = request.user.role === "SUPER_ADMIN";
     const now = new Date();
+    const promoted: WaitlistPromotionResult[] = [];
     await this.prisma.$transaction(async (tx) => {
-      const existing = await tx.seatBooking.findUnique({ where: { id } });
+      const existing = await tx.seatBooking.findUnique({
+        where: { id },
+        include: { chairs: { where: { activeKey: { not: null } } } },
+      });
       if (existing) {
         if (!staffCanManage && existing.userId !== request.user.id) {
           throw new NotFoundException("Booking not found.");
@@ -802,6 +1092,10 @@ export class BookingsController {
         if (existing.checkedInAt && !staffCanManage) {
           throw new ConflictException("Checked-in bookings cannot be cancelled online. See Reception.");
         }
+        const releasedChairs = existing.chairs.map((c) => ({
+          chairId: c.chairId,
+          chairLabel: c.chairLabel,
+        }));
         if (existing.checkedInAt) {
           const updated = await tx.seatBooking.updateMany({
             where: { id, checkedOutAt: null },
@@ -814,6 +1108,19 @@ export class BookingsController {
           });
         } else {
           await tx.seatBooking.delete({ where: { id } });
+        }
+        for (const chair of releasedChairs) {
+          const next = await promoteNextWaitlistForChair(tx, {
+            tableId: existing.tableId,
+            chairId: chair.chairId,
+            chairLabel: chair.chairLabel,
+            zone: existing.zone,
+            tableLabel: existing.tableLabel,
+            actorId: request.user.id,
+            actorName: request.user.fullName || "Club Staff",
+            now,
+          });
+          if (next) promoted.push(next);
         }
         return;
       }
@@ -841,8 +1148,9 @@ export class BookingsController {
     await this.invalidateAll();
     this.realtime.publish("seat.updated");
     this.realtime.publish("booking.updated");
+    this.realtime.publish("waitlist.updated");
     this.realtime.publish("table.requests.updated");
-    return { success: true };
+    return { success: true, promotedWaitlist: promoted };
   }
 
   @Delete(":id/chairs/:chairId")
@@ -863,11 +1171,19 @@ export class BookingsController {
     }
 
     try {
+      const now = new Date();
       const result = await this.prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM "SeatBooking" WHERE id = ${id}::uuid FOR UPDATE`;
         const booking = await tx.seatBooking.findUnique({
           where: { id },
-          select: { id: true, checkedOutAt: true, user: { select: { fullName: true } } },
+          select: {
+            id: true,
+            tableId: true,
+            tableLabel: true,
+            zone: true,
+            checkedOutAt: true,
+            user: { select: { fullName: true } },
+          },
         });
         if (!booking) throw new NotFoundException("Booking was not found.");
         if (booking.checkedOutAt) throw new ConflictException("This booking is already cancelled or checked out.");
@@ -889,19 +1205,33 @@ export class BookingsController {
         if (remainingSeats === 0) {
           await tx.seatBooking.updateMany({
             where: { id, checkedOutAt: null },
-            data: { status: "REJECTED", checkedOutAt: new Date(), checkedOutBy: request.user.id },
+            data: { status: "REJECTED", checkedOutAt: now, checkedOutBy: request.user.id },
           });
         }
+
+        const promoted = await promoteNextWaitlistForChair(tx, {
+          tableId: booking.tableId,
+          chairId,
+          chairLabel: seat.chairLabel,
+          zone: booking.zone,
+          tableLabel: booking.tableLabel,
+          actorId: request.user.id,
+          actorName: request.user.fullName || "Super Admin",
+          now,
+        });
+
         return {
           memberName: booking.user.fullName || "Club Member",
           chairLabel: seat.chairLabel,
           remainingSeats,
+          promotedWaitlist: promoted ? [promoted] : [],
         };
       });
 
       await this.invalidateAll();
       this.realtime.publish("seat.updated");
       this.realtime.publish("booking.updated");
+      this.realtime.publish("waitlist.updated");
       this.realtime.publish("table.requests.updated");
       return { success: true, ...result };
     } finally {

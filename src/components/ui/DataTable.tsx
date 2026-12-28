@@ -120,12 +120,12 @@ export function DataTable<T>({
   return (
     <div
       className={cn(
-        "overflow-hidden rounded-xl border border-[#E8D5CF] bg-[#FFFCF8] shadow-[0_6px_24px_-6px_rgba(146,80,91,0.10)]",
+        "overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-[0_6px_24px_-6px_rgba(15,23,42,0.10)]",
         className
       )}
     >
       {toolbar && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E8D5CF] bg-[#FFF8F0]/60 px-4 py-3 sm:px-5 sm:py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E7EB] bg-white px-4 py-3 sm:px-5 sm:py-3.5">
           {toolbar}
         </div>
       )}
@@ -146,7 +146,7 @@ export function DataTable<T>({
           <div className={cn("overflow-x-auto", mobileView && "hidden md:block")}>
             <table className="w-full border-collapse text-left text-sm">
               <thead>
-                <tr className="border-b border-[#E8D5CF] bg-[#F5EBDD]/70 text-xs font-semibold uppercase tracking-wider text-[#92505B]">
+                <tr className="border-b border-[#E5E7EB] bg-[#FDF2F4]/70 text-xs font-semibold uppercase tracking-wider text-[#A84D5F]">
                   {columns.map((col) => {
                     const isSorted = sortKey === col.key;
                     return (
@@ -164,18 +164,18 @@ export function DataTable<T>({
                             type="button"
                             onClick={() => handleSort(col)}
                             className={cn(
-                              "inline-flex items-center gap-1 font-semibold uppercase tracking-wider text-[#806C6D] hover:text-[#92505B] transition-colors cursor-pointer",
-                              isSorted && "text-[#92505B]",
+                              "inline-flex items-center gap-1 font-semibold uppercase tracking-wider text-[#4B5563] hover:text-[#A84D5F] transition-colors cursor-pointer",
+                              isSorted && "text-[#A84D5F]",
                               col.align === "right" && "flex-row-reverse"
                             )}
                           >
                             <span>{col.header}</span>
                             {isSorted && sortDirection === "asc" ? (
-                              <ArrowUp className="h-3.5 w-3.5 text-[#B76E79]" />
+                              <ArrowUp className="h-3.5 w-3.5 text-[#C9687A]" />
                             ) : isSorted && sortDirection === "desc" ? (
-                              <ArrowDown className="h-3.5 w-3.5 text-[#B76E79]" />
+                              <ArrowDown className="h-3.5 w-3.5 text-[#C9687A]" />
                             ) : (
-                              <ArrowUpDown className="h-3 w-3 text-[#A18B8C]" />
+                              <ArrowUpDown className="h-3 w-3 text-[#6B7280]" />
                             )}
                           </button>
                         ) : (
@@ -187,16 +187,16 @@ export function DataTable<T>({
                 </tr>
               </thead>
 
-              <tbody className="divide-y divide-[#E8D5CF]/70">
+              <tbody className="divide-y divide-[#E5E7EB]/70">
                 {sortedData.map((row) => (
                   <tr
                     key={keyExtractor(row)}
                     onClick={onRowClick ? () => onRowClick(row) : undefined}
                     className={cn(
-                      "transition-colors duration-100 even:bg-[#FFF8F0]/45",
+                      "transition-colors duration-100 even:bg-[#F8FAFC]/45",
                       onRowClick
-                        ? "cursor-pointer hover:bg-[#F5EBDD]/60"
-                        : "hover:bg-[#F5EBDD]/45",
+                        ? "cursor-pointer hover:bg-[#FDF2F4]/60"
+                        : "hover:bg-[#FDF2F4]/45",
                       rowClassName?.(row)
                     )}
                   >
@@ -204,7 +204,7 @@ export function DataTable<T>({
                       <td
                         key={col.key}
                         className={cn(
-                          "px-3.5 py-3 text-[#49363A] align-middle first:pl-4 last:pr-4",
+                          "px-3.5 py-3 text-[#111827] align-middle first:pl-4 last:pr-4",
                           col.align === "center" && "text-center",
                           col.align === "right" && "text-right"
                         )}
@@ -221,7 +221,7 @@ export function DataTable<T>({
       )}
 
       {footer && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E8D5CF] bg-[#FFF8F0] px-4 py-3 text-xs text-[#806C6D] sm:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5E7EB] bg-white px-4 py-3 text-xs text-[#4B5563] sm:px-5">
           {footer}
         </div>
       )}

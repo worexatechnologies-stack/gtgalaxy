@@ -27,7 +27,7 @@ const ORDER_FLOW: OrderStatus[] = ["NEW", "PREPARING", "SERVED", "COMPLETED"];
 const ACTIVE_STATUSES: OrderStatus[] = ["NEW", "PREPARING", "SERVED"];
 const MAX_MENU_PHOTO_BYTES = 5 * 1024 * 1024;
 const ALLOWED_MENU_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
-const MENU_CACHE_KEYS = ["menu:available:v2", "menu:available", "public:overview"];
+const MENU_CACHE_KEYS = ["menu:available:v2", "menu:available", "public:overview", "public:menu"];
 type UploadedPhotoFile = { originalname: string; mimetype: string; size: number; buffer: Buffer };
 const MENU_PUBLIC_SELECT = {
   id: true,

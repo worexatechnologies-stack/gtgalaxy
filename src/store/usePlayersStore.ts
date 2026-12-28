@@ -1,7 +1,6 @@
 "use client";
 
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
 import type {
   IdentityDocumentType,
   KycStatus,
@@ -140,11 +139,9 @@ function generateNextPlayerId(players: Player[]): string {
   return `PK-${maxNum + 1}`;
 }
 
-export const usePlayersStore = create<PlayersState>()(
-  persist(
-    (set, get) => ({
+export const usePlayersStore = create<PlayersState>()((set, get) => ({
       players: [],
-      hasHydrated: false,
+      hasHydrated: true,
       setHasHydrated: (hydrated) => set({ hasHydrated: hydrated }),
       removeSeededDemoPlayers: () =>
         set((state) => ({
@@ -622,27 +619,4 @@ export const usePlayersStore = create<PlayersState>()(
         }));
       },
 
-    }),
-    {
-      name: "poker-club-players-storage",
-      version: 2,
-      migrate: () => ({ players: [] }),
-      partialize: (state) => ({
-        players: state.players,
-      }),
-      onRehydrateStorage: () => (state) => {
-        if (!state) return;
-
-        if (
-          state.players.some((player) =>
-            DEMO_PLAYER_RECORD_IDS.has(player.id)
-          )
-        ) {
-          state.removeSeededDemoPlayers();
-        }
-
-        state.setHasHydrated(true);
-      },
-    }
-  )
-);
+    }));

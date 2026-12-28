@@ -94,13 +94,13 @@ export function ForgotPasswordModal({
     >
       {submitted ? (
         <div className="space-y-3 py-2 text-center">
-          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-[#D9A0A8] bg-[#F5EBDD] text-[#B76E79]">
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-[#F0B8C2] bg-[#FDF2F4] text-[#C9687A]">
             <CheckCircle2 className="h-5 w-5" />
           </div>
-          <p className="text-sm leading-relaxed text-[#806C6D]">
+          <p className="text-sm leading-relaxed text-[#4B5563]">
             If a staff account uses that email, password reset instructions are on the way.
           </p>
-          {developmentResetUrl && <a className="break-all text-xs font-semibold text-[#92505B] underline" href={developmentResetUrl}>Open development reset link</a>}
+          {developmentResetUrl && <a className="break-all text-xs font-semibold text-[#A84D5F] underline" href={developmentResetUrl}>Open development reset link</a>}
         </div>
       ) : (
         <form
@@ -108,8 +108,8 @@ export function ForgotPasswordModal({
           onSubmit={handleSubmit(onSubmit)}
           className="space-y-4"
         >
-          <div className="flex items-start gap-3 rounded-lg border border-[#E8D5CF] bg-[#FFF8F0] p-3 text-xs text-[#806C6D]">
-            <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-[#B76E79]" />
+          <div className="flex items-start gap-3 rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] p-3 text-xs text-[#4B5563]">
+            <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-[#C9687A]" />
             <p>Use the club email assigned to your staff account.</p>
           </div>
           <Input

@@ -36,13 +36,13 @@ export function Topbar() {
   };
 
   return (
-    <header className="no-print sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-[#E8D5CF] bg-[#FFFCF8]/95 px-4 backdrop-blur-xs sm:px-6">
+    <header className="no-print sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-[#E5E7EB] bg-white/95 px-4 backdrop-blur-xs sm:px-6">
       <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
         <button
           type="button"
           onClick={() => setMobileSidebarOpen(true)}
           aria-label="Open navigation drawer"
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E8D5CF] bg-[#FFF8F0] text-[#92505B] transition-colors hover:bg-[#F5EBDD] hover:text-[#49363A] lg:hidden cursor-pointer"
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] text-[#A84D5F] transition-colors hover:bg-[#FDF2F4] hover:text-[#111827] lg:hidden cursor-pointer"
         >
           <Menu className="h-4.5 w-4.5" />
         </button>
@@ -51,7 +51,7 @@ export function Topbar() {
           type="button"
           onClick={toggleSidebar}
           aria-label="Toggle sidebar width"
-          className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E8D5CF] bg-[#FFF8F0] text-[#92505B] transition-colors hover:bg-[#F5EBDD] hover:text-[#49363A] lg:inline-flex cursor-pointer"
+          className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] text-[#A84D5F] transition-colors hover:bg-[#FDF2F4] hover:text-[#111827] lg:inline-flex cursor-pointer"
         >
           <PanelLeft className="h-4 w-4" />
         </button>
@@ -61,7 +61,7 @@ export function Topbar() {
 
       <div className="flex min-w-0 shrink-0 items-center gap-2 sm:gap-2.5">
         <span
-          className="hidden shrink-0 items-center gap-1.5 rounded-full border border-[#E8D5CF] bg-[#FFF8F0] px-2.5 py-1 text-[11px] font-medium text-[#806C6D] xl:inline-flex"
+          className="hidden shrink-0 items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-medium text-[#4B5563] xl:inline-flex"
           title={
             realtimeConnected
               ? "Live updates connected"
@@ -71,8 +71,8 @@ export function Topbar() {
           <span
             className={`h-1.5 w-1.5 rounded-full ${
               realtimeConnected
-                ? "bg-[#B76E79]"
-                : "animate-pulse bg-[#B76E79]"
+                ? "bg-[#C9687A]"
+                : "animate-pulse bg-[#C9687A]"
             }`}
           />
           {realtimeConnected ? "Live" : "Syncing"}
@@ -86,9 +86,9 @@ export function Topbar() {
           onClick={() => void handleQuickSignOut()}
           title="Sign out"
           aria-label="Sign out"
-          className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#D9A0A8] bg-[#FFF8F0] px-2.5 text-xs font-semibold text-[#92505B] transition-colors hover:bg-[#F5EBDD] hover:text-[#49363A] sm:px-3 cursor-pointer"
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#F0B8C2] bg-[#F8FAFC] px-2.5 text-xs font-semibold text-[#A84D5F] transition-colors hover:bg-[#FDF2F4] hover:text-[#111827] sm:px-3 cursor-pointer"
         >
-          <LogOut className="h-3.5 w-3.5 text-[#B76E79]" />
+          <LogOut className="h-3.5 w-3.5 text-[#C9687A]" />
           <span className="hidden sm:inline">Sign out</span>
         </button>
       </div>

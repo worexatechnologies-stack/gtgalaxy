@@ -60,10 +60,10 @@ function DenominationInputsGrid({
   return (
     <div className="space-y-2.5">
       <div className="flex items-center justify-between">
-        <p className="text-xs font-semibold uppercase tracking-wider text-[#806C6D]">
+        <p className="text-xs font-semibold uppercase tracking-wider text-[#4B5563]">
           {title}
         </p>
-        <span className="font-mono text-xs font-bold text-[#92505B] tabular-nums">
+        <span className="font-mono text-xs font-bold text-[#A84D5F] tabular-nums">
           {totalChips} chips = {formatINR(total)}
         </span>
       </div>
@@ -72,9 +72,9 @@ function DenominationInputsGrid({
         {CHIP_DENOMINATIONS.map((denom) => (
           <div
             key={denom}
-            className="rounded-xl border border-[#E8C6BE] bg-[#FDF2F3] p-2.5 space-y-1.5"
+            className="rounded-xl border border-[#F6D8DD] bg-[#FEF2F2] p-2.5 space-y-1.5"
           >
-            <p className="font-mono text-xs font-bold text-[#92505B]">
+            <p className="font-mono text-xs font-bold text-[#A84D5F]">
               {formatINR(denom)}
             </p>
             <Input
@@ -87,7 +87,7 @@ function DenominationInputsGrid({
               }
               className="font-mono h-8 text-xs"
             />
-            <p className="font-mono text-[10px] text-[#806C6D] text-right tabular-nums">
+            <p className="font-mono text-[10px] text-[#4B5563] text-right tabular-nums">
               {formatINR(counts[denom] * denom)}
             </p>
           </div>
@@ -387,38 +387,38 @@ function SettlementWorkflowBody({
     <div className="space-y-5 text-xs">
       {/* Top 11-field Snapshot Grid */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/70 p-3">
-          <p className="text-[#806C6D]">Player</p>
-          <p className="mt-1 font-semibold text-[#49363A]">
+        <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/70 p-3">
+          <p className="text-[#4B5563]">Player</p>
+          <p className="mt-1 font-semibold text-[#111827]">
             {settlement.playerName}
           </p>
-          <p className="font-mono text-[11px] text-[#806C6D]">
+          <p className="font-mono text-[11px] text-[#4B5563]">
             {settlement.playerId}
           </p>
         </div>
 
-        <div className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/70 p-3">
-          <p className="text-[#806C6D]">Table & Seat</p>
-          <p className="mt-1 font-semibold text-[#49363A]">
+        <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/70 p-3">
+          <p className="text-[#4B5563]">Table & Seat</p>
+          <p className="mt-1 font-semibold text-[#111827]">
             Table #{settlement.tableNumber} · Seat {settlement.seatNumber}
           </p>
-          <p className="text-[11px] text-[#806C6D]">{settlement.tableName}</p>
+          <p className="text-[11px] text-[#4B5563]">{settlement.tableName}</p>
         </div>
 
-        <div className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/70 p-3">
-          <p className="text-[#806C6D]">Original + Additional</p>
-          <p className="mt-1 font-mono font-semibold text-[#49363A]">
+        <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/70 p-3">
+          <p className="text-[#4B5563]">Original + Additional</p>
+          <p className="mt-1 font-mono font-semibold text-[#111827]">
             {formatINR(settlement.originalChipIssuance)} +{" "}
             {formatINR(settlement.additionalChipTransactionsTotal)}
           </p>
-          <p className="text-[11px] text-[#806C6D]">
+          <p className="text-[11px] text-[#4B5563]">
             {settlement.additionalChipTransactionsCount} additional tx(s)
           </p>
         </div>
 
-        <div className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/70 p-3">
-          <p className="text-[#806C6D]">Final Chip Value</p>
-          <p className="mt-1 font-mono text-base font-bold text-[#92505B]">
+        <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/70 p-3">
+          <p className="text-[#4B5563]">Final Chip Value</p>
+          <p className="mt-1 font-mono text-base font-bold text-[#A84D5F]">
             {formatINR(settlement.finalChipValue)}
           </p>
           <StatusBadge label={statusMeta.label} variant={statusMeta.variant} />
@@ -427,10 +427,10 @@ function SettlementWorkflowBody({
 
       {/* Verification Badges Row */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="rounded-xl border border-[#E8D5CF] p-3 flex items-center justify-between gap-2">
+        <div className="rounded-xl border border-[#E5E7EB] p-3 flex items-center justify-between gap-2">
           <div>
-            <p className="text-[#806C6D]">Manager Verification</p>
-            <p className="mt-0.5 font-semibold text-[#49363A]">
+            <p className="text-[#4B5563]">Manager Verification</p>
+            <p className="mt-0.5 font-semibold text-[#111827]">
               {settlement.managerVerification.verified
                 ? `${settlement.managerVerification.actorName} (${formatINR(settlement.managerVerification.totalValue ?? 0)})`
                 : "Pending Manager Count"}
@@ -446,10 +446,10 @@ function SettlementWorkflowBody({
           />
         </div>
 
-        <div className="rounded-xl border border-[#E8D5CF] p-3 flex items-center justify-between gap-2">
+        <div className="rounded-xl border border-[#E5E7EB] p-3 flex items-center justify-between gap-2">
           <div>
-            <p className="text-[#806C6D]">Chip Runner Verification</p>
-            <p className="mt-0.5 font-semibold text-[#49363A]">
+            <p className="text-[#4B5563]">Chip Runner Verification</p>
+            <p className="mt-0.5 font-semibold text-[#111827]">
               {settlement.chipRunnerVerification.verified
                 ? `${settlement.chipRunnerVerification.actorName} (${formatINR(settlement.chipRunnerVerification.totalValue ?? 0)})`
                 : settlement.status === "DISPUTED"
@@ -478,8 +478,8 @@ function SettlementWorkflowBody({
 
       {/* Seat Lock Notice until COMPLETED */}
       {!settlement.seatReleased && (
-        <div className="flex items-center gap-2.5 rounded-xl border border-[#D9A0A8] bg-[#F5EBDD] px-3.5 py-2.5 text-[#92505B]">
-          <Lock className="h-4 w-4 shrink-0 text-[#B76E79]" />
+        <div className="flex items-center gap-2.5 rounded-xl border border-[#F0B8C2] bg-[#FDF2F4] px-3.5 py-2.5 text-[#A84D5F]">
+          <Lock className="h-4 w-4 shrink-0 text-[#C9687A]" />
           <span>
             <strong>Seat Locked:</strong> Seat {settlement.seatNumber} on Table #
             {settlement.tableNumber} will only release automatically once all
@@ -490,8 +490,8 @@ function SettlementWorkflowBody({
 
       {/* STAGE ACTIONS */}
       {settlement.status === "DRAFT" && (
-        <div className="rounded-xl border border-[#E8D5CF] p-4 space-y-3">
-          <p className="font-semibold text-[#49363A]">
+        <div className="rounded-xl border border-[#E5E7EB] p-4 space-y-3">
+          <p className="font-semibold text-[#111827]">
             Step 2: Submit Draft Settlement
           </p>
           <div className="flex items-center justify-end gap-2">
@@ -512,9 +512,9 @@ function SettlementWorkflowBody({
       {(settlement.status === "SUBMITTED" ||
         settlement.status === "DISPUTED" ||
         settlement.status === "REJECTED") && (
-        <div className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/50 p-4 space-y-4">
+        <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/50 p-4 space-y-4">
           <div className="flex items-center justify-between">
-            <p className="font-semibold text-[#49363A]">
+            <p className="font-semibold text-[#111827]">
               {settlement.status === "DISPUTED" ||
               settlement.status === "REJECTED"
                 ? "Reconcile & Resubmit Manager Chip Count"
@@ -530,7 +530,7 @@ function SettlementWorkflowBody({
           </div>
 
           {(settlement.disputeReason || settlement.rejectionReason) && (
-            <div className="rounded-lg border border-[#E8C6BE] bg-[#FDF2F3] px-3 py-2 text-[#92505B]">
+            <div className="rounded-lg border border-[#F6D8DD] bg-[#FEF2F2] px-3 py-2 text-[#A84D5F]">
               <strong>Issue Note:</strong>{" "}
               {settlement.disputeReason ?? settlement.rejectionReason}
             </div>
@@ -563,9 +563,9 @@ function SettlementWorkflowBody({
       )}
 
       {settlement.status === "AWAITING_VERIFICATION" && (
-        <div className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/50 p-4 space-y-4">
+        <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/50 p-4 space-y-4">
           <div className="flex items-center justify-between">
-            <p className="font-semibold text-[#49363A]">
+            <p className="font-semibold text-[#111827]">
               Step 4: Chip Runner Independent Verification
             </p>
             {!canActRunner && (
@@ -577,9 +577,9 @@ function SettlementWorkflowBody({
             )}
           </div>
 
-          <div className="flex items-center justify-between rounded-lg border border-[#E8D5CF] bg-[#FFF8F0]/70 px-3.5 py-2">
+          <div className="flex items-center justify-between rounded-lg border border-[#E5E7EB] bg-[#F8FAFC]/70 px-3.5 py-2">
             <span>Manager Recorded Total:</span>
-            <span className="font-mono font-bold text-[#92505B]">
+            <span className="font-mono font-bold text-[#A84D5F]">
               {settlement.returnedChipCountTotal} chips ={" "}
               {formatINR(settlement.finalChipValue)}
             </span>
@@ -619,7 +619,7 @@ function SettlementWorkflowBody({
                 !canActRunner ||
                 computeCountsTotal(counts) !== settlement.finalChipValue
               }
-              leftIcon={<CheckCircle2 className="h-4 w-4 text-[#B76E79]" />}
+              leftIcon={<CheckCircle2 className="h-4 w-4 text-[#C9687A]" />}
               onClick={() => setConfirmAction("RUNNER_VERIFY")}
             >
               Confirm Independent Verification
@@ -629,9 +629,9 @@ function SettlementWorkflowBody({
       )}
 
       {settlement.status === "AWAITING_CASHIER_APPROVAL" && (
-        <div className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/50 p-4 space-y-4">
+        <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/50 p-4 space-y-4">
           <div className="flex items-center justify-between">
-            <p className="font-semibold text-[#49363A]">
+            <p className="font-semibold text-[#111827]">
               Steps 5–7: Cashier Transaction Check & Approval
             </p>
             {!canActCashier && (
@@ -643,17 +643,17 @@ function SettlementWorkflowBody({
             )}
           </div>
 
-          <div className="rounded-lg border border-[#E8C6BE] bg-[#FDF2F3] p-3 space-y-2">
-            <p className="font-semibold text-[#49363A]">
+          <div className="rounded-lg border border-[#F6D8DD] bg-[#FEF2F2] p-3 space-y-2">
+            <p className="font-semibold text-[#111827]">
               Linked Chip Issuance & Rebuy Records ({linkedChipTransactions.length})
             </p>
             {linkedChipTransactions.length === 0 ? (
-              <p className="text-[#806C6D]">
+              <p className="text-[#4B5563]">
                 Original buy-in {formatINR(settlement.originalChipIssuance)}; no
                 additional mid-session rebuy requests recorded.
               </p>
             ) : (
-              <ul className="divide-y divide-[#F5EBDD]">
+              <ul className="divide-y divide-[#FDF2F4]">
                 {linkedChipTransactions.map((tx) => (
                   <li
                     key={tx.id}
@@ -706,7 +706,7 @@ function SettlementWorkflowBody({
             <Button
               variant="primary"
               disabled={!canActCashier}
-              leftIcon={<CheckCircle2 className="h-4 w-4 text-[#B76E79]" />}
+              leftIcon={<CheckCircle2 className="h-4 w-4 text-[#C9687A]" />}
               onClick={() => setConfirmAction("CASHIER_APPROVE")}
             >
               Approve Settlement
@@ -717,9 +717,9 @@ function SettlementWorkflowBody({
 
       {(settlement.status === "PAYMENT_READY" ||
         (settlement.status === "APPROVED" && settlement.finalChipValue > 0)) && (
-        <div className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/40 p-4 space-y-4">
+        <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/40 p-4 space-y-4">
           <div className="flex items-center justify-between">
-            <p className="font-semibold text-[#49363A]">
+            <p className="font-semibold text-[#111827]">
               Step 8: Record Demo Payout Handover ({formatINR(settlement.finalChipValue)})
             </p>
             {!canActCashier && (
@@ -771,8 +771,8 @@ function SettlementWorkflowBody({
 
       {(settlement.status === "PAID" ||
         (settlement.status === "APPROVED" && settlement.finalChipValue === 0)) && (
-        <div className="rounded-xl border border-[#D9A0A8] bg-[#F5EBDD]/60 p-4 space-y-4">
-          <p className="font-semibold text-[#49363A]">
+        <div className="rounded-xl border border-[#F0B8C2] bg-[#FDF2F4]/60 p-4 space-y-4">
+          <p className="font-semibold text-[#111827]">
             Steps 9 & 10: Collection Confirmation & Complete Settlement
           </p>
 
@@ -816,8 +816,8 @@ function SettlementWorkflowBody({
             </div>
           ) : (
             <div className="space-y-3">
-              <div className="flex items-center justify-between rounded-lg border border-[#D9A0A8] bg-[#FDF2F3] px-3.5 py-2.5">
-                <span className="text-[#92505B] font-medium">
+              <div className="flex items-center justify-between rounded-lg border border-[#F0B8C2] bg-[#FEF2F2] px-3.5 py-2.5">
+                <span className="text-[#A84D5F] font-medium">
                   Collection confirmed by {settlement.collectionConfirmedBy} (
                   {settlement.collectionConfirmedAt})
                 </span>
@@ -868,8 +868,8 @@ function SettlementWorkflowBody({
 
       {/* Audit History */}
       <div className="space-y-2.5">
-        <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#806C6D]">
-          <History className="h-4 w-4 text-[#92505B]" />
+        <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#4B5563]">
+          <History className="h-4 w-4 text-[#A84D5F]" />
           Settlement Audit History ({settlement.auditHistory.length})
         </p>
         <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
@@ -878,25 +878,25 @@ function SettlementWorkflowBody({
             return (
               <div
                 key={item.id}
-                className="flex items-start gap-2.5 rounded-xl border border-[#E8C6BE] bg-[#FDF2F3] p-3"
+                className="flex items-start gap-2.5 rounded-xl border border-[#F6D8DD] bg-[#FEF2F2] p-3"
               >
-                <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#A18B8C]" />
+                <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#6B7280]" />
                 <div className="flex-1 min-w-0">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <span className="font-semibold text-[#49363A]">
+                      <span className="font-semibold text-[#111827]">
                         {item.actionLabel}
                       </span>
                       <StatusBadge label={meta.label} variant={meta.variant} />
                     </div>
-                    <span className="font-mono text-[10px] text-[#A18B8C]">
+                    <span className="font-mono text-[10px] text-[#6B7280]">
                       {item.timestamp}
                     </span>
                   </div>
                   {item.notes && (
-                    <p className="mt-1 text-[#806C6D]">{item.notes}</p>
+                    <p className="mt-1 text-[#4B5563]">{item.notes}</p>
                   )}
-                  <p className="mt-0.5 text-[10px] text-[#A18B8C]">
+                  <p className="mt-0.5 text-[10px] text-[#6B7280]">
                     {item.actorName} ({item.actorRole})
                   </p>
                 </div>

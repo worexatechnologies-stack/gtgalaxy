@@ -192,8 +192,8 @@ export function NotificationsView() {
                 className={cn(
                   "rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
                   categoryFilter === cat
-                    ? "border-[#92505B] bg-[#92505B] text-white"
-                    : "border-[#E8C6BE] bg-[#FDF2F3] text-[#806C6D] hover:bg-[#F5EBDD]"
+                    ? "border-[#A84D5F] bg-[#A84D5F] text-white"
+                    : "border-[#F6D8DD] bg-[#FEF2F2] text-[#4B5563] hover:bg-[#FDF2F4]"
                 )}
               >
                 {cat === "ALL" ? "All Categories" : cat}
@@ -244,7 +244,7 @@ export function NotificationsView() {
       {/* Notification Feed */}
       {filtered.length === 0 ? (
         <EmptyState
-          icon={<Bell className="h-5 w-5 text-[#92505B]" />}
+          icon={<Bell className="h-5 w-5 text-[#A84D5F]" />}
           title="No notifications match your filters"
           description="Clear filters or interact with club modules to generate live notifications."
           action={
@@ -264,21 +264,21 @@ export function NotificationsView() {
         />
       ) : (
         <Card>
-          <ul className="divide-y divide-[#F5EBDD]">
+          <ul className="divide-y divide-[#FDF2F4]">
             {filtered.map((item) => (
               <li
                 key={item.id}
                 className={cn(
                   "flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between transition-colors",
-                  item.unread ? "bg-[#FFF8F0]/50" : "bg-[#FDF2F3] hover:bg-[#F5EBDD]/60"
+                  item.unread ? "bg-[#F8FAFC]/50" : "bg-[#FEF2F2] hover:bg-[#FDF2F4]/60"
                 )}
               >
                 <div className="space-y-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     {item.unread && (
-                      <span className="h-2 w-2 rounded-full bg-[#B76E79] shrink-0" />
+                      <span className="h-2 w-2 rounded-full bg-[#C9687A] shrink-0" />
                     )}
-                    <p className="text-sm font-semibold text-[#49363A]">
+                    <p className="text-sm font-semibold text-[#111827]">
                       {item.title}
                     </p>
                     <StatusBadge
@@ -287,8 +287,8 @@ export function NotificationsView() {
                       dot={false}
                     />
                   </div>
-                  <p className="text-xs text-[#806C6D]">{item.message}</p>
-                  <p className="text-[11px] text-[#A18B8C]">
+                  <p className="text-xs text-[#4B5563]">{item.message}</p>
+                  <p className="text-[11px] text-[#6B7280]">
                     <span className="font-mono">{item.timestamp}</span>
                     {item.actorName ? ` · Actor: ${item.actorName}` : ""}
                   </p>

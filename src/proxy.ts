@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { AuthRole } from "@/types";
 import { canAccessRoute, getDefaultRouteForRole } from "@/lib/roles";
 
-const PUBLIC_PATHS = new Set(["/", "/login", "/member-login", "/reset-password"]);
+const PUBLIC_PATHS = new Set(["/", "/login", "/member-login", "/reset-password", "/menu"]);
 const COOKIE_NAME = "poker_club_session";
 
 function authSecret() {

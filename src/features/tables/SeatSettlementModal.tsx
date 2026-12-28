@@ -109,13 +109,13 @@ function SeatSettlementBody({
 
   return (
     <div className="space-y-4 text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/70 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/70 p-4">
         <div>
-          <p className="text-sm font-semibold text-[#49363A]">
+          <p className="text-sm font-semibold text-[#111827]">
             {seat.playerName}{" "}
-            <span className="font-mono text-[#806C6D]">({seat.playerId})</span>
+            <span className="font-mono text-[#4B5563]">({seat.playerId})</span>
           </p>
-          <p className="mt-0.5 text-[#806C6D]">
+          <p className="mt-0.5 text-[#4B5563]">
             Table #{tableNumber} · {tableName} · Seat {seat.seatNumber}
           </p>
         </div>
@@ -132,8 +132,8 @@ function SeatSettlementBody({
 
       {activeSettlement ? (
         <div className="space-y-4">
-          <div className="flex items-start gap-3 rounded-xl border border-[#D9A0A8] bg-[#F5EBDD] p-3.5 text-[#92505B]">
-            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#B76E79]" />
+          <div className="flex items-start gap-3 rounded-xl border border-[#F0B8C2] bg-[#FDF2F4] p-3.5 text-[#A84D5F]">
+            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#C9687A]" />
             <div className="space-y-1">
               <p className="font-semibold">
                 Active Settlement {activeSettlement.id} in Progress
@@ -146,14 +146,14 @@ function SeatSettlementBody({
             </div>
           </div>
 
-          <div className="flex items-center justify-between rounded-lg border border-[#E8D5CF] p-3">
-            <span className="text-[#806C6D]">Final Chip Value</span>
-            <span className="font-mono text-sm font-bold text-[#92505B]">
+          <div className="flex items-center justify-between rounded-lg border border-[#E5E7EB] p-3">
+            <span className="text-[#4B5563]">Final Chip Value</span>
+            <span className="font-mono text-sm font-bold text-[#A84D5F]">
               {formatINR(activeSettlement.finalChipValue)}
             </span>
           </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-[#E8D5CF] pt-3">
+          <div className="flex items-center justify-end gap-2 border-t border-[#E5E7EB] pt-3">
             <Button variant="outline" onClick={onClose}>
               Close
             </Button>
@@ -169,8 +169,8 @@ function SeatSettlementBody({
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="flex items-start gap-3 rounded-xl border border-[#D9A0A8] bg-[#F5EBDD] p-3.5 text-[#92505B]">
-            <AlertTriangle className="mt-0.5 h-4.5 w-4.5 shrink-0 text-[#B76E79]" />
+          <div className="flex items-start gap-3 rounded-xl border border-[#F0B8C2] bg-[#FDF2F4] p-3.5 text-[#A84D5F]">
+            <AlertTriangle className="mt-0.5 h-4.5 w-4.5 shrink-0 text-[#C9687A]" />
             <div className="space-y-1">
               <p className="font-semibold">
                 Settlement Required Before Unseating
@@ -191,7 +191,7 @@ function SeatSettlementBody({
             placeholder="e.g. Player requested to cash out and leave table"
           />
 
-          <div className="flex items-center justify-end gap-2 border-t border-[#E8D5CF] pt-3">
+          <div className="flex items-center justify-end gap-2 border-t border-[#E5E7EB] pt-3">
             <Button variant="outline" onClick={onClose} disabled={submitting}>
               Cancel
             </Button>

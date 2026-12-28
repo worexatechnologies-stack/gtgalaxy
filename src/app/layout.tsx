@@ -29,12 +29,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} antialiased`}
     >
       <body className="min-h-full bg-background text-foreground">
         <React.Suspense
           fallback={
-            <div className="flex min-h-screen items-center justify-center bg-background text-xs text-[#806C6D]">
+            <div className="flex min-h-screen items-center justify-center bg-background text-xs text-[#4B5563]">
               Loading GT Galaxy...
             </div>
           }

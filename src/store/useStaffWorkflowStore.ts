@@ -1,7 +1,6 @@
 "use client";
 
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
 
 export type StaffPunchKind = "CLOCK_IN" | "BREAK" | "BACK" | "CLOCK_OUT";
 export type StaffRosterValue = "Evening 6 PM-2 AM" | "Night 10 PM-6 AM" | "Off" | "Leave";
@@ -66,9 +65,7 @@ export function getStaffWorkdayForTimestamp(timestamp: string) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-export const useStaffWorkflowStore = create<StaffWorkflowState>()(
-  persist(
-    (set, get) => ({
+export const useStaffWorkflowStore = create<StaffWorkflowState>()((set, get) => ({
       pins: {},
       punches: [],
       roster: {},
@@ -113,10 +110,7 @@ export const useStaffWorkflowStore = create<StaffWorkflowState>()(
         set((state) => ({ advances: [{ id: `advance-${Date.now()}`, employeeId, employeeName, amount: Math.round(amount), remaining: Math.round(amount), createdAt: nowLabel(), givenBy }, ...state.advances] }));
         return { ok: true };
       },
-    }),
-    { name: "poker-club-staff-workflow-v1" }
-  )
-);
+    }));
 
 export function getStaffWorkdayKey(offset: number) {
   const date = new Date();

@@ -1,7 +1,6 @@
 "use client";
 
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
 import type {
   ClubEntryRecord,
   ClubEntryType,
@@ -143,14 +142,12 @@ export function getTableOccupancyStats(table: PokerTableSeatMap | undefined) {
   return { occupiedCount, reservedCount, availableCount };
 }
 
-export const useClubOperationsStore = create<ClubOperationsState>()(
-  persist(
-    (set, get) => ({
+export const useClubOperationsStore = create<ClubOperationsState>()((set, get) => ({
       entries: INITIAL_CLUB_ENTRIES,
       tables: INITIAL_TABLES_SEAT_MAP,
       seatingHistory: INITIAL_SEATING_HISTORY,
       chipRequests: INITIAL_CHIP_REQUESTS,
-      hasHydrated: false,
+      hasHydrated: true,
       setHasHydrated: (hydrated) => set({ hasHydrated: hydrated }),
 
       getActiveEntryForPlayer: (playerId) => {
@@ -809,37 +806,4 @@ export const useClubOperationsStore = create<ClubOperationsState>()(
           seatingHistory: INITIAL_SEATING_HISTORY,
           chipRequests: INITIAL_CHIP_REQUESTS,
         }),
-    }),
-    {
-      name: "poker-club-operations-storage",
-      version: 3,
-      partialize: (state) => ({
-        entries: state.entries,
-        tables: state.tables,
-        seatingHistory: state.seatingHistory,
-        chipRequests: state.chipRequests,
-      }),
-      migrate: () => ({
-        entries: [],
-        tables: [],
-        seatingHistory: [],
-        chipRequests: [],
-      }),
-      merge: (persistedState, currentState) => {
-        const raw = persistedState as Partial<ClubOperationsState> | undefined;
-        return {
-          ...currentState,
-          entries: Array.isArray(raw?.entries) ? raw.entries : [],
-          tables: Array.isArray(raw?.tables) ? raw.tables : [],
-          seatingHistory: Array.isArray(raw?.seatingHistory)
-            ? raw.seatingHistory
-            : [],
-          chipRequests: Array.isArray(raw?.chipRequests) ? raw.chipRequests : [],
-        };
-      },
-      onRehydrateStorage: () => (state) => {
-        state?.setHasHydrated(true);
-      },
-    }
-  )
-);
+    }));

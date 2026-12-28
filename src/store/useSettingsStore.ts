@@ -1,7 +1,6 @@
 "use client";
 
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
 import type { ChipDenomination, ClubSettingsStateData } from "@/types";
 import { INITIAL_CLUB_SETTINGS } from "@/mock-data";
 
@@ -25,11 +24,9 @@ interface SettingsStoreState {
   resetSettings: () => void;
 }
 
-export const useSettingsStore = create<SettingsStoreState>()(
-  persist(
-    (set) => ({
+export const useSettingsStore = create<SettingsStoreState>()((set) => ({
       settings: INITIAL_CLUB_SETTINGS,
-      hasHydrated: false,
+      hasHydrated: true,
       setHasHydrated: (hydrated) => set({ hasHydrated: hydrated }),
 
       updateClubProfile: (clubProfile) =>
@@ -69,17 +66,4 @@ export const useSettingsStore = create<SettingsStoreState>()(
         })),
 
       resetSettings: () => set({ settings: INITIAL_CLUB_SETTINGS }),
-    }),
-    {
-      name: "poker-club-settings-storage",
-      version: 4,
-      migrate: () => ({ settings: INITIAL_CLUB_SETTINGS }),
-      partialize: (state) => ({
-        settings: state.settings,
-      }),
-      onRehydrateStorage: () => (state) => {
-        state?.setHasHydrated(true);
-      },
-    }
-  )
-);
+    }));

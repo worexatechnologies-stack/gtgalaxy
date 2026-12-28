@@ -43,7 +43,7 @@ export function FoodThumbnail({
         alt={name}
         onError={() => setFailedSrc(cleanSrc)}
         className={cn(
-          "shrink-0 border border-[#E8D5CF] object-cover shadow-2xs",
+          "shrink-0 border border-[#E5E7EB] object-cover shadow-2xs",
           SIZE_CLASSES[size],
           className
         )}
@@ -55,10 +55,10 @@ export function FoodThumbnail({
     <span
       aria-label={name}
       className={cn(
-        "flex shrink-0 items-center justify-center border border-[#E8D5CF]",
+        "flex shrink-0 items-center justify-center border border-[#E5E7EB]",
         category === "FOOD"
-          ? "bg-[#F5EBDD] text-[#92505B]"
-          : "bg-[#FFF8F0] text-[#B76E79]",
+          ? "bg-[#FDF2F4] text-[#A84D5F]"
+          : "bg-[#F8FAFC] text-[#C9687A]",
         SIZE_CLASSES[size],
         className
       )}

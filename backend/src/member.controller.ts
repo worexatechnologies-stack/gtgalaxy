@@ -138,7 +138,8 @@ export class MemberController {
     "DEALER",
     "CHIP_RUNNER",
     "CASHIER",
-    "KITCHEN_STAFF"
+    "KITCHEN_STAFF",
+    "LEADERBOARD"
   )
   async getProfilePhoto(@Req() request: AuthRequest, @Param("userId") userId: string) {
     if (request.user.role === "PLAYER" && request.user.id !== userId) {

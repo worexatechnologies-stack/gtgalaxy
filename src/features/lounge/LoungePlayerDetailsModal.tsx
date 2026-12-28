@@ -42,7 +42,7 @@ export function LoungePlayerDetailsModal({
       footer={
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
           {entry.loungeStatus === "SEATED" ? (
-            <span className="text-[11px] text-[#806C6D]">
+            <span className="text-[11px] text-[#4B5563]">
               Unseating requires the Table Settlement workflow.
             </span>
           ) : (
@@ -88,7 +88,7 @@ export function LoungePlayerDetailsModal({
       }
     >
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/70 p-4">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/70 p-4">
           <div className="flex items-center gap-3">
             <ViewProfilePhotoButton
               src={matchedPlayer?.profilePhotoUrl}
@@ -97,10 +97,10 @@ export function LoungePlayerDetailsModal({
               rounded="xl"
             />
             <div>
-              <p className="text-sm font-semibold text-[#49363A]">
+              <p className="text-sm font-semibold text-[#111827]">
                 {entry.playerName}
               </p>
-              <p className="font-mono text-xs text-[#806C6D]">
+              <p className="font-mono text-xs text-[#4B5563]">
                 {entry.playerId} · {entry.loyaltyTier} Tier
               </p>
             </div>
@@ -113,63 +113,63 @@ export function LoungePlayerDetailsModal({
         </div>
 
         <div className="grid grid-cols-2 gap-3 text-xs">
-          <div className="rounded-lg border border-[#E8D5CF] p-3">
-            <p className="flex items-center gap-1.5 text-[#806C6D]">
+          <div className="rounded-lg border border-[#E5E7EB] p-3">
+            <p className="flex items-center gap-1.5 text-[#4B5563]">
               <Clock className="h-3.5 w-3.5" /> Entry Time
             </p>
-            <p className="mt-1 font-mono font-semibold text-[#49363A]">
+            <p className="mt-1 font-mono font-semibold text-[#111827]">
               {entry.entryDateDisplay}
             </p>
           </div>
 
-          <div className="rounded-lg border border-[#E8D5CF] p-3">
-            <p className="flex items-center gap-1.5 text-[#806C6D]">
-              <Clock className="h-3.5 w-3.5 text-[#92505B]" /> Waiting Duration
+          <div className="rounded-lg border border-[#E5E7EB] p-3">
+            <p className="flex items-center gap-1.5 text-[#4B5563]">
+              <Clock className="h-3.5 w-3.5 text-[#A84D5F]" /> Waiting Duration
             </p>
-            <p className="mt-1 font-mono font-semibold text-[#49363A]">
+            <p className="mt-1 font-mono font-semibold text-[#111827]">
               {entry.loungeStatus === "SEATED"
                 ? `Seated (${entry.seatedAt ?? "Active"})`
                 : waitDuration}
             </p>
           </div>
 
-          <div className="rounded-lg border border-[#E8D5CF] p-3">
-            <p className="flex items-center gap-1.5 text-[#806C6D]">
+          <div className="rounded-lg border border-[#E5E7EB] p-3">
+            <p className="flex items-center gap-1.5 text-[#4B5563]">
               <Phone className="h-3.5 w-3.5" /> Mobile Number
             </p>
-            <p className="mt-1 font-mono font-medium text-[#49363A]">
+            <p className="mt-1 font-mono font-medium text-[#111827]">
               {entry.mobileNumber}
             </p>
           </div>
 
-          <div className="rounded-lg border border-[#E8D5CF] p-3">
-            <p className="flex items-center gap-1.5 text-[#806C6D]">
+          <div className="rounded-lg border border-[#E5E7EB] p-3">
+            <p className="flex items-center gap-1.5 text-[#4B5563]">
               <ShieldCheck className="h-3.5 w-3.5" /> Entry Type
             </p>
-            <p className="mt-1 font-medium text-[#49363A]">
+            <p className="mt-1 font-medium text-[#111827]">
               {entry.entryType} (by {entry.checkedInBy})
             </p>
           </div>
         </div>
 
-        <div className="rounded-lg border border-[#E8D5CF] p-3 text-xs space-y-1.5">
+        <div className="rounded-lg border border-[#E5E7EB] p-3 text-xs space-y-1.5">
           <div className="flex items-center justify-between">
-            <span className="text-[#806C6D]">Preferred Game</span>
-            <span className="font-semibold text-[#49363A]">
+            <span className="text-[#4B5563]">Preferred Game</span>
+            <span className="font-semibold text-[#111827]">
               {entry.preferredGame}
             </span>
           </div>
           {entry.assignedTableName && (
             <div className="flex items-center justify-between">
-              <span className="text-[#806C6D]">Assigned Table & Seat</span>
-              <span className="font-semibold text-[#92505B]">
+              <span className="text-[#4B5563]">Assigned Table & Seat</span>
+              <span className="font-semibold text-[#A84D5F]">
                 {entry.assignedTableName} · Seat {entry.assignedSeatNumber}
               </span>
             </div>
           )}
           {entry.notes && (
-            <div className="border-t border-[#F5EBDD] pt-2 text-[#806C6D]">
-              <span className="font-medium text-[#49363A]">Desk Note:</span>{" "}
+            <div className="border-t border-[#FDF2F4] pt-2 text-[#4B5563]">
+              <span className="font-medium text-[#111827]">Desk Note:</span>{" "}
               {entry.notes}
             </div>
           )}

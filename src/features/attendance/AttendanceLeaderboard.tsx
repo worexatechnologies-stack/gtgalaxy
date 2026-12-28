@@ -6,13 +6,17 @@ import {
   Activity,
   ArrowUpRight,
   CalendarDays,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
   Coffee,
+  Crown,
   Mail,
+  Medal,
   Phone,
   RefreshCw,
+  Search,
   Trophy,
-  UserRound,
 } from "lucide-react";
 import {
   Button,
@@ -25,23 +29,47 @@ import {
 } from "@/components/ui";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 
-type AttendanceStatus = "PLAYING" | "ON_BREAK" | "CHECKED_OUT" | "NOT_CHECKED_IN";
+type AttendanceStatus =
+  | "PLAYING"
+  | "ON_BREAK"
+  | "CHECKED_OUT"
+  | "NOT_CHECKED_IN";
 
-type AttendanceMember = {
+type WeeklyMember = {
   memberId: string;
+  playerId: string;
   name: string;
   photoUrl: string | null;
   tableLabel: string;
   seats: string[];
   status: AttendanceStatus;
+  hasActiveSession: boolean;
+  sessionsCount: number;
   checkedInAt: string | null;
   checkedOutAt: string | null;
-  secondsToday: number;
+  secondsInWeek: number;
+  breakSecondsInWeek: number;
 };
 
-type AttendanceResponse = {
+type WeeklyAttendanceResponse = {
+  weekStartKey: string;
+  weekEndKey: string;
+  weekLabel: string;
+  currentWeekStartKey: string;
+  isCurrentWeek: boolean;
+  isFutureWeek: boolean;
   serverNow: string;
-  members: AttendanceMember[];
+  totalPlayers: number;
+  activeNowCount: number;
+  members: WeeklyMember[];
+};
+
+type AttendanceBreakItem = {
+  id: string;
+  startedAt: string;
+  endedAt: string | null;
+  startedBy: string | null;
+  endedBy: string | null;
 };
 
 type AttendanceVisit = {
@@ -54,18 +82,17 @@ type AttendanceVisit = {
   checkedOutBy: string | null;
   status: AttendanceStatus;
   playingSeconds: number;
-  breaks: Array<{
-    id: string;
-    startedAt: string;
-    endedAt: string | null;
-    startedBy: string | null;
-    endedBy: string | null;
-  }>;
+  breakSeconds: number;
+  spansMultipleWeeks?: boolean;
+  weekPlayingSeconds?: number;
+  weekBreakSeconds?: number;
+  breaks: AttendanceBreakItem[];
 };
 
-type MemberAttendanceResponse = {
+type MemberWeeklyResponse = {
   member: {
     id: string;
+    playerId: string;
     fullName: string;
     email: string | null;
     phone: string | null;
@@ -75,8 +102,61 @@ type MemberAttendanceResponse = {
     createdAt: string;
   };
   serverNow: string;
+  allTimePlayingSeconds: number;
+  activeSession: AttendanceVisit | null;
+  weekSummary: {
+    weekStartKey: string;
+    weekEndKey: string;
+    weekLabel: string;
+    currentWeekStartKey: string;
+    isCurrentWeek: boolean;
+    totalPlayingSeconds: number;
+    totalBreakSeconds: number;
+    totalCheckIns: number;
+    activeSessionId: string | null;
+    sessions: AttendanceVisit[];
+  };
   visits: AttendanceVisit[];
 };
+
+function currentIstWeekStartKey() {
+  const ist = new Date(Date.now() + 330 * 60 * 1000);
+  const daysSinceMonday = (ist.getUTCDay() + 6) % 7;
+  const monday = new Date(
+    Date.UTC(
+      ist.getUTCFullYear(),
+      ist.getUTCMonth(),
+      ist.getUTCDate() - daysSinceMonday
+    )
+  );
+  return `${monday.getUTCFullYear()}-${String(monday.getUTCMonth() + 1).padStart(2, "0")}-${String(monday.getUTCDate()).padStart(2, "0")}`;
+}
+
+function shiftWeekKey(weekStartKey: string, deltaWeeks: number): string {
+  const [yRaw, mRaw, dRaw] = weekStartKey.split("-");
+  const year = Number(yRaw);
+  const month = Number(mRaw);
+  const day = Number(dRaw);
+  if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) {
+    return currentIstWeekStartKey();
+  }
+  const shifted = new Date(Date.UTC(year, month - 1, day + deltaWeeks * 7));
+  return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, "0")}-${String(shifted.getUTCDate()).padStart(2, "0")}`;
+}
+
+function normalizeToMondayKey(dateKey: string): string {
+  const [yRaw, mRaw, dRaw] = dateKey.split("-");
+  const year = Number(yRaw);
+  const month = Number(mRaw);
+  const day = Number(dRaw);
+  if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) {
+    return currentIstWeekStartKey();
+  }
+  const target = new Date(Date.UTC(year, month - 1, day));
+  const daysSinceMonday = (target.getUTCDay() + 6) % 7;
+  const monday = new Date(Date.UTC(year, month - 1, day - daysSinceMonday));
+  return `${monday.getUTCFullYear()}-${String(monday.getUTCMonth() + 1).padStart(2, "0")}-${String(monday.getUTCDate()).padStart(2, "0")}`;
+}
 
 function duration(seconds: number) {
   const total = Math.max(0, Math.floor(seconds));
@@ -108,26 +188,71 @@ function dateTime(value: string | null) {
 }
 
 function statusLabel(status: AttendanceStatus) {
-  if (status === "PLAYING") return "Playing now";
-  if (status === "ON_BREAK") return "On break";
-  if (status === "NOT_CHECKED_IN") return "Not checked in";
-  return "Checked out";
+  if (status === "PLAYING") return "PLAYING";
+  if (status === "ON_BREAK") return "ON BREAK";
+  if (status === "CHECKED_OUT") return "CHECKED OUT";
+  return "NOT CHECKED IN";
 }
 
 function statusClass(status: AttendanceStatus) {
-  if (status === "PLAYING") return "border-emerald-200 bg-emerald-50 text-emerald-800";
-  if (status === "ON_BREAK") return "border-amber-200 bg-amber-50 text-amber-800";
-  return "border-[#E8D5CF] bg-[#FFF8F0] text-[#806C6D]";
+  if (status === "PLAYING") {
+    return "border-[#C9687A] bg-[#C9687A] text-white";
+  }
+  if (status === "ON_BREAK") {
+    return "border-[#F0B8C2] bg-[#FDF2F4] text-[#A84D5F]";
+  }
+  if (status === "CHECKED_OUT") {
+    return "border-[#E5E7EB] bg-[#F8FAFC] text-[#4B5563]";
+  }
+  return "border-[#E5E7EB] bg-white text-[#6B7280]";
 }
 
-function MemberProfileDialog({
+function rankBadgeClass(index: number, hasTime: boolean) {
+  if (!hasTime) return "bg-[#FDF2F4] text-[#6B7280] border border-[#E5E7EB]";
+  if (index === 0) {
+    return "bg-[#A84D5F] text-white shadow-sm ring-2 ring-[#F6D8DD]";
+  }
+  if (index === 1) {
+    return "bg-[#C9687A] text-white shadow-xs ring-2 ring-[#E5E7EB]";
+  }
+  if (index === 2) {
+    return "bg-[#F0B8C2] text-[#111827] ring-2 ring-[#FDF2F4]";
+  }
+  return "bg-[#FDF2F4] text-[#4B5563] border border-[#E5E7EB]";
+}
+
+function rankRowClass(index: number, hasTime: boolean) {
+  if (hasTime && index === 0) {
+    return "border-[#C9687A] bg-[#F8FAFC] hover:bg-[#FDF2F4]/70";
+  }
+  if (hasTime && index === 1) {
+    return "border-[#F0B8C2] bg-white hover:bg-[#FDF2F4]/60";
+  }
+  if (hasTime && index === 2) {
+    return "border-[#F6D8DD] bg-white hover:bg-[#FDF2F4]/50";
+  }
+  return "border-[#E5E7EB] bg-[#FFFFFF] hover:border-[#F0B8C2] hover:bg-[#F8FAFC]";
+}
+
+export function MemberProfileDialog({
   member,
+  weekKey,
+  defaultTab = "WEEK",
   onClose,
 }: {
-  member: AttendanceMember & { liveSeconds: number };
+  member: Pick<WeeklyMember, "memberId" | "name" | "photoUrl"> & {
+    status?: AttendanceStatus;
+    secondsInWeek?: number;
+  };
+  weekKey?: string;
+  defaultTab?: "WEEK" | "ALL";
   onClose: () => void;
 }) {
-  const [profile, setProfile] = React.useState<MemberAttendanceResponse | null>(null);
+  const effectiveWeekKey = weekKey ?? currentIstWeekStartKey();
+  const [profile, setProfile] = React.useState<MemberWeeklyResponse | null>(
+    null
+  );
+  const [historyTab, setHistoryTab] = React.useState<"WEEK" | "ALL">(defaultTab);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState("");
   const [tick, setTick] = React.useState(0);
@@ -135,20 +260,29 @@ function MemberProfileDialog({
   const load = React.useCallback(async () => {
     setLoading(true);
     try {
-      const response = await fetch(`/api/reception/players/${member.memberId}/attendance`, {
-        cache: "no-store",
-      });
-      const payload = (await response.json()) as MemberAttendanceResponse & { error?: string };
-      if (!response.ok) throw new Error(payload.error || "Member details could not be loaded.");
+      const response = await fetch(
+        `/api/reception/players/${member.memberId}/attendance/weekly?week=${encodeURIComponent(effectiveWeekKey)}`,
+        { cache: "no-store" }
+      );
+      const payload = (await response.json()) as MemberWeeklyResponse & {
+        error?: string;
+      };
+      if (!response.ok) {
+        throw new Error(payload.error || "Member details could not be loaded.");
+      }
       setProfile(payload);
       setTick(0);
       setError("");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Member details could not be loaded.");
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Member details could not be loaded."
+      );
     } finally {
       setLoading(false);
     }
-  }, [member.memberId]);
+  }, [member.memberId, effectiveWeekKey]);
 
   React.useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
@@ -157,159 +291,391 @@ function MemberProfileDialog({
 
   useRealtimeRefresh(["attendance.updated", "checkin.updated"], load);
 
-  const currentStatus = profile?.visits[0]?.status ?? member.status;
-  const isPlaying = currentStatus === "PLAYING";
+  const activeSession = profile?.activeSession ?? null;
+  const currentStatus: AttendanceStatus =
+    activeSession?.status ??
+    (member.status === "NOT_CHECKED_IN" && (profile?.visits.length ?? 0) === 0
+      ? "NOT_CHECKED_IN"
+      : "CHECKED_OUT");
+  const isPlayingNow = currentStatus === "PLAYING";
+
   React.useEffect(() => {
-    if (!isPlaying) return;
+    if (!isPlayingNow) return;
     const timer = window.setInterval(() => setTick((value) => value + 1), 1000);
     return () => window.clearInterval(timer);
-  }, [isPlaying]);
+  }, [isPlayingNow]);
 
-  const visits = profile?.visits ?? [];
-  const totalPlayed = visits.reduce((total, visit, index) =>
-    total + visit.playingSeconds + (index === 0 && visit.status === "PLAYING" ? tick : 0), 0);
-  const todayPlayed = member.secondsToday + (currentStatus === "PLAYING" ? tick : 0);
+  const weekSummary = profile?.weekSummary;
+  const weekSessions = weekSummary?.sessions ?? [];
+  const allVisits = profile?.visits ?? [];
+
+  const liveWeekPlayed =
+    (weekSummary?.totalPlayingSeconds ?? member.secondsInWeek ?? 0) +
+    (isPlayingNow && weekSummary?.isCurrentWeek ? tick : 0);
+  const liveAllTimePlayed =
+    (profile?.allTimePlayingSeconds ?? 0) + (isPlayingNow ? tick : 0);
+
+  const visibleVisits = historyTab === "WEEK" ? weekSessions : allVisits;
 
   return (
     <Modal
       open
       onClose={onClose}
-      title="Member Profile"
-      description="Contact, current booking, and complete saved attendance history"
+      title="Member Attendance Profile"
+      description={
+        weekSummary
+          ? `Week of ${weekSummary.weekLabel} cumulative playing time & all-time history`
+          : "Weekly playing time & complete session history"
+      }
       size="lg"
     >
       {loading && !profile ? (
-        <div className="rounded-2xl border border-[#E8D5CF] bg-[#FFF8F0] p-8 text-center text-sm text-[#806C6D]">
-          Loading member profile…
+        <div className="rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] p-8 text-center text-sm text-[#4B5563]">
+          Loading member attendance…
         </div>
       ) : error && !profile ? (
-        <div className="space-y-4 rounded-2xl border border-[#E8C6BE] bg-[#FFF4EF] p-5 text-sm text-[#92505B]">
+        <div className="space-y-4 rounded-2xl border border-[#F6D8DD] bg-[#FEF2F2] p-5 text-sm text-[#A84D5F]">
           <p>{error}</p>
-          <Button variant="outline" size="sm" onClick={() => void load()} leftIcon={<RefreshCw className="h-3.5 w-3.5" />}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void load()}
+            leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+          >
             Try again
           </Button>
         </div>
       ) : profile ? (
         <div className="space-y-4">
-          {error && <p className="rounded-xl border border-[#E8C6BE] bg-[#FFF4EF] px-3 py-2 text-xs text-[#92505B]">Attendance is showing its last saved details. {error}</p>}
+          {error && (
+            <p className="rounded-xl border border-[#F6D8DD] bg-[#FEF2F2] px-3 py-2 text-xs text-[#A84D5F]">
+              Showing last saved attendance details. {error}
+            </p>
+          )}
 
-          <section className="rounded-2xl border border-[#D9C68B]/70 bg-gradient-to-br from-[#F4F0E1] via-[#FFFCF8] to-[#F5EBDD] p-4 sm:p-5">
+          {/* Member Header */}
+          <section className="rounded-2xl border border-[#F6D8DD] bg-[#F8FAFC] p-4 sm:p-5">
             <div className="flex flex-wrap items-center gap-3">
               <ViewProfilePhotoButton
                 src={profile.member.profilePhotoUrl || member.photoUrl}
                 name={profile.member.fullName || member.name}
                 size="xl"
                 rounded="xl"
-                className="border-2 border-white shadow-md"
+                className="border-2 border-white shadow-sm"
               />
               <div className="min-w-0 flex-1">
-                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#A98342]">GT Galaxy Member</p>
-                <h3 className="mt-0.5 break-words text-xl font-bold text-[#254E3C]">{profile.member.fullName || member.name}</h3>
-                <p className="mt-1 text-xs text-[#806C6D]">Member ID · {profile.member.employeeId || profile.member.id}</p>
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#A84D5F]">
+                  GT Galaxy Member
+                </p>
+                <h3 className="mt-0.5 break-words text-xl font-bold text-[#111827]">
+                  {profile.member.fullName || member.name}
+                </h3>
+                <p className="mt-0.5 font-mono text-xs text-[#4B5563]">
+                  Player ID · {profile.member.playerId}
+                </p>
               </div>
-              <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold ${statusClass(currentStatus)}`}>
-                {currentStatus === "PLAYING" ? <Activity className="h-3.5 w-3.5" /> : currentStatus === "ON_BREAK" ? <Coffee className="h-3.5 w-3.5" /> : <Clock3 className="h-3.5 w-3.5" />}
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-bold tracking-wide ${statusClass(currentStatus)}`}
+              >
+                {currentStatus === "PLAYING" ? (
+                  <Activity className="h-3.5 w-3.5" />
+                ) : currentStatus === "ON_BREAK" ? (
+                  <Coffee className="h-3.5 w-3.5" />
+                ) : (
+                  <Clock3 className="h-3.5 w-3.5" />
+                )}
                 {statusLabel(currentStatus)}
               </span>
             </div>
 
-            <div className="mt-4 grid gap-2 sm:grid-cols-2">
-              <div className="rounded-xl border border-white/80 bg-white/80 px-3 py-2.5">
-                <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#806C6D]"><Phone className="h-3.5 w-3.5 text-[#B76E79]" /> Mobile number</p>
-                <p className="mt-1 break-all text-sm font-semibold text-[#49363A]">{profile.member.phone ? `+91 ${profile.member.phone}` : "Not provided"}</p>
+            {activeSession && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F0B8C2] bg-[#FFFFFF] px-3.5 py-2.5 text-xs">
+                <div>
+                  <p className="font-semibold text-[#A84D5F]">
+                    Current Active Session · {activeSession.table}
+                    {activeSession.seats.length
+                      ? ` (${activeSession.seats.join(", ")})`
+                      : ""}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[#4B5563]">
+                    Checked in {dateTime(activeSession.checkedInAt)}
+                  </p>
+                </div>
+                <span className="rounded-lg bg-[#FDF2F4] px-2.5 py-1 font-mono text-xs font-bold tabular-nums text-[#A84D5F]">
+                  {duration(
+                    activeSession.playingSeconds + (isPlayingNow ? tick : 0)
+                  )}
+                </span>
               </div>
-              <div className="rounded-xl border border-white/80 bg-white/80 px-3 py-2.5">
-                <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#806C6D]"><Mail className="h-3.5 w-3.5 text-[#B76E79]" /> Email address</p>
-                <p className="mt-1 break-all text-sm font-semibold text-[#49363A]">{profile.member.email || "Not provided"}</p>
+            )}
+
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <div className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] px-3 py-2">
+                <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#4B5563]">
+                  <Phone className="h-3.5 w-3.5 text-[#C9687A]" /> Mobile
+                </p>
+                <p className="mt-0.5 break-all text-xs font-semibold text-[#111827]">
+                  {profile.member.phone
+                    ? `+91 ${profile.member.phone}`
+                    : "Not provided"}
+                </p>
               </div>
-              <div className="rounded-xl border border-white/80 bg-white/80 px-3 py-2.5">
-                <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#806C6D]"><UserRound className="h-3.5 w-3.5 text-[#B76E79]" /> Profile status</p>
-                <p className="mt-1 text-sm font-semibold text-[#49363A]">{profile.member.kycStatus.replaceAll("_", " ")}</p>
-              </div>
-              <div className="rounded-xl border border-white/80 bg-white/80 px-3 py-2.5">
-                <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#806C6D]"><CalendarDays className="h-3.5 w-3.5 text-[#B76E79]" /> Member since</p>
-                <p className="mt-1 text-sm font-semibold text-[#49363A]">{dateTime(profile.member.createdAt)}</p>
+              <div className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] px-3 py-2">
+                <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#4B5563]">
+                  <Mail className="h-3.5 w-3.5 text-[#C9687A]" /> Email
+                </p>
+                <p className="mt-0.5 break-all text-xs font-semibold text-[#111827]">
+                  {profile.member.email || "Not provided"}
+                </p>
               </div>
             </div>
           </section>
 
-          <section className="grid gap-2 sm:grid-cols-3" aria-label="Playing time summary">
-            <div className="rounded-xl border border-[#D9C68B] bg-[#FFF8E7] p-3">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-[#806C6D]">Today’s playing time</p>
-              <p className="mt-1 font-mono text-lg font-bold tabular-nums text-[#254E3C]">{duration(todayPlayed)}</p>
+          {/* Summary KPI Grid */}
+          <section
+            className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+            aria-label="Playing time summary"
+          >
+            <div className="rounded-xl border border-[#F0B8C2] bg-[#FDF2F4] p-3">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-[#A84D5F]">
+                This Week
+              </p>
+              <p className="mt-1 font-mono text-base font-bold tabular-nums text-[#111827] sm:text-lg">
+                {duration(liveWeekPlayed)}
+              </p>
             </div>
-            <div className="rounded-xl border border-[#D8E7D9] bg-[#F0F8F1] p-3">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-[#806C6D]">All recorded playing time</p>
-              <p className="mt-1 font-mono text-lg font-bold tabular-nums text-[#254E3C]">{duration(totalPlayed)}</p>
+            <div className="rounded-xl border border-[#E5E7EB] bg-white p-3">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-[#4B5563]">
+                Check-Ins
+              </p>
+              <p className="mt-1 text-base font-bold tabular-nums text-[#A84D5F] sm:text-lg">
+                {weekSummary?.totalCheckIns ?? 0}
+              </p>
             </div>
-            <div className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] p-3">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-[#806C6D]">Recorded visits</p>
-              <p className="mt-1 text-lg font-bold tabular-nums text-[#92505B]">{visits.length}</p>
+            <div className="rounded-xl border border-[#E5E7EB] bg-white p-3">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-[#4B5563]">
+                Break Time
+              </p>
+              <p className="mt-1 font-mono text-base font-bold tabular-nums text-[#4B5563] sm:text-lg">
+                {duration(weekSummary?.totalBreakSeconds ?? 0)}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[#F6D8DD] bg-[#F8FAFC] p-3">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-[#4B5563]">
+                All-Time Total
+              </p>
+              <p className="mt-1 font-mono text-base font-bold tabular-nums text-[#111827] sm:text-lg">
+                {duration(liveAllTimePlayed)}
+              </p>
             </div>
           </section>
 
-          <section className="overflow-hidden rounded-2xl border border-[#E8D5CF] bg-white">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E8D5CF] bg-[#FFF8F0] px-4 py-3">
-              <div>
-                <h3 className="text-sm font-bold text-[#49363A]">Attendance history</h3>
-                <p className="mt-0.5 text-[11px] text-[#806C6D]">Exact check-in, break, checkout, and net playing times</p>
+          {/* Session History */}
+          <section className="overflow-hidden rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3">
+              <div className="inline-flex rounded-xl border border-[#E5E7EB] bg-[#FDF2F4] p-1">
+                <button
+                  type="button"
+                  onClick={() => setHistoryTab("WEEK")}
+                  className={`cursor-pointer rounded-lg px-3 py-1 text-xs font-semibold transition ${
+                    historyTab === "WEEK"
+                      ? "bg-[#C9687A] text-white shadow-xs"
+                      : "text-[#4B5563] hover:text-[#111827]"
+                  }`}
+                >
+                  {weekSummary?.weekLabel ?? "Selected Week"} (
+                  {weekSessions.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHistoryTab("ALL")}
+                  className={`cursor-pointer rounded-lg px-3 py-1 text-xs font-semibold transition ${
+                    historyTab === "ALL"
+                      ? "bg-[#C9687A] text-white shadow-xs"
+                      : "text-[#4B5563] hover:text-[#111827]"
+                  }`}
+                >
+                  All-Time ({allVisits.length})
+                </button>
               </div>
-              <Button variant="outline" size="sm" onClick={() => void load()} isLoading={loading} leftIcon={<RefreshCw className="h-3.5 w-3.5" />}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void load()}
+                isLoading={loading}
+                leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+              >
                 Refresh
               </Button>
             </div>
+
             <div className="max-h-[42vh] space-y-3 overflow-y-auto p-3 sm:p-4">
-              {visits.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-[#E8D5CF] bg-[#FFF8F0] p-5 text-center text-xs text-[#806C6D]">No door check-ins have been recorded for this member.</p>
-              ) : visits.map((visit, index) => {
-                const liveSeconds = visit.playingSeconds + (index === 0 && visit.status === "PLAYING" ? tick : 0);
-                return (
-                  <article key={visit.id} className="rounded-xl border border-[#E8D5CF] bg-[#FFFCF8] p-3 sm:p-4">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="break-words text-sm font-bold text-[#254E3C]">{visit.table}{visit.seats.length ? ` · ${visit.seats.join(", ")}` : ""}</p>
-                        <p className="mt-1 text-[11px] text-[#806C6D]">Visit {visits.length - index} · {dateTime(visit.checkedInAt)}</p>
-                      </div>
-                      <span className={`rounded-full border px-2.5 py-1 text-[10px] font-bold ${statusClass(visit.status)}`}>{statusLabel(visit.status)}</span>
-                    </div>
-                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                      <div className="rounded-lg bg-[#F5EBDD]/55 px-3 py-2">
-                        <p className="text-[10px] font-semibold uppercase tracking-wide text-[#806C6D]">Checked in</p>
-                        <p className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[#49363A]">{clockTime(visit.checkedInAt)}</p>
-                        {visit.checkedInBy && <p className="mt-0.5 text-[10px] text-[#806C6D]">Recorded by {visit.checkedInBy}</p>}
-                      </div>
-                      <div className="rounded-lg bg-[#F5EBDD]/55 px-3 py-2">
-                        <p className="text-[10px] font-semibold uppercase tracking-wide text-[#806C6D]">Checked out</p>
-                        <p className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[#49363A]">{visit.checkedOutAt ? clockTime(visit.checkedOutAt) : "Still checked in"}</p>
-                        {visit.checkedOutBy && <p className="mt-0.5 text-[10px] text-[#806C6D]">Recorded by {visit.checkedOutBy}</p>}
-                      </div>
-                    </div>
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#D8E7D9] bg-[#F0F8F1] px-3 py-2">
-                      <span className="text-xs font-semibold text-[#254E3C]">Net playing time</span>
-                      <span className="font-mono text-sm font-bold tabular-nums text-[#254E3C]">{duration(liveSeconds)}</span>
-                    </div>
-                    {visit.breaks.length > 0 && (
-                      <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50/60 p-3">
-                        <p className="flex items-center gap-1.5 text-xs font-bold text-amber-900"><Coffee className="h-3.5 w-3.5" /> Breaks ({visit.breaks.length})</p>
-                        <div className="mt-2 space-y-1.5">
-                          {visit.breaks.map((pause, pauseIndex) => (
-                            <p key={pause.id} className="text-[11px] text-amber-950/80">
-                              Break {pauseIndex + 1}: <span className="font-mono tabular-nums">{clockTime(pause.startedAt)} – {pause.endedAt ? clockTime(pause.endedAt) : "In progress"}</span>
-                              {pause.startedBy ? ` · started by ${pause.startedBy}` : ""}{pause.endedBy ? ` · ended by ${pause.endedBy}` : ""}
-                            </p>
-                          ))}
+              {visibleVisits.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-[#E5E7EB] bg-[#F8FAFC] p-5 text-center text-xs text-[#4B5563]">
+                  {historyTab === "WEEK"
+                    ? `No sessions recorded for ${weekSummary?.weekLabel ?? "this week"}.`
+                    : "No door check-ins have been recorded for this member."}
+                </p>
+              ) : (
+                visibleVisits.map((visit, index) => {
+                  const isActiveRow =
+                    activeSession?.id === visit.id &&
+                    visit.status === "PLAYING";
+                  const showWeekSlice =
+                    historyTab === "WEEK" &&
+                    typeof visit.weekPlayingSeconds === "number";
+                  const netSeconds =
+                    (showWeekSlice
+                      ? visit.weekPlayingSeconds!
+                      : visit.playingSeconds) + (isActiveRow ? tick : 0);
+                  const brkSeconds = showWeekSlice
+                    ? (visit.weekBreakSeconds ?? visit.breakSeconds)
+                    : visit.breakSeconds;
+
+                  return (
+                    <article
+                      key={visit.id}
+                      className="rounded-xl border border-[#E5E7EB] bg-white p-3 sm:p-4"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="break-words text-sm font-bold text-[#111827]">
+                            {visit.table}
+                            {visit.seats.length
+                              ? ` · ${visit.seats.join(", ")}`
+                              : ""}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-[#4B5563]">
+                            Session #{visibleVisits.length - index} ·{" "}
+                            {dateTime(visit.checkedInAt)}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {visit.spansMultipleWeeks && (
+                            <span className="rounded-full border border-[#F0B8C2] bg-[#FDF2F4] px-2 py-0.5 text-[10px] font-semibold text-[#A84D5F]">
+                              Split across weeks
+                            </span>
+                          )}
+                          <span
+                            className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${statusClass(visit.status)}`}
+                          >
+                            {statusLabel(visit.status)}
+                          </span>
                         </div>
                       </div>
-                    )}
-                  </article>
-                );
-              })}
+
+                      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                        <div className="rounded-lg bg-[#FDF2F4]/60 px-3 py-2">
+                          <p className="text-[10px] font-semibold uppercase tracking-wide text-[#4B5563]">
+                            Check-In (IST)
+                          </p>
+                          <p className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[#111827]">
+                            {dateTime(visit.checkedInAt)}
+                          </p>
+                          {visit.checkedInBy && (
+                            <p className="mt-0.5 text-[10px] text-[#4B5563]">
+                              By {visit.checkedInBy}
+                            </p>
+                          )}
+                        </div>
+                        <div className="rounded-lg bg-[#FDF2F4]/60 px-3 py-2">
+                          <p className="text-[10px] font-semibold uppercase tracking-wide text-[#4B5563]">
+                            Check-Out (IST)
+                          </p>
+                          <p className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[#111827]">
+                            {visit.checkedOutAt
+                              ? dateTime(visit.checkedOutAt)
+                              : "Still checked in"}
+                          </p>
+                          {visit.checkedOutBy && (
+                            <p className="mt-0.5 text-[10px] text-[#4B5563]">
+                              By {visit.checkedOutBy}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                        <div className="flex items-center justify-between rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2">
+                          <span className="text-xs font-semibold text-[#4B5563]">
+                            Break duration
+                          </span>
+                          <span className="font-mono text-xs font-bold tabular-nums text-[#4B5563]">
+                            {duration(brkSeconds)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between rounded-lg border border-[#F0B8C2] bg-[#FDF2F4] px-3 py-2">
+                          <span className="text-xs font-semibold text-[#A84D5F]">
+                            {showWeekSlice && visit.spansMultipleWeeks
+                              ? "Net in week"
+                              : "Net playing time"}
+                          </span>
+                          <span className="font-mono text-sm font-bold tabular-nums text-[#111827]">
+                            {duration(netSeconds)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {showWeekSlice && visit.spansMultipleWeeks && (
+                        <p className="mt-2 text-[10px] text-[#4B5563]">
+                          Full session across both weeks:{" "}
+                          <span className="font-mono font-semibold tabular-nums text-[#111827]">
+                            {duration(visit.playingSeconds + (isActiveRow ? tick : 0))}
+                          </span>{" "}
+                          playing ·{" "}
+                          <span className="font-mono tabular-nums">
+                            {duration(visit.breakSeconds)}
+                          </span>{" "}
+                          break.
+                        </p>
+                      )}
+
+                      {visit.breaks.length > 0 && (
+                        <div className="mt-3 rounded-lg border border-[#F6D8DD] bg-[#F8FAFC] p-3">
+                          <p className="flex items-center gap-1.5 text-xs font-bold text-[#A84D5F]">
+                            <Coffee className="h-3.5 w-3.5" /> Breaks (
+                            {visit.breaks.length})
+                          </p>
+                          <div className="mt-1.5 space-y-1">
+                            {visit.breaks.map((pause, pauseIndex) => (
+                              <p
+                                key={pause.id}
+                                className="text-[11px] text-[#4B5563]"
+                              >
+                                Break {pauseIndex + 1}:{" "}
+                                <span className="font-mono tabular-nums text-[#111827]">
+                                  {clockTime(pause.startedAt)} –{" "}
+                                  {pause.endedAt
+                                    ? clockTime(pause.endedAt)
+                                    : "In progress"}
+                                </span>
+                                {pause.startedBy
+                                  ? ` · started by ${pause.startedBy}`
+                                  : ""}
+                                {pause.endedBy
+                                  ? ` · ended by ${pause.endedBy}`
+                                  : ""}
+                              </p>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })
+              )}
             </div>
           </section>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] px-3 py-2.5">
-            <p className="text-[10px] text-[#806C6D]">Times are shown in India Standard Time. Playing time pauses during recorded breaks.</p>
-            <Link href={`/players/${profile.member.id}`} className="inline-flex items-center gap-1.5 rounded-lg bg-[#254E3C] px-3 py-2 text-xs font-bold text-white transition hover:bg-[#1D4031] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A98342]">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5">
+            <p className="flex items-center gap-1.5 text-[10px] text-[#4B5563]">
+              <CalendarDays className="h-3.5 w-3.5 text-[#C9687A]" />
+              India Standard Time (Monday–Sunday). Breaks are excluded; midnight &amp; week-end sessions split automatically.
+            </p>
+            <Link
+              href={`/players/${profile.member.id}`}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#C9687A] px-3 py-2 text-xs font-bold text-white transition hover:bg-[#A84D5F]"
+            >
               Open full profile <ArrowUpRight className="h-3.5 w-3.5" />
             </Link>
           </div>
@@ -319,46 +685,103 @@ function MemberProfileDialog({
   );
 }
 
-export function AttendanceLeaderboard() {
-  const [members, setMembers] = React.useState<AttendanceMember[]>([]);
+export function AttendanceLeaderboard({
+  compact = false,
+  rankingsOnly = false,
+}: {
+  compact?: boolean;
+  rankingsOnly?: boolean;
+} = {}) {
+  const [selectedWeek, setSelectedWeek] = React.useState<string>(() =>
+    currentIstWeekStartKey()
+  );
+  const [currentWeekStartKey, setCurrentWeekStartKey] = React.useState<string>(
+    () => currentIstWeekStartKey()
+  );
+  const [currentWeekEndKey, setCurrentWeekEndKey] = React.useState<string>(() =>
+    shiftWeekKey(currentIstWeekStartKey(), 1)
+  );
+  const [weekLabel, setWeekLabel] = React.useState<string>("");
+  const [isCurrentWeek, setIsCurrentWeek] = React.useState(true);
+  const [searchQuery, setSearchQuery] = React.useState("");
+  const [members, setMembers] = React.useState<WeeklyMember[]>([]);
   const [serverNow, setServerNow] = React.useState("");
   const [tick, setTick] = React.useState(0);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState("");
-  const [selectedMember, setSelectedMember] = React.useState<(AttendanceMember & { liveSeconds: number }) | null>(null);
-  const closeMemberProfile = React.useCallback(() => setSelectedMember(null), []);
+  const [selectedMember, setSelectedMember] = React.useState<
+    (WeeklyMember & { liveSeconds: number }) | null
+  >(null);
+  const closeMemberProfile = React.useCallback(
+    () => setSelectedMember(null),
+    []
+  );
 
-  const refresh = React.useCallback(async () => {
-    const response = await fetch("/api/reception/attendance/today", {
-      cache: "no-store",
-    });
-    const payload = (await response.json()) as AttendanceResponse & {
-      error?: string;
-    };
-    if (!response.ok) throw new Error(payload.error || "Attendance could not be loaded.");
-    setMembers(payload.members ?? []);
-    setServerNow(payload.serverNow);
-    setTick(0);
-    setError("");
-  }, []);
+  const refresh = React.useCallback(
+    async (targetWeek = selectedWeek) => {
+      const response = await fetch(
+        `/api/reception/attendance/weekly?week=${encodeURIComponent(targetWeek)}`,
+        { cache: "no-store" }
+      );
+      const payload = (await response.json()) as WeeklyAttendanceResponse & {
+        error?: string;
+      };
+      if (!response.ok) {
+        throw new Error(
+          payload.error || "Weekly leaderboard could not be loaded."
+        );
+      }
+      setMembers(payload.members ?? []);
+      setWeekLabel(payload.weekLabel);
+      setCurrentWeekStartKey(payload.currentWeekStartKey);
+      const sunday = new Date(
+        Date.UTC(
+          Number(payload.currentWeekStartKey.slice(0, 4)),
+          Number(payload.currentWeekStartKey.slice(5, 7)) - 1,
+          Number(payload.currentWeekStartKey.slice(8, 10)) + 6
+        )
+      );
+      setCurrentWeekEndKey(
+        `${sunday.getUTCFullYear()}-${String(sunday.getUTCMonth() + 1).padStart(2, "0")}-${String(sunday.getUTCDate()).padStart(2, "0")}`
+      );
+      setIsCurrentWeek(payload.isCurrentWeek);
+      setServerNow(payload.serverNow);
+      setTick(0);
+      setError("");
+    },
+    [selectedWeek]
+  );
 
   const refreshSafely = React.useCallback(async () => {
     try {
-      await refresh();
+      await refresh(selectedWeek);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Attendance could not be loaded.");
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Weekly leaderboard could not be loaded."
+      );
     }
-  }, [refresh]);
+  }, [refresh, selectedWeek]);
 
-  useRealtimeRefresh(["attendance.updated", "checkin.updated"], refreshSafely);
+  useRealtimeRefresh(
+    ["attendance.updated", "checkin.updated", "member.created"],
+    refreshSafely
+  );
 
   React.useEffect(() => {
     let active = true;
     const load = async () => {
       try {
-        await refresh();
+        await refresh(selectedWeek);
       } catch (cause) {
-        if (active) setError(cause instanceof Error ? cause.message : "Attendance could not be loaded.");
+        if (active) {
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : "Weekly leaderboard could not be loaded."
+          );
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -374,109 +797,459 @@ export function AttendanceLeaderboard() {
       window.clearInterval(fallback);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [refresh]);
+  }, [refresh, selectedWeek]);
 
   React.useEffect(() => {
+    if (!isCurrentWeek) return;
     const timer = window.setInterval(() => setTick((value) => value + 1), 1000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [isCurrentWeek]);
 
-  const ordered = [...members]
-    .map((member) => ({
-      ...member,
-      liveSeconds: member.secondsToday + (member.status === "PLAYING" ? tick : 0),
-    }))
-    .sort((a, b) => b.liveSeconds - a.liveSeconds || a.name.localeCompare(b.name));
+  const goToWeek = (rawDateOrMonday: string) => {
+    if (!rawDateOrMonday) return;
+    const normalized = normalizeToMondayKey(rawDateOrMonday);
+    if (normalized > currentWeekStartKey) return;
+    setLoading(true);
+    setTick(0);
+    setSelectedWeek(normalized);
+  };
+
+  const ordered = React.useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return members
+      .map((member) => ({
+        ...member,
+        liveSeconds:
+          member.secondsInWeek +
+          (isCurrentWeek && member.status === "PLAYING" ? tick : 0),
+      }))
+      .sort(
+        (a, b) =>
+          b.liveSeconds - a.liveSeconds || a.name.localeCompare(b.name)
+      )
+      .map((member, idx) => ({ ...member, rank: idx + 1 }))
+      .filter((member) => {
+        if (!query) return true;
+        return (
+          member.name.toLowerCase().includes(query) ||
+          member.playerId.toLowerCase().includes(query) ||
+          member.memberId.toLowerCase().includes(query)
+        );
+      });
+  }, [members, isCurrentWeek, tick, searchQuery]);
+
+  const activeNowCount = members.filter(
+    (m) => m.status === "PLAYING" || m.status === "ON_BREAK"
+  ).length;
+  const totalCheckIns = members.reduce((sum, m) => sum + m.sessionsCount, 0);
+
+  const podiumTop3 = React.useMemo(() => {
+    if (compact || searchQuery.trim()) return [];
+    return ordered.filter((m) => m.liveSeconds > 0).slice(0, 3);
+  }, [compact, searchQuery, ordered]);
+
+  const maxWeekSeconds = React.useMemo(
+    () => Math.max(1, ...ordered.map((m) => m.liveSeconds)),
+    [ordered]
+  );
 
   return (
-    <>
-      <Card className="overflow-hidden border-[#D9C68B]/70 bg-[#FFFCF8] shadow-[0_6px_22px_-10px_rgba(37,78,60,0.18)]">
-        <CardHeader className="flex flex-row items-center justify-between gap-3 border-b border-[#E8D5CF] bg-gradient-to-r from-[#F4F0E1] to-[#FFF8F0] px-4 py-3 sm:px-5">
-          <div>
-            <CardTitle className="flex items-center gap-2 text-base text-[#254E3C]">
-              <Trophy className="h-4 w-4 text-[#A98342]" />
-              Today’s Playing Time
-            </CardTitle>
-            <p className="mt-1 text-xs text-[#806C6D]">
-              Ranked by active play time · India time {clockTime(serverNow)}
+    <div className={compact ? "space-y-4" : "space-y-5"}>
+      {/* Clean 3-Metric Header Strip (full view) */}
+      {!compact && (
+        <div className="grid grid-cols-3 gap-2.5 sm:gap-3.5">
+          <div className="rounded-2xl border border-[#E5E7EB] bg-white p-3.5 shadow-[0_6px_18px_-10px_rgba(15,23,42,0.08)] sm:p-4">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-[#6B7280] sm:text-[11px]">
+              Players Ranked
+            </p>
+            <p className="mt-1 font-mono text-2xl font-extrabold text-[#111827] tabular-nums">
+              {members.length}
+            </p>
+            <p className="text-[10px] text-[#4B5563] sm:text-[11px]">
+              This week
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => void refreshSafely()}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#D9A0A8] bg-white px-3 text-xs font-semibold text-[#92505B] transition hover:bg-[#FFF4EF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B76E79]/45"
-            aria-label="Refresh attendance leaderboard"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Refresh
-          </button>
+          <div className="rounded-2xl border border-[#F0B8C2] bg-[#FDF2F4] p-3.5 shadow-[0_6px_18px_-10px_rgba(15,23,42,0.08)] sm:p-4">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-[#A84D5F] sm:text-[11px]">
+              Playing Now
+            </p>
+            <p className="mt-1 flex items-center gap-2 font-mono text-2xl font-extrabold text-[#A84D5F] tabular-nums">
+              {activeNowCount}
+              {isCurrentWeek && activeNowCount > 0 && (
+                <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#16A34A]" />
+              )}
+            </p>
+            <p className="text-[10px] text-[#4B5563] sm:text-[11px]">
+              Live timers running
+            </p>
+          </div>
+          <div className="rounded-2xl border border-[#E5E7EB] bg-white p-3.5 shadow-[0_6px_18px_-10px_rgba(15,23,42,0.08)] sm:p-4">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-[#6B7280] sm:text-[11px]">
+              Total Check-Ins
+            </p>
+            <p className="mt-1 font-mono text-2xl font-extrabold text-[#111827] tabular-nums">
+              {totalCheckIns}
+            </p>
+            <p className="text-[10px] text-[#4B5563] sm:text-[11px]">
+              Mon–Sun sessions
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Championship Gold / Silver / Bronze Podium */}
+      {!compact && podiumTop3.length > 0 && (
+        <div
+          aria-label="Top 3 weekly rankings"
+          className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:items-end"
+        >
+          {[podiumTop3[1], podiumTop3[0], podiumTop3[2]].map((entry, slot) => {
+            if (!entry) return <div key={`empty-${slot}`} className="hidden sm:block" />;
+            const isFirst = entry.rank === 1;
+            const isSecond = entry.rank === 2;
+            const cardStyle = isFirst
+              ? "order-1 border-amber-300 bg-gradient-to-b from-amber-50/90 via-white to-white sm:order-2 sm:py-7 ring-2 ring-amber-200/70"
+              : isSecond
+                ? "order-2 border-slate-300 bg-gradient-to-b from-slate-50 via-white to-white sm:order-1"
+                : "order-3 border-orange-200 bg-gradient-to-b from-orange-50/60 via-white to-white sm:order-3";
+            const pillStyle = isFirst
+              ? "bg-amber-500 text-white shadow-xs"
+              : isSecond
+                ? "bg-slate-600 text-white"
+                : "bg-orange-700 text-white";
+            return (
+              <div
+                key={entry.memberId}
+                className={`relative flex flex-col items-center rounded-2xl border p-5 text-center shadow-[0_12px_30px_-14px_rgba(15,23,42,0.18)] transition hover:-translate-y-0.5 ${cardStyle}`}
+              >
+                <span
+                  className={`mb-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-extrabold tracking-wide ${pillStyle}`}
+                >
+                  {isFirst ? (
+                    <Crown className="h-3.5 w-3.5" />
+                  ) : (
+                    <Medal className="h-3.5 w-3.5" />
+                  )}
+                  {isFirst ? "CHAMPION · #1" : isSecond ? "RUNNER-UP · #2" : "RANK #3"}
+                </span>
+
+                <ViewProfilePhotoButton
+                  src={entry.photoUrl}
+                  name={entry.name}
+                  size={isFirst ? "xl" : "lg"}
+                  rounded="full"
+                  className={
+                    isFirst
+                      ? "ring-4 ring-amber-300/80 shadow-md"
+                      : isSecond
+                        ? "ring-4 ring-slate-200"
+                        : "ring-4 ring-orange-200/80"
+                  }
+                />
+
+                <p className="mt-3 max-w-full truncate text-base font-bold text-[#111827]">
+                  {entry.name}
+                </p>
+                <p className="mt-0.5 font-mono text-[11px] font-medium text-[#6B7280]">
+                  {entry.playerId}
+                </p>
+
+                <div
+                  className={`mt-3 w-full rounded-xl border px-3 py-2.5 ${
+                    isFirst
+                      ? "border-amber-200 bg-amber-50/50"
+                      : "border-[#E5E7EB] bg-[#F8FAFC]"
+                  }`}
+                >
+                  <p className="font-mono text-xl font-extrabold tabular-nums text-[#111827]">
+                    {duration(entry.liveSeconds)}
+                  </p>
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#A84D5F]">
+                    {entry.sessionsCount} session{entry.sessionsCount === 1 ? "" : "s"}
+                  </p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <Card className="overflow-hidden border-[#F6D8DD] bg-white shadow-[0_8px_24px_-10px_rgba(15,23,42,0.14)]">
+        <CardHeader className="space-y-3 border-b border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3.5 sm:px-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-base text-[#111827]">
+                <span className="grid h-8 w-8 place-items-center rounded-xl border border-[#F0B8C2] bg-[#FDF2F4] text-[#A84D5F]">
+                  <Trophy className="h-4 w-4" />
+                </span>
+                <span>
+                  {compact
+                    ? "Weekly Leaderboard"
+                    : "Weekly Playing Time Leaderboard"}
+                </span>
+              </CardTitle>
+              <p className="mt-1 text-xs text-[#4B5563]">
+                {compact
+                  ? weekLabel || selectedWeek
+                  : `Cumulative active play across all check-ins (Mon–Sun) · ${weekLabel || selectedWeek} · IST ${clockTime(serverNow)}`}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {!compact && (
+                <>
+                  <span className="rounded-full border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#4B5563]">
+                    {members.length} player{members.length === 1 ? "" : "s"} ·{" "}
+                    {totalCheckIns} session{totalCheckIns === 1 ? "" : "s"}
+                  </span>
+                  {isCurrentWeek && activeNowCount > 0 && (
+                    <span className="rounded-full border border-[#F0B8C2] bg-[#FDF2F4] px-2.5 py-1 text-[11px] font-semibold text-[#A84D5F]">
+                      {activeNowCount} active now
+                    </span>
+                  )}
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => void refreshSafely()}
+                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-[#F0B8C2] bg-[#FFFFFF] px-3 text-xs font-semibold text-[#A84D5F] transition hover:bg-[#FDF2F4]"
+                aria-label="Refresh weekly leaderboard"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Refresh
+              </button>
+            </div>
+          </div>
+
+          {/* Week Selector & Search */}
+          {!compact && (
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => goToWeek(shiftWeekKey(selectedWeek, -1))}
+                  className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-[#E5E7EB] bg-[#FFFFFF] text-[#A84D5F] transition hover:border-[#C9687A] hover:bg-[#FDF2F4]"
+                  aria-label="Previous week"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+
+                <span className="inline-flex h-9 items-center rounded-lg border border-[#F6D8DD] bg-[#FDF2F4] px-3 text-xs font-semibold text-[#111827]">
+                  {weekLabel || selectedWeek}
+                </span>
+
+                <input
+                  type="date"
+                  value={selectedWeek}
+                  max={currentWeekEndKey}
+                  onChange={(event) => goToWeek(event.target.value)}
+                  aria-label="Jump to week by picking a date"
+                  className="h-9 rounded-lg border border-[#E5E7EB] bg-[#FFFFFF] px-2.5 text-xs font-medium text-[#111827] outline-none focus:border-[#C9687A]"
+                />
+
+                <button
+                  type="button"
+                  disabled={selectedWeek >= currentWeekStartKey}
+                  onClick={() => goToWeek(shiftWeekKey(selectedWeek, 1))}
+                  className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-[#E5E7EB] bg-[#FFFFFF] text-[#A84D5F] transition hover:border-[#C9687A] hover:bg-[#FDF2F4] disabled:cursor-not-allowed disabled:opacity-40"
+                  aria-label="Next week"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+
+                {!isCurrentWeek && (
+                  <button
+                    type="button"
+                    onClick={() => goToWeek(currentWeekStartKey)}
+                    className="ml-1 cursor-pointer rounded-lg border border-[#F0B8C2] bg-[#FDF2F4] px-2.5 py-1.5 text-[11px] font-semibold text-[#A84D5F] transition hover:bg-[#F6D8DD]/60"
+                  >
+                    This Week
+                  </button>
+                )}
+              </div>
+
+              <div className="relative w-full sm:w-64">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#6B7280]" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder="Search player name or ID…"
+                  aria-label="Search leaderboard by player name or ID"
+                  className="h-9 w-full rounded-lg border border-[#E5E7EB] bg-[#FFFFFF] pl-8 pr-3 text-xs text-[#111827] placeholder:text-[#6B7280] outline-none focus:border-[#C9687A]"
+                />
+              </div>
+            </div>
+          )}
         </CardHeader>
+
         <CardContent className="p-3 sm:p-4">
           {error ? (
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-[#E8C6BE] bg-[#FFF4EF] p-3 text-xs text-[#92505B]">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-[#F6D8DD] bg-[#FEF2F2] p-3 text-xs text-[#A84D5F]">
               <span>{error}</span>
-              <button type="button" onClick={() => void refreshSafely()} className="font-semibold underline">Try again</button>
+              <button
+                type="button"
+                onClick={() => void refreshSafely()}
+                className="cursor-pointer font-semibold underline"
+              >
+                Try again
+              </button>
             </div>
           ) : loading ? (
-            <p className="rounded-xl bg-[#FFF8F0] p-5 text-center text-sm text-[#806C6D]">Loading today’s attendance…</p>
+            <p className="rounded-xl bg-[#F8FAFC] p-5 text-center text-sm text-[#4B5563]">
+              Loading weekly leaderboard…
+            </p>
           ) : ordered.length === 0 ? (
-            <p className="rounded-xl bg-[#FFF8F0] p-5 text-center text-sm text-[#806C6D]">No members have checked in today.</p>
+            <p className="rounded-xl bg-[#F8FAFC] p-5 text-center text-sm text-[#4B5563]">
+              {searchQuery.trim()
+                ? "No players match your search."
+                : "No players found yet."}
+            </p>
           ) : (
             <ol className="space-y-2">
-              {ordered.map((member, index) => (
-                <li key={member.memberId}>
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => setSelectedMember(member)}
-                    onKeyDown={(event) => {
-                      if (event.target !== event.currentTarget) return;
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        setSelectedMember(member);
+              {ordered.map((member) => {
+                const rankIndex = member.rank - 1;
+                const hasTime = member.liveSeconds > 0;
+                return (
+                  <li key={member.memberId}>
+                    <div
+                      role={rankingsOnly ? undefined : "button"}
+                      tabIndex={rankingsOnly ? undefined : 0}
+                      onClick={rankingsOnly ? undefined : () => setSelectedMember(member)}
+                      onKeyDown={
+                        rankingsOnly
+                          ? undefined
+                          : (event) => {
+                              if (event.target !== event.currentTarget) return;
+                              if (event.key === "Enter" || event.key === " ") {
+                                event.preventDefault();
+                                setSelectedMember(member);
+                              }
+                            }
                       }
-                    }}
-                    aria-label={`View full profile and attendance history for ${member.name}`}
-                    className="group grid w-full grid-cols-[auto_auto_1fr_auto] items-center gap-2.5 rounded-xl border border-[#E8D5CF] bg-white px-3 py-2.5 text-left transition duration-150 hover:border-[#B76E79]/55 hover:bg-gradient-to-r hover:from-[#FFFCF8] hover:to-[#F4F0E1]/70 hover:shadow-[0_5px_16px_-10px_rgba(37,78,60,0.42)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B76E79]/45 sm:gap-3 sm:px-4"
-                  >
-                    <span className={`grid h-8 w-8 place-items-center rounded-full text-xs font-bold ${index === 0 ? "bg-[#D9C68B] text-[#49363A] shadow-sm ring-2 ring-[#D9C68B]/30" : "bg-[#F5EBDD] text-[#806C6D]"}`}>
-                      {index + 1}
-                    </span>
-                    <ViewProfilePhotoButton src={member.photoUrl} name={member.name} size="md" rounded="full" className="transition group-hover:ring-2 group-hover:ring-[#D9C68B]" />
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-[#254E3C] group-hover:text-[#92505B]">{member.name}</p>
-                      <p className="mt-0.5 truncate text-[11px] text-[#806C6D]">
-                        {member.tableLabel}{member.seats.length ? ` · ${member.seats.join(", ")}` : ""}
-                        {member.checkedInAt ? ` · In ${clockTime(member.checkedInAt)}` : ""}
-                        {member.checkedOutAt ? ` · Out ${clockTime(member.checkedOutAt)}` : ""}
-                      </p>
-                      <span className="mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-[#92505B] opacity-80 transition group-hover:opacity-100">
-                        View full profile <ArrowUpRight className="h-3 w-3" />
+                      aria-label={
+                        rankingsOnly
+                          ? `Rank ${member.rank}: ${member.name}`
+                          : `View weekly attendance for ${member.name}`
+                      }
+                      className={`group grid w-full grid-cols-[auto_auto_1fr_auto] items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition duration-150 sm:gap-3 sm:px-4 ${rankingsOnly ? "" : "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9687A]/45"} ${rankRowClass(rankIndex, hasTime)}`}
+                    >
+                      <span
+                        className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-xs font-bold ${rankBadgeClass(rankIndex, hasTime)}`}
+                      >
+                        {rankingsOnly ? `#${member.rank}` : member.rank}
                       </span>
+
+                      <ViewProfilePhotoButton
+                        src={member.photoUrl}
+                        name={member.name}
+                        size="md"
+                        rounded="full"
+                        className="transition group-hover:ring-2 group-hover:ring-[#F0B8C2]"
+                      />
+
+                      {compact ? (
+                        <>
+                          <p className="min-w-0 truncate text-sm font-bold text-[#111827] group-hover:text-[#A84D5F]">
+                            {member.name}
+                          </p>
+                          <p className="rounded-lg border border-[#F6D8DD] bg-[#FDF2F4] px-3 py-1.5 font-mono text-sm font-extrabold tabular-nums text-[#111827]">
+                            {duration(member.liveSeconds)}
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="truncate text-sm font-bold text-[#111827] group-hover:text-[#A84D5F]">
+                                {member.name}
+                              </p>
+                              <span className="rounded-md border border-[#E5E7EB] bg-[#F8FAFC] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#4B5563]">
+                                {member.playerId}
+                              </span>
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9px] font-bold tracking-wide ${statusClass(member.status)}`}
+                              >
+                                {member.status === "PLAYING" ? (
+                                  <Activity className="h-2.5 w-2.5" />
+                                ) : member.status === "ON_BREAK" ? (
+                                  <Coffee className="h-2.5 w-2.5" />
+                                ) : (
+                                  <Clock3 className="h-2.5 w-2.5" />
+                                )}
+                                {statusLabel(member.status)}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 truncate text-[11px] text-[#4B5563]">
+                              {member.sessionsCount} check-in
+                              {member.sessionsCount === 1 ? "" : "s"}
+                              {member.breakSecondsInWeek > 0
+                                ? ` · Break ${duration(member.breakSecondsInWeek)}`
+                                : ""}
+                              {!rankingsOnly && member.tableLabel
+                                ? ` · ${member.tableLabel}${member.seats.length ? ` (${member.seats.join(", ")})` : ""}`
+                                : ""}
+                            </p>
+                            {/* Visual play-time progress bar relative to #1 */}
+                            <div className="mt-1.5 h-1.5 w-full max-w-[280px] overflow-hidden rounded-full bg-[#E5E7EB]">
+                              <div
+                                style={{
+                                  width: `${hasTime ? Math.max(4, Math.round((member.liveSeconds / maxWeekSeconds) * 100)) : 0}%`,
+                                }}
+                                className={`h-full rounded-full transition-all duration-300 ${
+                                  rankIndex === 0
+                                    ? "bg-amber-500"
+                                    : rankIndex === 1
+                                      ? "bg-slate-500"
+                                      : rankIndex === 2
+                                        ? "bg-orange-600"
+                                        : "bg-[#C9687A]"
+                                }`}
+                              />
+                            </div>
+                            {!rankingsOnly && (
+                              <span className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-semibold text-[#A84D5F] opacity-85 transition group-hover:opacity-100">
+                                View sessions &amp; history{" "}
+                                <ArrowUpRight className="h-3 w-3" />
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="min-w-[92px] rounded-lg border border-[#F6D8DD] bg-[#FDF2F4] px-2.5 py-1.5 text-right">
+                            <p className="font-mono text-sm font-extrabold tabular-nums text-[#111827]">
+                              {duration(member.liveSeconds)}
+                            </p>
+                            <p className="mt-0.5 text-[10px] font-semibold text-[#A84D5F]">
+                              Week total
+                            </p>
+                          </div>
+                        </>
+                      )}
                     </div>
-                    <div className="min-w-[86px] rounded-lg border border-[#D9C68B]/65 bg-[#FFF8E7] px-2.5 py-1.5 text-right shadow-[inset_0_1px_0_rgba(255,255,255,.85)]">
-                      <p className="font-mono text-sm font-extrabold tabular-nums text-[#254E3C]">{duration(member.liveSeconds)}</p>
-                      <p className="mt-0.5 inline-flex items-center justify-end gap-1 text-[10px] font-bold text-[#806C6D]">
-                        {member.status === "PLAYING" ? <Activity className="h-3 w-3 text-emerald-700" /> : member.status === "ON_BREAK" ? <Coffee className="h-3 w-3 text-amber-700" /> : <Clock3 className="h-3 w-3" />}
-                        {member.status === "PLAYING" ? "Playing" : member.status === "ON_BREAK" ? "On break" : "Checked out"}
-                      </p>
-                    </div>
-                  </div>
-                </li>
-              ))}
+                  </li>
+                );
+              })}
             </ol>
           )}
-          <p className="mt-3 text-[10px] text-[#A18B8C]">Timer runs locally between saved attendance changes. This screen syncs on changes and every 30 seconds.</p>
+          {!compact && (
+            <p className="mt-3 text-[10px] text-[#6B7280]">
+              Weekly totals (Monday–Sunday) are computed by the server in India Standard Time (Asia/Kolkata). Breaks are excluded; timers never reset on checkout or re-entry. Auto-syncs every 30 seconds.
+            </p>
+          )}
         </CardContent>
-        <span className="sr-only" aria-live="off">{tick}</span>
+        <span className="sr-only" aria-live="off">
+          {tick}
+        </span>
       </Card>
-      {selectedMember && (
+
+      {!rankingsOnly && selectedMember && (
         <MemberProfileDialog
-          key={selectedMember.memberId}
+          key={`${selectedMember.memberId}-${selectedWeek}`}
           member={selectedMember}
+          weekKey={selectedWeek}
           onClose={closeMemberProfile}
         />
       )}
-    </>
+    </div>
   );
 }

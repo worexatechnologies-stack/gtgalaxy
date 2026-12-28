@@ -8,7 +8,7 @@ export const ZONE_TABLES = [
     zone: "VIP" as const,
     game: "Texas Hold’em VIP",
     stakes: "VIP",
-    seats: 7,
+    seats: 10,
     image: "/images/tables/poker-table-03.svg",
   },
   {
@@ -18,7 +18,7 @@ export const ZONE_TABLES = [
     zone: "NORMAL" as const,
     game: "Texas Hold’em",
     stakes: "Normal",
-    seats: 7,
+    seats: 9,
     image: "/images/tables/poker-table-01.svg",
   },
   {
@@ -28,7 +28,7 @@ export const ZONE_TABLES = [
     zone: "NORMAL" as const,
     game: "Omaha Hi",
     stakes: "Normal",
-    seats: 7,
+    seats: 9,
     image: "/images/tables/poker-table-02.svg",
   },
   {
@@ -38,7 +38,7 @@ export const ZONE_TABLES = [
     zone: "NORMAL" as const,
     game: "Texas Hold’em",
     stakes: "Normal",
-    seats: 7,
+    seats: 9,
     image: "/images/tables/poker-table-03.svg",
   },
   {
@@ -48,18 +48,8 @@ export const ZONE_TABLES = [
     zone: "NORMAL" as const,
     game: "Omaha Hi-Lo",
     stakes: "Normal",
-    seats: 7,
+    seats: 9,
     image: "/images/tables/poker-table-04.svg",
-  },
-  {
-    id: "club-table-05",
-    number: "N-T5",
-    name: "Table 5",
-    zone: "NORMAL" as const,
-    game: "Texas Hold’em",
-    stakes: "Normal",
-    seats: 7,
-    image: "/images/tables/poker-table-05.svg",
   },
 ];
 

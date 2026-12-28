@@ -180,9 +180,9 @@ function CreateSettlementBody({
           />
 
           {chosen && (
-            <div className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/80 p-4 text-xs space-y-2.5">
+            <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/80 p-4 text-xs space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-[#49363A]">
+                <span className="font-semibold text-[#111827]">
                   {chosen.playerName} ({chosen.playerId})
                 </span>
                 <StatusBadge
@@ -191,16 +191,16 @@ function CreateSettlementBody({
                   dot={false}
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3 pt-1 border-t border-[#E8D5CF]">
+              <div className="grid grid-cols-2 gap-3 pt-1 border-t border-[#E5E7EB]">
                 <div>
-                  <p className="text-[#806C6D]">Original Chip Issuance</p>
-                  <p className="mt-0.5 font-mono font-semibold text-[#49363A]">
+                  <p className="text-[#4B5563]">Original Chip Issuance</p>
+                  <p className="mt-0.5 font-mono font-semibold text-[#111827]">
                     {formatINR(chosen.originalIssuance)}
                   </p>
                 </div>
                 <div>
-                  <p className="text-[#806C6D]">Additional Chip Txns</p>
-                  <p className="mt-0.5 font-mono font-semibold text-[#49363A]">
+                  <p className="text-[#4B5563]">Additional Chip Txns</p>
+                  <p className="mt-0.5 font-mono font-semibold text-[#111827]">
                     {chosen.additionalCount} ({formatINR(chosen.additionalTotal)})
                   </p>
                 </div>
@@ -215,7 +215,7 @@ function CreateSettlementBody({
             placeholder="e.g. Player racked up after final button orbit"
           />
 
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#E8D5CF] pt-4">
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#E5E7EB] pt-4">
             <Button variant="outline" onClick={onClose}>
               Cancel
             </Button>

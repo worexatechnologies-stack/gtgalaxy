@@ -29,8 +29,17 @@ export const NAV_ITEMS: NavItem[] = [
     section: "Front Desk & Floor",
   },
   {
-    id: "kyc",
+    id: "leaderboard",
     order: 3,
+    label: "Leaderboard",
+    href: "/leaderboard",
+    description: "Weekly playing time leaderboard",
+    iconName: "Trophy",
+    section: "Front Desk & Floor",
+  },
+  {
+    id: "kyc",
+    order: 4,
     label: "KYC Verification",
     href: "/kyc",
     description: "Identity verification queue, ID checks, and compliance status",

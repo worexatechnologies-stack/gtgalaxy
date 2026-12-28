@@ -1,0 +1,397 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import QRCode from "qrcode";
+import {
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  Printer,
+  QrCode,
+  Utensils,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui";
+import { useBrandingStore } from "@/store";
+import { buildMenuQrUrl } from "./menuQr";
+
+interface MenuQrCodeModalProps {
+  open: boolean;
+  onClose: () => void;
+  defaultTableLabel?: string;
+  defaultSeatLabel?: string;
+  tableOptions?: string[];
+  allowTablePicker?: boolean;
+  title?: string;
+}
+
+export function MenuQrCodeModal({
+  open,
+  onClose,
+  defaultTableLabel = "",
+  defaultSeatLabel = "",
+  tableOptions = [],
+  allowTablePicker = false,
+  title = "Food & Drinks Menu QR",
+}: MenuQrCodeModalProps) {
+  const clubName = useBrandingStore((state) => state.clubName) || "GT Galaxy";
+  const [selectedTable, setSelectedTable] = React.useState<string>(defaultTableLabel);
+  const [includeSeat, setIncludeSeat] = React.useState<boolean>(
+    Boolean(defaultTableLabel && defaultSeatLabel)
+  );
+  const [qrDataUrl, setQrDataUrl] = React.useState<string | null>(null);
+  const [copied, setCopied] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!open) return;
+    setSelectedTable(defaultTableLabel);
+    setIncludeSeat(Boolean(defaultTableLabel && defaultSeatLabel));
+    setCopied(false);
+  }, [open, defaultTableLabel, defaultSeatLabel]);
+
+  const activeSeat =
+    includeSeat && selectedTable && selectedTable === defaultTableLabel
+      ? defaultSeatLabel
+      : "";
+
+  const menuUrl = React.useMemo(() => {
+    if (typeof window === "undefined") return "/menu";
+    return buildMenuQrUrl(window.location.origin, selectedTable, activeSeat);
+  }, [selectedTable, activeSeat]);
+
+  React.useEffect(() => {
+    if (!open) return;
+    let active = true;
+    QRCode.toDataURL(menuUrl, {
+      width: 520,
+      margin: 2,
+      errorCorrectionLevel: "M",
+      color: {
+        dark: "#A84D5F",
+        light: "#FFFFFF",
+      },
+    })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch((error) => {
+        console.error("Failed to generate menu QR code.", error);
+        if (active) toast.error("Could not generate QR code.");
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, menuUrl]);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  const buildPrintableCardDataUrl = async (): Promise<string> => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 720;
+    canvas.height = 940;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas unavailable.");
+
+    // Pure white card background with subtle emerald border
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.strokeStyle = "#C9687A";
+    ctx.lineWidth = 10;
+    ctx.strokeRect(24, 24, canvas.width - 48, canvas.height - 48);
+
+    // Top emerald header band
+    ctx.fillStyle = "#C9687A";
+    ctx.fillRect(24, 24, canvas.width - 48, 138);
+
+    ctx.fillStyle = "#FFFFFF";
+    ctx.textAlign = "center";
+    ctx.font = "bold 40px Georgia, serif";
+    ctx.fillText(clubName.toUpperCase(), canvas.width / 2, 86);
+    ctx.font = "600 21px ui-sans-serif, system-ui, sans-serif";
+    ctx.fillStyle = "#F6D8DD";
+    ctx.fillText("COMPLIMENTARY FOOD & DRINKS", canvas.width / 2, 128);
+
+    // QR image
+    const qrSrc =
+      qrDataUrl ??
+      (await QRCode.toDataURL(menuUrl, {
+        width: 520,
+        margin: 2,
+        color: { dark: "#A84D5F", light: "#FFFFFF" },
+      }));
+
+    await new Promise<void>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        ctx.drawImage(img, 110, 210, 500, 500);
+        resolve();
+      };
+      img.onerror = () => reject(new Error("Could not render QR image."));
+      img.src = qrSrc;
+    });
+
+    // Subtle divider
+    ctx.strokeStyle = "#E5E7EB";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(96, 742);
+    ctx.lineTo(canvas.width - 96, 742);
+    ctx.stroke();
+
+    // Footer text
+    ctx.fillStyle = "#111827";
+    ctx.font = "bold 30px ui-sans-serif, system-ui, sans-serif";
+    ctx.fillText("Scan to View Menu & Order", canvas.width / 2, 796);
+
+    ctx.fillStyle = "#A84D5F";
+    ctx.font = "600 22px ui-monospace, SFMono-Regular, monospace";
+    const badgeText = selectedTable
+      ? activeSeat
+        ? `${selectedTable} · ${activeSeat}`
+        : selectedTable
+      : "All Tables & Lounge";
+    ctx.fillText(badgeText, canvas.width / 2, 842);
+
+    ctx.fillStyle = "#6B7280";
+    ctx.font = "500 18px ui-sans-serif, system-ui, sans-serif";
+    ctx.fillText(
+      "Free food & drinks delivered fresh to your seat",
+      canvas.width / 2,
+      882
+    );
+
+    return canvas.toDataURL("image/png");
+  };
+
+  const handleDownload = async () => {
+    try {
+      const cardUrl = await buildPrintableCardDataUrl();
+      const link = document.createElement("a");
+      const slug = selectedTable
+        ? selectedTable.toLowerCase().replace(/[^a-z0-9]+/g, "-")
+        : "menu";
+      link.download = `gt-galaxy-food-qr-${slug}.png`;
+      link.href = cardUrl;
+      link.click();
+      toast.success("Menu QR code card downloaded.");
+    } catch (error) {
+      console.error("Failed to download QR card.", error);
+      toast.error("Could not download QR card.");
+    }
+  };
+
+  const handlePrint = async () => {
+    try {
+      const cardUrl = await buildPrintableCardDataUrl();
+      const win = window.open("", "_blank", "width=600,height=780");
+      if (!win) {
+        toast.error("Allow pop-ups to print the QR stand.");
+        return;
+      }
+      const safeTitle = clubName.replace(/[&<>"']/g, (ch) =>
+        ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch] ?? ch)
+      );
+      win.document.write(
+        `<!doctype html><html><head><title>${safeTitle} Food Menu QR</title><style>body{margin:0;display:flex;justify-content:center;align-items:center;min-height:100vh;background:#fff}img{max-width:420px;width:90%;height:auto}</style></head><body><img src="${cardUrl}" onload="window.print()" /></body></html>`
+      );
+      win.document.close();
+    } catch {
+      toast.error("Could not open print preview.");
+    }
+  };
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(menuUrl);
+      setCopied(true);
+      toast.success("Menu QR link copied.");
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      toast.error("Could not copy link.");
+    }
+  };
+
+  const relativeMenuHref = selectedTable
+    ? activeSeat
+      ? `/menu?table=${encodeURIComponent(selectedTable)}&seat=${encodeURIComponent(activeSeat)}`
+      : `/menu?table=${encodeURIComponent(selectedTable)}`
+    : "/menu";
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+    >
+      <div
+        className="fixed inset-0 bg-[#111827]/45 backdrop-blur-[2px]"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <div className="relative z-10 w-full max-w-md overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-[0_24px_56px_-16px_rgba(15,23,42,0.28)]">
+        <div className="flex items-center justify-between border-b border-[#E5E7EB] bg-[#C9687A] px-5 py-4 text-white">
+          <div className="flex items-center gap-2.5">
+            <span className="grid h-9 w-9 place-items-center rounded-xl bg-white/15">
+              <QrCode className="h-5 w-5" />
+            </span>
+            <div>
+              <h2 className="text-base font-semibold leading-tight">{title}</h2>
+              <p className="text-[11px] text-white/80">
+                Scan to browse &amp; order free food &amp; drinks
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close QR dialog"
+            className="rounded-lg p-1.5 text-white/80 transition hover:bg-white/15 hover:text-white cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="space-y-4 p-5">
+          {/* Table selector for Staff OR quick toggle for booked Member */}
+          {allowTablePicker && tableOptions.length > 0 ? (
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-[#111827]">
+                Tag QR Code to Table (optional)
+              </label>
+              <select
+                value={selectedTable}
+                onChange={(e) => setSelectedTable(e.target.value)}
+                className="h-9.5 w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-sm text-[#111827] outline-none focus:border-[#C9687A] focus:bg-white focus:ring-2 focus:ring-[#C9687A]/15"
+              >
+                <option value="">General Menu (All Tables &amp; Lounge)</option>
+                {tableOptions.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : defaultTableLabel ? (
+            <div className="flex items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedTable(defaultTableLabel);
+                  setIncludeSeat(Boolean(defaultSeatLabel));
+                }}
+                className={`flex-1 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  selectedTable === defaultTableLabel
+                    ? "bg-[#C9687A] text-white shadow-2xs"
+                    : "text-[#4B5563] hover:text-[#111827]"
+                }`}
+              >
+                My Seat ({defaultTableLabel})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedTable("");
+                  setIncludeSeat(false);
+                }}
+                className={`flex-1 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  !selectedTable
+                    ? "bg-[#C9687A] text-white shadow-2xs"
+                    : "text-[#4B5563] hover:text-[#111827]"
+                }`}
+              >
+                General Menu
+              </button>
+            </div>
+          ) : null}
+
+          {/* QR Display Card */}
+          <div className="flex flex-col items-center rounded-2xl border border-[#F6D8DD] bg-[#F8FAFC] p-5 text-center">
+            <div className="flex h-56 w-56 items-center justify-center rounded-2xl border border-[#E5E7EB] bg-white p-2.5 shadow-sm">
+              {qrDataUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={qrDataUrl}
+                  alt={`${clubName} food menu QR code`}
+                  className="h-full w-full object-contain"
+                />
+              ) : (
+                <div className="h-44 w-44 animate-pulse rounded-xl bg-[#FDF2F4]" />
+              )}
+            </div>
+
+            <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-[#F0B8C2] bg-[#FDF2F4] px-3 py-1 text-[11px] font-semibold text-[#A84D5F]">
+              <Utensils className="h-3 w-3" />
+              <span>
+                {selectedTable
+                  ? activeSeat
+                    ? `${selectedTable} · ${activeSeat}`
+                    : selectedTable
+                  : "All Tables & Lounge"}
+              </span>
+            </div>
+
+            <p className="mt-2 max-w-[260px] break-all font-mono text-[10px] text-[#6B7280]">
+              {menuUrl}
+            </p>
+          </div>
+
+          {/* Actions */}
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              variant="primary"
+              size="sm"
+              leftIcon={<Download className="h-3.5 w-3.5" />}
+              onClick={() => void handleDownload()}
+            >
+              Download PNG
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={<Printer className="h-3.5 w-3.5" />}
+              onClick={() => void handlePrint()}
+            >
+              Print QR
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={
+                copied ? (
+                  <Check className="h-3.5 w-3.5" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )
+              }
+              onClick={() => void handleCopy()}
+            >
+              {copied ? "Copied!" : "Copy Link"}
+            </Button>
+            <Link
+              href={relativeMenuHref}
+              onClick={onClose}
+              className="inline-flex h-8.5 items-center justify-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-semibold text-[#111827] transition hover:border-[#C9687A] hover:bg-[#FDF2F4] hover:text-[#A84D5F]"
+            >
+              <ExternalLink className="h-3.5 w-3.5 text-[#C9687A]" />
+              <span>Open Menu</span>
+            </Link>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

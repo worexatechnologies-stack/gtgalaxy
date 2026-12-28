@@ -220,11 +220,11 @@ export function ProfilePhotoCapture({
   const displaySrc = (selectedFile ? previewUrl : null) || existingPhotoUrl || null;
 
   return (
-    <div className="space-y-3 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] p-4">
+    <div className="space-y-3 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="text-xs font-semibold text-[#49363A]">{title}</p>
-          <p className="mt-0.5 text-[11px] text-[#806C6D]">
+          <p className="text-xs font-semibold text-[#111827]">{title}</p>
+          <p className="mt-0.5 text-[11px] text-[#4B5563]">
             Upload JPG/PNG/WebP (max 5 MB) or take a live camera photo for
             reception verification.
           </p>
@@ -233,7 +233,7 @@ export function ProfilePhotoCapture({
           <button
             type="button"
             onClick={() => onSelect(undefined)}
-            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#A94452] hover:bg-[#FDF2F3] cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#A94452] hover:bg-[#FEF2F2] cursor-pointer"
           >
             <X className="h-3.5 w-3.5" />
             Clear
@@ -244,7 +244,7 @@ export function ProfilePhotoCapture({
       {cameraError && (
         <div
           role="alert"
-          className="flex items-start gap-2 rounded-lg border border-[#E8C6BE] bg-[#FDF2F3] px-3 py-2 text-xs text-[#92505B]"
+          className="flex items-start gap-2 rounded-lg border border-[#F6D8DD] bg-[#FEF2F2] px-3 py-2 text-xs text-[#A84D5F]"
         >
           <VideoOff className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>{cameraError}</span>
@@ -253,7 +253,7 @@ export function ProfilePhotoCapture({
 
       {cameraOpen ? (
         <div className="space-y-3">
-          <div className="relative mx-auto aspect-square w-full max-w-[260px] overflow-hidden rounded-2xl border-2 border-[#B76E79] bg-[#49363A]">
+          <div className="relative mx-auto aspect-square w-full max-w-[260px] overflow-hidden rounded-2xl border-2 border-[#C9687A] bg-[#111827]">
             <video
               ref={videoRef}
               autoPlay
@@ -298,17 +298,17 @@ export function ProfilePhotoCapture({
               className="h-20 w-20 rounded-2xl"
             />
           ) : (
-            <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-[#E8D5CF] bg-[#FFFCF8] shadow-2xs">
-              <ImagePlus className="h-7 w-7 text-[#A18B8C]" />
+            <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-2xs">
+              <ImagePlus className="h-7 w-7 text-[#6B7280]" />
             </div>
           )}
 
           <div className="flex flex-1 flex-wrap items-center gap-2.5">
             <label
               htmlFor={fileInputId}
-              className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-[#D9A0A8] bg-[#FFFCF8] px-3.5 text-xs font-semibold text-[#92505B] shadow-2xs transition hover:bg-[#F5EBDD]"
+              className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-[#F0B8C2] bg-white px-3.5 text-xs font-semibold text-[#A84D5F] shadow-2xs transition hover:bg-[#FDF2F4]"
             >
-              <Upload className="h-3.5 w-3.5 text-[#B76E79]" />
+              <Upload className="h-3.5 w-3.5 text-[#C9687A]" />
               <span>{displaySrc ? "Upload Different Photo" : "Upload Photo"}</span>
               <input
                 id={fileInputId}
@@ -337,7 +337,7 @@ export function ProfilePhotoCapture({
             </Button>
 
             {selectedFile && (
-              <span className="text-[11px] font-medium text-[#92505B]">
+              <span className="text-[11px] font-medium text-[#A84D5F]">
                 Ready ({Math.max(1, Math.round(selectedFile.size / 1024))} KB)
               </span>
             )}

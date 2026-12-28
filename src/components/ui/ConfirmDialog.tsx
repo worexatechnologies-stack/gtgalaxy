@@ -30,26 +30,26 @@ const toneConfig: Record<
   }
 > = {
   danger: {
-    iconBg: "bg-[#FDF2F3] border-[#E8C6BE]",
+    iconBg: "bg-[#FEF2F2] border-[#F6D8DD]",
     iconColor: "text-[#A94452]",
     buttonVariant: "danger",
     Icon: ShieldAlert,
   },
   warning: {
-    iconBg: "bg-[#F5EBDD] border-[#D9A0A8]",
-    iconColor: "text-[#92505B]",
+    iconBg: "bg-[#FDF2F4] border-[#F0B8C2]",
+    iconColor: "text-[#A84D5F]",
     buttonVariant: "primary",
     Icon: AlertTriangle,
   },
   navy: {
-    iconBg: "bg-[#F5EBDD] border-[#E8D5CF]",
-    iconColor: "text-[#92505B]",
+    iconBg: "bg-[#FDF2F4] border-[#E5E7EB]",
+    iconColor: "text-[#A84D5F]",
     buttonVariant: "primary",
     Icon: Info,
   },
   gold: {
-    iconBg: "bg-[#FFF8F0] border-[#D9A0A8]",
-    iconColor: "text-[#B76E79]",
+    iconBg: "bg-[#F8FAFC] border-[#F0B8C2]",
+    iconColor: "text-[#C9687A]",
     buttonVariant: "gold",
     Icon: Info,
   },
@@ -99,8 +99,8 @@ export function ConfirmDialog({
           <Icon className={cn("h-5 w-5", iconColor)} />
         </div>
         <div className="space-y-1.5 pt-0.5">
-          <h3 className="text-base font-semibold text-[#49363A]">{title}</h3>
-          <p className="text-sm leading-relaxed text-[#806C6D]">
+          <h3 className="text-base font-semibold text-[#111827]">{title}</h3>
+          <p className="text-sm leading-relaxed text-[#4B5563]">
             {description}
           </p>
         </div>

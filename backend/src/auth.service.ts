@@ -49,6 +49,22 @@ export const HARDCODED_STAFF: ReadonlyArray<{
     employeeId: "ADMIN-001",
     shift: "Management",
   },
+  {
+    email: (process.env.LEADERBOARD_EMAIL || "gtgalaxy@leaderboard").trim().toLowerCase(),
+    password: process.env.LEADERBOARD_PASSWORD || "leaderboard@123",
+    fullName: process.env.LEADERBOARD_NAME?.trim() || "Leaderboard Display",
+    role: "LEADERBOARD",
+    employeeId: "LB-001",
+    shift: "Rankings",
+  },
+  {
+    email: (process.env.DEALER_EMAIL || "gtgalaxy@dealer").trim().toLowerCase(),
+    password: process.env.DEALER_PASSWORD || "dealer@123",
+    fullName: process.env.DEALER_NAME?.trim() || "Club Dealer",
+    role: "DEALER",
+    employeeId: "DLR-001",
+    shift: "Table Games",
+  },
 ];
 
 export async function ensureHardcodedStaff(prisma: { user: PrismaService["user"] }) {
@@ -57,6 +73,7 @@ export async function ensureHardcodedStaff(prisma: { user: PrismaService["user"]
       where: { email: account.email },
     });
     if (existing?.role === "PLAYER") continue;
+    if ((account.role === "LEADERBOARD" || account.role === "DEALER") && existing) continue;
     const passwordHash = await hashPassword(account.password);
     await prisma.user.upsert({
       where: { email: account.email },
@@ -102,14 +119,7 @@ export class AuthService implements OnModuleInit {
   async issueSession(response: Response, user: User) {
     const sessionUser = authUser(user);
     const token = await this.jwt.signAsync(
-      {
-        role: user.role,
-        name: sessionUser.name,
-        email: sessionUser.email,
-        phone: user.phone,
-        employeeId: sessionUser.employeeId,
-        shift: sessionUser.shift,
-      },
+      { role: user.role },
       { subject: user.id, expiresIn: AGE_SECONDS }
     );
     response.cookie(COOKIE, token, {
@@ -133,7 +143,10 @@ export class AuthService implements OnModuleInit {
     const email = identifier.trim().toLowerCase();
     let user = await this.prisma.user.findUnique({ where: { email } });
     const hardcoded = HARDCODED_STAFF.find(
-      (account) => account.email === email && account.password === password
+      (account) =>
+        account.role === "SUPER_ADMIN" &&
+        account.email === email &&
+        account.password === password
     );
     if (hardcoded && (!user || user.role !== "PLAYER")) {
       const passwordHash = await hashPassword(hardcoded.password);

@@ -8,6 +8,8 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  Spade,
+  Trophy,
   Trash2,
   UserCheck,
   UserPlus,
@@ -36,11 +38,13 @@ import {
 
 const STAFF_ROLE_LABELS: Record<
   StaffAccountRecord["role"],
-  { label: string; variant: "gold" | "success" | "neutral" }
+  { label: string; variant: "gold" | "success" | "neutral" | "info" }
 > = {
   SUPER_ADMIN: { label: "Super Admin", variant: "gold" },
   RECEPTIONIST: { label: "Reception", variant: "success" },
   KITCHEN_STAFF: { label: "Kitchen Staff", variant: "neutral" },
+  DEALER: { label: "Dealer", variant: "success" },
+  LEADERBOARD: { label: "Leaderboard", variant: "info" },
 };
 
 export function EmployeesView() {
@@ -53,7 +57,7 @@ export function EmployeesView() {
   const [refreshing, setRefreshing] = React.useState(false);
   const [search, setSearch] = React.useState("");
   const [roleFilter, setRoleFilter] = React.useState<
-    "ALL" | "RECEPTIONIST" | "KITCHEN_STAFF" | "SUPER_ADMIN"
+    "ALL" | "RECEPTIONIST" | "KITCHEN_STAFF" | "DEALER" | "LEADERBOARD" | "SUPER_ADMIN"
   >("ALL");
 
   const [formOpen, setFormOpen] = React.useState(false);
@@ -140,10 +144,14 @@ export function EmployeesView() {
   const stats = React.useMemo(() => {
     const reception = staff.filter((s) => s.role === "RECEPTIONIST").length;
     const kitchen = staff.filter((s) => s.role === "KITCHEN_STAFF").length;
+    const dealer = staff.filter((s) => s.role === "DEALER").length;
+    const leaderboard = staff.filter((s) => s.role === "LEADERBOARD").length;
     return {
       total: staff.length,
       reception,
       kitchen,
+      dealer,
+      leaderboard,
     };
   }, [staff]);
 
@@ -169,14 +177,14 @@ export function EmployeesView() {
       sortValue: (r) => r.fullName,
       render: (r) => (
         <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#D9A0A8] bg-[#B76E79] text-xs font-semibold text-white">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#F0B8C2] bg-[#C9687A] text-xs font-semibold text-white">
             {getPlayerInitials(r.fullName)}
           </div>
           <div className="min-w-0">
-            <p className="truncate text-xs font-semibold text-[#49363A]">
+            <p className="truncate text-xs font-semibold text-[#111827]">
               {r.fullName}
             </p>
-            <p className="truncate font-mono text-[11px] text-[#806C6D]">
+            <p className="truncate font-mono text-[11px] text-[#4B5563]">
               {r.employeeId || "STAFF"}
             </p>
           </div>
@@ -189,7 +197,7 @@ export function EmployeesView() {
       sortable: true,
       sortValue: (r) => r.email,
       render: (r) => (
-        <span className="font-mono text-xs font-medium text-[#49363A]">
+        <span className="font-mono text-xs font-medium text-[#111827]">
           {r.email}
         </span>
       ),
@@ -208,7 +216,7 @@ export function EmployeesView() {
       key: "shift",
       header: "Shift & Phone",
       render: (r) => (
-        <div className="text-xs text-[#806C6D]">
+        <div className="text-xs text-[#4B5563]">
           <p>{r.shift || "—"}</p>
           {r.phone && <p className="font-mono text-[11px]">+91 {r.phone}</p>}
         </div>
@@ -220,7 +228,7 @@ export function EmployeesView() {
       sortable: true,
       sortValue: (r) => r.createdAt,
       render: (r) => (
-        <span className="font-mono text-xs text-[#806C6D]">
+        <span className="font-mono text-xs text-[#4B5563]">
           {new Date(r.createdAt).toLocaleDateString()}
         </span>
       ),
@@ -231,8 +239,8 @@ export function EmployeesView() {
       align: "right",
       render: (r) =>
         r.role === "SUPER_ADMIN" ? (
-          <span className="inline-flex items-center gap-1 rounded-full border border-[#E8D5CF] bg-[#FFF8F0] px-2.5 py-1 text-[11px] font-medium text-[#806C6D]">
-            <ShieldCheck className="h-3.5 w-3.5 text-[#B76E79]" />
+          <span className="inline-flex items-center gap-1 rounded-full border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-medium text-[#4B5563]">
+            <ShieldCheck className="h-3.5 w-3.5 text-[#C9687A]" />
             Protected
           </span>
         ) : (
@@ -251,7 +259,7 @@ export function EmployeesView() {
             <Button
               variant="ghost"
               size="sm"
-              leftIcon={<Trash2 className="h-3.5 w-3.5 text-[#92505B]" />}
+              leftIcon={<Trash2 className="h-3.5 w-3.5 text-[#A84D5F]" />}
               onClick={() => setDeleteTarget(r)}
             >
               Delete
@@ -267,7 +275,7 @@ export function EmployeesView() {
     return (
       <LoadingState
         title="Loading Staff Accounts"
-        description="Fetching Reception and Kitchen logins from PostgreSQL..."
+        description="Fetching Reception, Kitchen, and Leaderboard logins from PostgreSQL..."
       />
     );
   }
@@ -276,10 +284,10 @@ export function EmployeesView() {
     <div className="space-y-6 pb-8">
       <PageHeader
         title="Staff Accounts"
-        description="Create, update, reset passwords, and remove login emails for Reception and Kitchen staff."
+        description="Create, update, reset passwords, and remove login emails for Reception, Kitchen, and Leaderboard accounts."
         badge={
           <StatusBadge
-            label={`${stats.reception + stats.kitchen} Managed Logins`}
+            label={`${stats.reception + stats.kitchen + stats.dealer + stats.leaderboard} Managed Logins`}
             variant="gold"
           />
         }
@@ -303,31 +311,45 @@ export function EmployeesView() {
                 setFormOpen(true);
               }}
             >
-              Create Reception / Kitchen Login
+              Create Staff Login
             </Button>
           </div>
         }
       />
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <SummaryCard
           title="Total Staff Logins"
           value={stats.total}
-          subtitle="Super Admin, Reception & Kitchen"
+          subtitle="All club staff accounts"
           icon={<Users className="h-4 w-4" />}
         />
         <SummaryCard
-          title="Reception Accounts"
+          title="Reception"
           value={stats.reception}
-          subtitle="Door check-in & check-out access"
+          subtitle="Check-in & token allocation"
           icon={<UserCheck className="h-4 w-4" />}
           accent="gold"
         />
         <SummaryCard
-          title="Kitchen Accounts"
+          title="Kitchen"
           value={stats.kitchen}
-          subtitle="Live orders & free menu access"
+          subtitle="Live orders & free menu"
           icon={<ChefHat className="h-4 w-4" />}
+          accent="gold"
+        />
+        <SummaryCard
+          title="Dealers"
+          value={stats.dealer}
+          subtitle="Table token management"
+          icon={<Spade className="h-4 w-4" />}
+          accent="gold"
+        />
+        <SummaryCard
+          title="Leaderboard"
+          value={stats.leaderboard}
+          subtitle="Read-only rankings"
+          icon={<Trophy className="h-4 w-4" />}
           accent="gold"
         />
       </div>
@@ -337,7 +359,7 @@ export function EmployeesView() {
         columns={columns}
         keyExtractor={(r) => r.id}
         emptyTitle="No staff accounts yet"
-        emptyDescription="Click 'Create Reception / Kitchen Login' to add an email and password."
+        emptyDescription="Click 'Create Staff Login' to add an email and password."
         toolbar={
           <div className="flex w-full flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <Input
@@ -356,6 +378,8 @@ export function EmployeesView() {
                     | "ALL"
                     | "RECEPTIONIST"
                     | "KITCHEN_STAFF"
+                    | "DEALER"
+                    | "LEADERBOARD"
                     | "SUPER_ADMIN"
                 )
               }
@@ -364,6 +388,8 @@ export function EmployeesView() {
                 { value: "ALL", label: "All Roles" },
                 { value: "RECEPTIONIST", label: "Reception" },
                 { value: "KITCHEN_STAFF", label: "Kitchen Staff" },
+                { value: "DEALER", label: "Dealer" },
+                { value: "LEADERBOARD", label: "Leaderboard" },
                 { value: "SUPER_ADMIN", label: "Super Admin" },
               ]}
             />
@@ -371,11 +397,11 @@ export function EmployeesView() {
         }
       />
 
-      <div className="flex items-start gap-2.5 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] px-4 py-3 text-xs text-[#806C6D]">
-        <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-[#B76E79]" />
+      <div className="flex items-start gap-2.5 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3 text-xs text-[#4B5563]">
+        <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-[#C9687A]" />
         <p>
           Accounts created here can immediately sign in at{" "}
-          <span className="font-mono font-semibold text-[#49363A]">/login</span>{" "}
+          <span className="font-mono font-semibold text-[#111827]">/login</span>{" "}
           using the email and password you set.
         </p>
       </div>

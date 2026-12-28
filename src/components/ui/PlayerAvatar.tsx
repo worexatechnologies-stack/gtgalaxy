@@ -57,7 +57,7 @@ export function PlayerAvatar({
         sizes="56px"
         onError={() => setFailedSrc(cleanSrc)}
         className={cn(
-          "shrink-0 border border-[#E8D5CF] object-cover shadow-2xs",
+          "shrink-0 border border-[#E5E7EB] object-cover shadow-2xs",
           SIZE_CLASSES[size],
           ROUNDED_CLASSES[rounded],
           className
@@ -70,7 +70,7 @@ export function PlayerAvatar({
     <span
       aria-label={name}
       className={cn(
-        "flex shrink-0 items-center justify-center bg-[#B76E79] font-semibold text-white",
+        "flex shrink-0 items-center justify-center bg-[#C9687A] font-semibold text-white",
         SIZE_CLASSES[size],
         ROUNDED_CLASSES[rounded],
         className

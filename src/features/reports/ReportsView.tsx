@@ -367,7 +367,7 @@ export function ReportsView() {
       key: "date",
       header: currentDef.headers[0],
       render: (r) => (
-        <span className="font-mono text-xs text-[#806C6D] whitespace-nowrap">
+        <span className="font-mono text-xs text-[#4B5563] whitespace-nowrap">
           {r.date}
         </span>
       ),
@@ -376,7 +376,7 @@ export function ReportsView() {
       key: "col1",
       header: currentDef.headers[1],
       render: (r) => (
-        <span className="font-mono text-xs font-semibold text-[#92505B]">
+        <span className="font-mono text-xs font-semibold text-[#A84D5F]">
           {r.col1}
         </span>
       ),
@@ -385,14 +385,14 @@ export function ReportsView() {
       key: "col2",
       header: currentDef.headers[2],
       render: (r) => (
-        <span className="text-xs font-medium text-[#49363A]">{r.col2}</span>
+        <span className="text-xs font-medium text-[#111827]">{r.col2}</span>
       ),
     },
     {
       key: "col3",
       header: currentDef.headers[3],
       render: (r) => (
-        <span className="text-xs text-[#49363A]">{r.col3}</span>
+        <span className="text-xs text-[#111827]">{r.col3}</span>
       ),
     },
     {
@@ -407,7 +407,7 @@ export function ReportsView() {
       header: currentDef.headers[5],
       align: "right",
       render: (r) => (
-        <span className="font-mono text-xs font-semibold text-[#49363A]">
+        <span className="font-mono text-xs font-semibold text-[#111827]">
           {r.col5}
         </span>
       ),
@@ -485,8 +485,8 @@ export function ReportsView() {
             className={cn(
               "rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
               activeReport === rep.id
-                ? "border-[#92505B] bg-[#92505B] text-white"
-                : "border-[#E8C6BE] bg-[#FDF2F3] text-[#806C6D] hover:bg-[#F5EBDD]"
+                ? "border-[#A84D5F] bg-[#A84D5F] text-white"
+                : "border-[#F6D8DD] bg-[#FEF2F2] text-[#4B5563] hover:bg-[#FDF2F4]"
             )}
           >
             {rep.label}
@@ -536,7 +536,7 @@ export function ReportsView() {
         </CardHeader>
         <CardContent>
           {chartData.length === 0 ? (
-            <p className="py-10 text-center text-xs text-[#806C6D]">
+            <p className="py-10 text-center text-xs text-[#4B5563]">
               No chart data for the selected date/search filters.
             </p>
           ) : (
@@ -546,16 +546,16 @@ export function ReportsView() {
                   data={chartData}
                   margin={{ top: 10, right: 16, left: 0, bottom: 5 }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E8D5CF" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
                   <XAxis
                     dataKey="name"
-                    tick={{ fontSize: 11, fill: "#806C6D" }}
+                    tick={{ fontSize: 11, fill: "#4B5563" }}
                   />
-                  <YAxis tick={{ fontSize: 11, fill: "#806C6D" }} />
+                  <YAxis tick={{ fontSize: 11, fill: "#4B5563" }} />
                   <Tooltip
                     contentStyle={{
                       borderRadius: "10px",
-                      borderColor: "#E8D5CF",
+                      borderColor: "#E5E7EB",
                       fontSize: "12px",
                     }}
                   />
@@ -563,12 +563,12 @@ export function ReportsView() {
                     <>
                       <Bar
                         dataKey="Occupied"
-                        fill="#92505B"
+                        fill="#A84D5F"
                         radius={[6, 6, 0, 0]}
                       />
                       <Bar
                         dataKey="Available"
-                        fill="#B76E79"
+                        fill="#C9687A"
                         radius={[6, 6, 0, 0]}
                       />
                     </>
@@ -581,7 +581,7 @@ export function ReportsView() {
                           ? "Value"
                           : "Count"
                       }
-                      fill="#92505B"
+                      fill="#A84D5F"
                       radius={[6, 6, 0, 0]}
                     />
                   )}

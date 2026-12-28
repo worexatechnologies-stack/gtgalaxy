@@ -13,25 +13,25 @@ export const SEAT_STATUS_META: Record<
     label: "Available",
     variant: "success",
     nodeClasses:
-      "border-[#D9A0A8] bg-[#FDF2F3] text-[#49363A] hover:border-[#B76E79]",
+      "border-[#F0B8C2] bg-[#FEF2F2] text-[#111827] hover:border-[#C9687A]",
   },
   RESERVED: {
     label: "Reserved",
     variant: "info",
     nodeClasses:
-      "border-[#D9A0A8] bg-[#FDF2F3] text-[#49363A] hover:border-[#B76E79]",
+      "border-[#F0B8C2] bg-[#FEF2F2] text-[#111827] hover:border-[#C9687A]",
   },
   OCCUPIED: {
     label: "Occupied",
     variant: "navy" as unknown as StatusVariant,
     nodeClasses:
-      "border-[#92505B] bg-[#92505B] text-white hover:border-[#D9A0A8]",
+      "border-[#A84D5F] bg-[#A84D5F] text-white hover:border-[#F0B8C2]",
   },
   SETTLEMENT_PENDING: {
     label: "Settlement Pending",
     variant: "warning",
     nodeClasses:
-      "border-[#D9A0A8] bg-[#F5EBDD] text-[#92505B] hover:border-[#B76E79]",
+      "border-[#F0B8C2] bg-[#FDF2F4] text-[#A84D5F] hover:border-[#C9687A]",
   },
 };
 

@@ -144,12 +144,16 @@ export function Poker3DSeatSelector({
 
   const computeVisualState = React.useCallback(
     (chair: FloorChair, isHovered: boolean): ChairVisualState => {
-      if (chair.bookedByMe) return "MINE";
-      if (chair.status === "BOOKED") return "BOOKED";
+      if (chair.bookedByMe) {
+        return chair.bookedCheckedIn ? "MINE" : "MINE_PENDING";
+      }
+      if (chair.status === "BOOKED") {
+        return chair.bookedCheckedIn ? "BOOKED" : "BOOKED_PENDING";
+      }
       if (chair.status === "UNAVAILABLE") return "UNAVAILABLE";
       if (chair.status === "RESERVED") return "RESERVED";
       if (selectedRef.current.includes(chair.id)) {
-        return chair.heldByMe ? "SELECTED" : "SELECTED";
+        return "SELECTED";
       }
       if (chair.heldByMe) return "HELD_BY_ME";
       if (bookingLockedRef.current) return "LOCKED";
@@ -206,11 +210,22 @@ export function Poker3DSeatSelector({
     const isMobile = width < 640 || window.matchMedia("(pointer: coarse)").matches;
     const tableColumns = Math.min(3, Math.ceil(Math.sqrt(tables.length)));
     const tableRows = Math.ceil(tables.length / tableColumns);
+    const maxSeatsAtTable = Math.max(
+      0,
+      ...tables.map((t) => Math.max(t.seats, t.chairs.length))
+    );
+    const isDenseLayout = maxSeatsAtTable >= 9;
+    const tableSpacingX = isDenseLayout ? 13.6 : 12.6;
+    const tableSpacingZ = isDenseLayout ? 11.6 : 11.2;
+    const chairOrbitRx = isDenseLayout ? 5.28 : 5.18;
+    const chairOrbitRz = isDenseLayout ? 3.56 : 3.36;
     const defaultTarget = new THREE.Vector3(0, 1.05, 0);
     const cameraElevation = THREE.MathUtils.degToRad(39);
     const verticalFovTangent = Math.tan(THREE.MathUtils.degToRad(20));
-    const layoutWidth = (tableColumns - 1) * 12.6 + 11.2;
-    const layoutDepth = (tableRows - 1) * 11.2 + 7.2;
+    const layoutWidth =
+      (tableColumns - 1) * tableSpacingX + (isDenseLayout ? 12.4 : 11.2);
+    const layoutDepth =
+      (tableRows - 1) * tableSpacingZ + (isDenseLayout ? 8.2 : 7.2);
     const horizontalFit =
       layoutWidth / (2 * verticalFovTangent * initialAspect * 0.8);
     const verticalFit =
@@ -278,7 +293,7 @@ export function Poker3DSeatSelector({
 
     const scene = new THREE.Scene();
     const sceneBackground = new THREE.Color(
-      immersiveMemberRoom ? 0x1b3027 : 0xcec2b2
+      immersiveMemberRoom ? (zone === "NORMAL" ? 0x162218 : 0x1b3027) : 0xcec2b2
     );
     scene.background = sceneBackground;
     scene.fog = new THREE.FogExp2(
@@ -322,10 +337,10 @@ export function Poker3DSeatSelector({
     };
     controls.addEventListener("start", cancelCameraTween);
 
-    // Balanced warm club lighting
-    scene.add(new THREE.HemisphereLight(0xfff4e0, 0x3b352f, 1.35));
+    // Balanced bright architectural LED + warm club lighting (matches white ceiling LEDs & yellow coves)
+    scene.add(new THREE.HemisphereLight(zone === "NORMAL" ? 0xf6f8f4 : 0xfff4e0, 0x363029, zone === "NORMAL" ? 1.55 : 1.35));
 
-    const keyLight = new THREE.DirectionalLight(0xffe9c7, 2.45);
+    const keyLight = new THREE.DirectionalLight(zone === "NORMAL" ? 0xfbf8f2 : 0xffe9c7, 2.35);
     keyLight.position.set(11, 20, 12);
     keyLight.castShadow = true;
     const shadowSize = isMobile ? 1024 : 2048;
@@ -351,26 +366,36 @@ export function Poker3DSeatSelector({
     // Procedural PBR textures, room architecture & shared table/chair assets
     const textures = createProceduralTextures(isMobile);
     const roomWidth = immersiveMemberRoom
-      ? Math.max(22, tableColumns * 12.6 + 10)
-      : Math.max(32, tableColumns * 13.5 + 14);
+      ? Math.max(22, tableColumns * tableSpacingX + 10)
+      : Math.max(32, tableColumns * (tableSpacingX + 0.9) + 14);
     const roomDepth = immersiveMemberRoom
-      ? Math.max(20, tableRows * 11.2 + 8)
-      : Math.max(26, tableRows * 12 + 12);
+      ? Math.max(20, tableRows * tableSpacingZ + 8)
+      : Math.max(26, tableRows * (tableSpacingZ + 0.8) + 12);
     const roomFrontExtension = immersiveMemberRoom
       ? Math.max(18, allCameraPosition.z + 10 - roomDepth / 2)
       : 0;
 
-    if (immersiveMemberRoom) {
-      buildMemberClubRoom(
-        scene,
-        textures,
-        roomWidth,
-        roomDepth,
-        roomFrontExtension
-      );
-    } else {
-      buildLuxuryPokerRoom(scene, textures, roomWidth, roomDepth);
-    }
+    const roomGroup = immersiveMemberRoom
+      ? buildMemberClubRoom(
+          scene,
+          textures,
+          roomWidth,
+          roomDepth,
+          roomFrontExtension,
+          zone
+        )
+      : buildLuxuryPokerRoom(scene, textures, roomWidth, roomDepth);
+    const roomCutaway = roomGroup.userData.cutaway as
+      | {
+          left: THREE.Group;
+          right: THREE.Group;
+          back: THREE.Group;
+          ceiling: THREE.Group;
+          halfWidth: number;
+          halfDepth: number;
+          wallHeight: number;
+        }
+      | undefined;
     const tableAssets = createSharedTableAssets(textures);
     const chairAssets = createChairSharedAssets(textures);
 
@@ -396,9 +421,9 @@ export function Poker3DSeatSelector({
       const column = tIdx % tableColumns;
       const row = Math.floor(tIdx / tableColumns);
       const origin = new THREE.Vector3(
-        (column - (tableColumns - 1) / 2) * 12.6,
+        (column - (tableColumns - 1) / 2) * tableSpacingX,
         0,
-        (row - (tableRows - 1) / 2) * 11.2
+        (row - (tableRows - 1) / 2) * tableSpacingZ
       );
       tablePositions.set(table.id, origin);
 
@@ -408,12 +433,10 @@ export function Poker3DSeatSelector({
       const count = Math.max(1, table.chairs.length || table.seats);
       table.chairs.forEach((chair, cIdx) => {
         const angle = (cIdx / count) * Math.PI * 2 - Math.PI / 2;
-        const rx = 5.18;
-        const rz = 3.36;
         const worldPos = new THREE.Vector3(
-          origin.x + Math.cos(angle) * rx,
+          origin.x + Math.cos(angle) * chairOrbitRx,
           0,
-          origin.z + Math.sin(angle) * rz
+          origin.z + Math.sin(angle) * chairOrbitRz
         );
         // Chair faces toward table center
         const yaw = Math.atan2(origin.x - worldPos.x, origin.z - worldPos.z);
@@ -512,16 +535,16 @@ export function Poker3DSeatSelector({
         backShellMesh.receiveShadow = true;
         chairGroup.add(backShellMesh);
 
-        // Warm saddle-brown upholstered rear panel inset inside light grey frame (photo #4)
+        // Mocha-taupe upholstered rear panel inset inside light greige-cream frame (exact GT Galaxy chair back)
         const backRearMesh = new THREE.Mesh(
           chairAssets.geometries.backRearInset,
-          palette.back
+          palette.rearPanel
         );
         backRearMesh.castShadow = true;
         backRearMesh.receiveShadow = true;
         chairGroup.add(backRearMesh);
 
-        // Front ergonomic brown upholstered backrest with headrest stitch seam
+        // Front ergonomic greige-cream upholstered backrest with headrest stitch seam
         const backFrontMesh = new THREE.Mesh(
           chairAssets.geometries.backFrontCushion,
           palette.back
@@ -530,18 +553,17 @@ export function Poker3DSeatSelector({
         backFrontMesh.receiveShadow = true;
         chairGroup.add(backFrontMesh);
 
-        // Swept armrests: walnut/dark brown frame (turns full red when booked) + polished chrome outer spine + leather pad
-        const isInitialBooked = initialState === "BOOKED" || initialState === "MINE";
+        // Swept armrests: sleek matching leather arm frame + polished chrome outer spine + pad
         const armFrameLeft = new THREE.Mesh(
           chairAssets.geometries.armFrameLeft,
-          isInitialBooked ? palette.armPad : chairAssets.materials.walnutArm
+          palette.armPad
         );
         armFrameLeft.castShadow = true;
         chairGroup.add(armFrameLeft);
 
         const armFrameRight = new THREE.Mesh(
           chairAssets.geometries.armFrameRight,
-          isInitialBooked ? palette.armPad : chairAssets.materials.walnutArm
+          palette.armPad
         );
         armFrameRight.castShadow = true;
         chairGroup.add(armFrameRight);
@@ -578,7 +600,7 @@ export function Poker3DSeatSelector({
         const chairSprite = makeLabelSprite(
           `C${chair.chairNumber}`,
           "rgba(58, 41, 45, 0.92)",
-          "#FFF8F0",
+          "#F8FAFC",
           "rgba(232, 198, 190, 0.48)"
         );
         chairSprite.scale.set(0.76, 0.21, 1);
@@ -751,7 +773,10 @@ export function Poker3DSeatSelector({
             state === "HOVERED" ||
             state === "SELECTED" ||
             state === "HELD_BY_ME" ||
-            ((state === "BOOKED" || state === "MINE") &&
+            ((state === "BOOKED" ||
+              state === "MINE" ||
+              state === "BOOKED_PENDING" ||
+              state === "MINE_PENDING") &&
               Boolean(liveChair.bookedByUserId));
 
           renderer.domElement.style.cursor = canClick
@@ -940,20 +965,15 @@ export function Poker3DSeatSelector({
 
           const palette =
             chairAssets.materials.states[getPaletteKeyForState(nextState)];
-          const isBookedVisual = nextState === "BOOKED" || nextState === "MINE";
           rec.seatMesh.material = palette.seat;
           rec.backFrontMesh.material = palette.back;
-          rec.backRearMesh.material = palette.back;
+          rec.backRearMesh.material = palette.rearPanel;
           rec.backShellMesh.material = palette.shell;
           rec.lowerShellMesh.material = palette.shell;
           rec.armPadLeft.material = palette.armPad;
           rec.armPadRight.material = palette.armPad;
-          rec.armFrameLeft.material = isBookedVisual
-            ? palette.armPad
-            : chairAssets.materials.walnutArm;
-          rec.armFrameRight.material = isBookedVisual
-            ? palette.armPad
-            : chairAssets.materials.walnutArm;
+          rec.armFrameLeft.material = palette.armPad;
+          rec.armFrameRight.material = palette.armPad;
 
           const ringMat = rec.ringMesh.material as THREE.MeshBasicMaterial;
           const haloMat = rec.haloMesh.material as THREE.MeshBasicMaterial;
@@ -973,7 +993,9 @@ export function Poker3DSeatSelector({
           });
 
           const targetLift =
-            nextState === "SELECTED" || nextState === "MINE"
+            nextState === "SELECTED" ||
+            nextState === "MINE" ||
+            nextState === "MINE_PENDING"
               ? 0.115
               : nextState === "HELD_BY_ME"
                 ? 0.085
@@ -990,6 +1012,8 @@ export function Poker3DSeatSelector({
           if (
             nextState === "SELECTED" ||
             nextState === "MINE" ||
+            nextState === "MINE_PENDING" ||
+            nextState === "BOOKED_PENDING" ||
             nextState === "RESERVED" ||
             nextState === "HELD_BY_ME"
           ) {
@@ -1029,6 +1053,13 @@ export function Poker3DSeatSelector({
       }
 
       controls.update();
+      // Hide walls/ceiling (including green panel frames & white LED strips) whenever camera orbits behind or above them
+      if (roomCutaway) {
+        roomCutaway.left.visible = camera.position.x > -roomCutaway.halfWidth + 0.6;
+        roomCutaway.right.visible = camera.position.x < roomCutaway.halfWidth - 0.6;
+        roomCutaway.back.visible = camera.position.z > -roomCutaway.halfDepth + 0.6;
+        roomCutaway.ceiling.visible = camera.position.y < roomCutaway.wallHeight - 0.6;
+      }
       renderer.render(scene, camera);
       if (firstFrame) {
         firstFrame = false;
@@ -1134,23 +1165,24 @@ export function Poker3DSeatSelector({
       case "BOOKED":
       case "MINE":
         return "bg-[#dc2626] text-white";
-      case "SELECTED":
-        return "bg-[#c99a4c] text-[#281e12]";
+      case "BOOKED_PENDING":
+      case "MINE_PENDING":
       case "RESERVED":
       case "HELD_BY_ME":
-        return "bg-[#d97706] text-white";
+        return "bg-[#eab308] text-[#3a2800]";
+      case "SELECTED":
+        return "bg-[#C9687A] text-white";
       case "UNAVAILABLE":
-      case "LOCKED":
         return "bg-[#44403c] text-[#e7e5e4]";
       default:
-        return "bg-[#1f4d3f] text-[#f5efe2]";
+        return "bg-[#16a34a] text-white";
     }
   };
 
   return (
     <div className="space-y-3">
       {/* Camera Focus Controls + 5-State Legend */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] px-2.5 py-2 sm:px-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 py-2 sm:px-3">
         <div className="flex flex-wrap items-center gap-1.5">
           {tables.length > 1 && (
             <button
@@ -1158,8 +1190,8 @@ export function Poker3DSeatSelector({
               onClick={() => focusCamera("ALL")}
               className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition cursor-pointer sm:px-2.5 sm:text-xs ${
                 focusedTableId === "ALL" && !focusedChairId
-                  ? "border-[#B76E79] bg-[#B76E79] text-white"
-                  : "border-[#E8D5CF] bg-[#FFFCF8] text-[#49363A] hover:bg-[#F5EBDD]"
+                  ? "border-[#C9687A] bg-[#C9687A] text-white"
+                  : "border-[#E5E7EB] bg-white text-[#111827] hover:bg-[#FDF2F4]"
               }`}
             >
               <Eye className="h-3 w-3" />
@@ -1173,8 +1205,8 @@ export function Poker3DSeatSelector({
               onClick={() => focusCamera(t.id)}
               className={`rounded-lg border px-2 py-1 text-[11px] font-semibold transition cursor-pointer sm:px-2.5 sm:text-xs ${
                 focusedTableId === t.id && !focusedChairId
-                  ? "border-[#B76E79] bg-[#B76E79] text-white"
-                  : "border-[#E8D5CF] bg-[#FFFCF8] text-[#49363A] hover:bg-[#F5EBDD]"
+                  ? "border-[#C9687A] bg-[#C9687A] text-white"
+                  : "border-[#E5E7EB] bg-white text-[#111827] hover:bg-[#FDF2F4]"
               }`}
             >
               {t.number}
@@ -1184,7 +1216,7 @@ export function Poker3DSeatSelector({
             type="button"
             onClick={() => focusCamera("ALL")}
             title="Reset 3D camera view"
-            className="inline-flex items-center gap-1 rounded-lg border border-[#E8D5CF] bg-[#FFFCF8] px-2 py-1 text-[11px] font-semibold text-[#6e5658] hover:bg-[#F5EBDD] cursor-pointer sm:text-xs"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2 py-1 text-[11px] font-semibold text-[#6e5658] hover:bg-[#FDF2F4] cursor-pointer sm:text-xs"
           >
             <RotateCcw className="h-3 w-3" />
             <span className="hidden sm:inline">
@@ -1194,29 +1226,29 @@ export function Poker3DSeatSelector({
           <button
             type="button"
             onClick={() => setShow3DMobile((prev) => !prev)}
-            className="inline-flex items-center rounded-lg border border-[#E8D5CF] bg-[#FFFCF8] px-2 py-1 text-[11px] font-semibold text-[#92505B] hover:bg-[#F5EBDD] sm:hidden cursor-pointer"
+            className="inline-flex items-center rounded-lg border border-[#E5E7EB] bg-white px-2 py-1 text-[11px] font-semibold text-[#A84D5F] hover:bg-[#FDF2F4] sm:hidden cursor-pointer"
           >
             {show3DMobile ? "Hide 3D" : "Show 3D"}
           </button>
         </div>
 
-        {/* All 5 distinct status indicators */}
+        {/* Clear Green / Yellow / Red status legend */}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-medium text-[#6f5b5d]">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full border border-[#754732] bg-[#8d5c42]" />
-            Available
+            <span className="h-2.5 w-2.5 rounded-full bg-[#16a34a]" />
+            Empty
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#e6b95a] ring-2 ring-[#e6b95a]/35" />
-            {readOnlyLabel ?? "Selected"}
+            <span className="h-2.5 w-2.5 rounded-full bg-[#eab308]" />
+            Booked (Not Checked-In)
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-[#dc2626]" />
-            Booked
+            Checked-In
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#d97706]" />
-            Held
+            <span className="h-2.5 w-2.5 rounded-full bg-[#C9687A] ring-2 ring-[#F6D8DD]" />
+            {readOnlyLabel ?? "Selected"}
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-[#44403c]" />
@@ -1228,7 +1260,7 @@ export function Poker3DSeatSelector({
       {/* 3D WebGL Viewport */}
       <div
         ref={viewportRef}
-        className={`relative overflow-hidden rounded-2xl border border-[#D9A0A8] bg-[#cec2b2] shadow-[0_14px_34px_-12px_rgba(73,54,58,0.28)] ${
+        className={`relative overflow-hidden rounded-2xl border border-[#F0B8C2] bg-[#cec2b2] shadow-[0_14px_34px_-12px_rgba(73,54,58,0.28)] ${
           show3DMobile ? "block" : "hidden sm:block"
         }`}
         onPointerLeave={() => {
@@ -1249,20 +1281,20 @@ export function Poker3DSeatSelector({
         )}
 
         {webglError && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-[#F5EBDD]/95 px-6 text-center text-[#49363A]">
-            <Armchair className="h-8 w-8 text-[#92505B]" />
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-[#FDF2F4]/95 px-6 text-center text-[#111827]">
+            <Armchair className="h-8 w-8 text-[#A84D5F]" />
             <p className="max-w-sm text-xs font-medium">{webglError}</p>
             <button
               type="button"
               onClick={() => setWebglError(null)}
-              className="rounded-lg border border-[#D9A0A8] bg-[#B76E79] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#92505B] cursor-pointer"
+              className="rounded-lg border border-[#F0B8C2] bg-[#C9687A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#A84D5F] cursor-pointer"
             >
               Retry 3D View
             </button>
           </div>
         )}
 
-        <div className="pointer-events-none absolute left-2.5 top-2.5 flex items-center gap-2 rounded-lg border border-[#E8D5CF]/80 bg-[#FFFCF8]/92 px-2.5 py-1 text-[10px] text-[#49363A] shadow-2xs backdrop-blur-xs sm:left-3 sm:top-3 sm:px-3 sm:text-[11px]">
+        <div className="pointer-events-none absolute left-2.5 top-2.5 flex items-center gap-2 rounded-lg border border-[#E5E7EB]/80 bg-white/92 px-2.5 py-1 text-[10px] text-[#111827] shadow-2xs backdrop-blur-xs sm:left-3 sm:top-3 sm:px-3 sm:text-[11px]">
           <span className="sm:hidden">
             {bookingLocked
               ? `Drag to rotate · pinch to zoom · ${(readOnlyLabel ?? "your seat").toLowerCase()} highlighted`
@@ -1283,7 +1315,7 @@ export function Poker3DSeatSelector({
           >
             <div className="flex items-center justify-between gap-2 border-b border-[#e8dcc5] pb-1.5">
               <div className="min-w-0">
-                <p className="truncate font-semibold text-[#244a3a]">
+                <p className="truncate font-semibold text-[#A84D5F]">
                   Seat {hoveredInfo.chairNumber}
                 </p>
                 <p className="truncate font-mono text-[10px] text-[#806431]">
@@ -1301,7 +1333,7 @@ export function Poker3DSeatSelector({
 
             <div className="mt-2 flex items-center justify-between text-[11px]">
               <span className="text-[#786a59]">Seat Price</span>
-              <span className="font-mono font-bold text-[#244a3a]">
+              <span className="font-mono font-bold text-[#A84D5F]">
                 {formatSeatPrice(hoveredInfo.price)}
               </span>
             </div>
@@ -1315,11 +1347,14 @@ export function Poker3DSeatSelector({
                 </div>
               )}
 
-            {(hoveredInfo.status === "BOOKED" || hoveredInfo.status === "MINE") && (
+            {(hoveredInfo.status === "BOOKED" ||
+              hoveredInfo.status === "MINE" ||
+              hoveredInfo.status === "BOOKED_PENDING" ||
+              hoveredInfo.status === "MINE_PENDING") && (
               <div className="mt-2 flex items-center gap-2 border-t border-[#e8dcc5] pt-2">
                 <ViewProfilePhotoButton src={hoveredInfo.bookedByPhotoUrl} name={hoveredInfo.bookedByName || "Club member"} size="sm" rounded="full" className="h-7 w-7 border border-[#d8b66f]" />
                 <div className="min-w-0">
-                  <p className="truncate text-[11px] font-bold text-[#244a3a]">
+                  <p className="truncate text-[11px] font-bold text-[#A84D5F]">
                     {hoveredInfo.bookedByName || "Club member"}
                   </p>
                   <p className="truncate text-[10px] text-[#786a59]">
@@ -1345,12 +1380,12 @@ export function Poker3DSeatSelector({
             className="relative w-full max-w-sm overflow-hidden rounded-3xl border border-[#d8b66f] bg-[#fffaf0] shadow-[0_28px_90px_-25px_rgba(11,27,21,0.7)]"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="h-24 bg-gradient-to-br from-[#183b32] via-[#285542] to-[#bd9148]" />
+            <div className="h-24 bg-gradient-to-br from-[#9A4052] via-[#285542] to-[#bd9148]" />
             <button
               type="button"
               aria-label="Close member profile"
               onClick={() => setMemberProfile(null)}
-              className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-[#fffaf0]/90 text-[#244a3a] shadow-md transition hover:rotate-90 hover:bg-white cursor-pointer"
+              className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-[#fffaf0]/90 text-[#A84D5F] shadow-md transition hover:rotate-90 hover:bg-white cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
@@ -1364,24 +1399,24 @@ export function Poker3DSeatSelector({
               <p className="mt-4 text-[10px] font-bold uppercase tracking-[0.2em] text-[#96733c]">
                 GT Galaxy member
               </p>
-              <h2 className="mt-1 text-2xl font-bold tracking-tight text-[#244a3a]">
+              <h2 className="mt-1 text-2xl font-bold tracking-tight text-[#A84D5F]">
                 {memberProfile.name}
               </h2>
               <div className="mt-5 grid grid-cols-2 gap-2 rounded-2xl border border-[#e8dcc5] bg-white/75 p-3 text-sm">
                 <span className="text-[#817766]">Table</span>
-                <span className="text-right font-semibold text-[#244a3a]">
+                <span className="text-right font-semibold text-[#A84D5F]">
                   {memberProfile.tableName}
                 </span>
                 <span className="border-t border-[#eee5d5] pt-2 text-[#817766]">
                   Seat
                 </span>
-                <span className="border-t border-[#eee5d5] pt-2 text-right font-semibold text-[#244a3a]">
+                <span className="border-t border-[#eee5d5] pt-2 text-right font-semibold text-[#A84D5F]">
                   {memberProfile.chairLabel}
                 </span>
                 <span className="border-t border-[#eee5d5] pt-2 text-[#817766]">
                   Phone
                 </span>
-                <span className="border-t border-[#eee5d5] pt-2 text-right font-semibold text-[#244a3a]">
+                <span className="border-t border-[#eee5d5] pt-2 text-right font-semibold text-[#A84D5F]">
                   {memberProfile.phone ? (
                     <a
                       href={`tel:+91${memberProfile.phone}`}
@@ -1397,7 +1432,7 @@ export function Poker3DSeatSelector({
               {canViewFullProfile && (
                 <Link
                   href={`/players/${encodeURIComponent(memberProfile.userId)}`}
-                  className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-[#244a3a] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#183b32]"
+                  className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-[#A84D5F] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#9A4052]"
                 >
                   View full profile
                 </Link>
@@ -1408,14 +1443,14 @@ export function Poker3DSeatSelector({
       )}
 
       {/* Synced Quick Chair Tap Grid (accessible & responsive on all screens) */}
-      <div className="space-y-2.5 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] p-3">
+      <div className="space-y-2.5 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-xs font-semibold text-[#49363A]">
+          <p className="text-xs font-semibold text-[#111827]">
             Quick Seat Picker ({tables.length} table
             {tables.length === 1 ? "" : "s"} ·{" "}
             {tables.reduce((sum, table) => sum + table.seats, 0)} seats)
           </p>
-          <span className="text-[11px] text-[#806C6D]">Synced with 3D</span>
+          <span className="text-[11px] text-[#4B5563]">Synced with 3D</span>
         </div>
         <div
           className={`grid gap-2.5 ${
@@ -1436,8 +1471,8 @@ export function Poker3DSeatSelector({
                 key={t.id}
                 className={`rounded-xl border p-3 transition ${
                   hasSelected
-                    ? "border-[#c99a4c] bg-[#F5EBDD]/70"
-                    : "border-[#E8D5CF] bg-[#FFFCF8]"
+                    ? "border-[#c99a4c] bg-[#FDF2F4]/70"
+                    : "border-[#E5E7EB] bg-white"
                 }`}
               >
                 <div className="mb-2.5 flex items-center justify-between gap-2">
@@ -1446,22 +1481,32 @@ export function Poker3DSeatSelector({
                     onClick={() => focusCamera(t.id)}
                     className="min-w-0 text-left hover:underline cursor-pointer"
                   >
-                    <p className="truncate text-xs font-bold text-[#244a3a] decoration-[#c99a4c] decoration-2 underline-offset-2">
+                    <p className="truncate text-xs font-bold text-[#A84D5F] decoration-[#c99a4c] decoration-2 underline-offset-2">
                       {t.number} · {t.name}
                     </p>
-                    <p className="truncate text-[11px] text-[#806C6D]">
+                    <p className="truncate text-[11px] text-[#4B5563]">
                       {t.game} · {t.stakes}
                       {t.seatPrice ? ` · ${formatINR(t.seatPrice)}/seat` : ""}
                     </p>
                   </button>
-                  <span className="shrink-0 rounded-full border border-[#D9A0A8] bg-[#F5EBDD] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#92505B]">
+                  <span className="shrink-0 rounded-full border border-[#F0B8C2] bg-[#FDF2F4] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#A84D5F]">
                     {openCount}/{t.seats} open
                   </span>
                 </div>
-                <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-7">
+                <div
+                  className={`grid gap-1.5 ${
+                    t.chairs.length === 10
+                      ? "grid-cols-5 sm:grid-cols-10"
+                      : t.chairs.length === 9
+                        ? "grid-cols-3 sm:grid-cols-9"
+                        : "grid-cols-4 sm:grid-cols-7"
+                  }`}
+                >
                   {t.chairs.map((chair) => {
                     const isMine = Boolean(chair.bookedByMe);
                     const isBooked = chair.status === "BOOKED";
+                    const isCheckedIn = isBooked && Boolean(chair.bookedCheckedIn);
+                    const isBookedPending = isBooked && !isCheckedIn;
                     const isReserved = chair.status === "RESERVED";
                     const isUnavailable = chair.status === "UNAVAILABLE";
                     const selected =
@@ -1489,31 +1534,35 @@ export function Poker3DSeatSelector({
                         }}
                         title={
                           isMine
-                            ? `${chair.label} (Your booked seat)`
-                            : isBooked
-                              ? `${chair.label} (Booked)`
-                              : isReserved
-                                ? `${chair.label} (Temporarily held)`
-                                : isUnavailable
-                                  ? `${chair.label} (Unavailable)`
-                                  : bookingLocked
-                                    ? "Release your active booking first"
-                                    : `${chair.label} · ${formatSeatPrice(chair.price ?? t.seatPrice)}`
+                            ? isCheckedIn
+                              ? `${chair.label} (Your seat · Checked-In)`
+                              : `${chair.label} (Your seat · Booked, Not Checked-In)`
+                            : isCheckedIn
+                              ? `${chair.label} (Checked-In)`
+                              : isBookedPending
+                                ? `${chair.label} (Booked · Not Checked-In)`
+                                : isReserved
+                                  ? `${chair.label} (Temporarily held)`
+                                  : isUnavailable
+                                    ? `${chair.label} (Unavailable)`
+                                    : bookingLocked
+                                      ? "Release your active booking first"
+                                      : `${chair.label} · Empty · ${formatSeatPrice(chair.price ?? t.seatPrice)}`
                         }
                         className={`flex flex-col items-center justify-center rounded-lg border py-1.5 text-[10px] font-bold transition ${
-                          isMine
+                          isCheckedIn
                             ? "cursor-default border-[#991b1b] bg-[#dc2626] text-white shadow-[0_2px_10px_-3px_rgba(220,38,38,0.85)]"
-                            : isBooked
-                              ? "cursor-not-allowed border-[#991b1b] bg-[#dc2626] text-white shadow-[0_2px_10px_-3px_rgba(220,38,38,0.85)]"
+                            : isBookedPending
+                              ? "cursor-default border-[#ca8a04] bg-[#eab308] text-[#3a2800] shadow-[0_2px_10px_-3px_rgba(234,179,8,0.75)]"
                               : isReserved
-                                ? "cursor-not-allowed border-[#b45309] bg-[#d97706] text-white"
+                                ? "cursor-not-allowed border-[#ca8a04] bg-[#eab308] text-[#3a2800]"
                                 : isUnavailable
                                   ? "cursor-not-allowed border-[#44403c] bg-[#57534e] text-[#e7e5e4]"
-                                  : bookingLocked
-                                    ? "cursor-not-allowed border-[#E8D5CF] bg-[#FFF8F0] text-[#A18B8C]"
-                                    : selected
-                                      ? "cursor-pointer border-[#b58732] bg-[#e6b95a] text-[#2d2110] shadow-xs"
-                                      : "cursor-pointer border-[#8d5c42]/50 bg-white text-[#5e3d2b] hover:border-[#754732] hover:bg-[#F5EBDD]"
+                                  : selected
+                                    ? "cursor-pointer border-[#A84D5F] bg-[#C9687A] text-white shadow-xs ring-2 ring-[#F6D8DD]"
+                                    : bookingLocked
+                                      ? "cursor-not-allowed border-[#15803d]/60 bg-[#16a34a]/80 text-white/95"
+                                      : "cursor-pointer border-[#15803d] bg-[#16a34a] text-white hover:bg-[#15803d]"
                         }`}
                       >
                         <Armchair className="h-3 w-3" />

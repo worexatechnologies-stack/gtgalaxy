@@ -232,7 +232,7 @@ export function StaffOrderManagement() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <CardTitle>Member Food &amp; Drink Orders</CardTitle>
-              <p className="mt-1 text-sm text-[#806C6D]">
+              <p className="mt-1 text-sm text-[#4B5563]">
                 Orders are delivered to the member&apos;s table or seat.
               </p>
             </div>
@@ -249,11 +249,11 @@ export function StaffOrderManagement() {
         </CardHeader>
         <CardContent className="space-y-3">
           {orders.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[#D9A0A8] bg-[#FDF2F3] px-4 py-10 text-center">
-              <p className="text-sm font-semibold text-[#49363A]">
+            <div className="rounded-xl border border-dashed border-[#F0B8C2] bg-[#FEF2F2] px-4 py-10 text-center">
+              <p className="text-sm font-semibold text-[#111827]">
                 No member orders yet
               </p>
-              <p className="mt-1 text-xs text-[#806C6D]">
+              <p className="mt-1 text-xs text-[#4B5563]">
                 New orders will appear here after members submit them.
               </p>
             </div>
@@ -263,7 +263,7 @@ export function StaffOrderManagement() {
               return (
                 <article
                   key={order.id}
-                  className="rounded-xl border border-[#E8C6BE] bg-white p-4 sm:p-5"
+                  className="rounded-xl border border-[#F6D8DD] bg-white p-4 sm:p-5"
                 >
                   <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                     <div className="flex min-w-0 flex-1 items-start gap-3">
@@ -275,7 +275,7 @@ export function StaffOrderManagement() {
                       />
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="font-semibold text-[#49363A]">
+                          <h3 className="font-semibold text-[#111827]">
                             {order.customer_name}
                           </h3>
                           <StatusBadge
@@ -283,15 +283,15 @@ export function StaffOrderManagement() {
                             variant={ORDER_STATUS_VARIANTS[order.status]}
                           />
                         </div>
-                        <p className="mt-1 text-xs text-[#806C6D]">
+                        <p className="mt-1 text-xs text-[#4B5563]">
                           {order.customer_phone} · {order.table_label}
                           {order.seat_label ? ` · ${order.seat_label}` : ""}
                         </p>
-                        <p className="mt-1 text-[11px] text-[#A18B8C]">
+                        <p className="mt-1 text-[11px] text-[#6B7280]">
                           {new Date(order.created_at).toLocaleString()}
                         </p>
                         {order.note && (
-                          <p className="mt-2 rounded-lg border border-[#E8C6BE] bg-[#F5EBDD] px-3 py-2 text-xs text-[#92505B]">
+                          <p className="mt-2 rounded-lg border border-[#F6D8DD] bg-[#FDF2F4] px-3 py-2 text-xs text-[#A84D5F]">
                             Note: {order.note}
                           </p>
                         )}
@@ -302,16 +302,16 @@ export function StaffOrderManagement() {
                         {order.items.map((item) => (
                           <li
                             key={item.id}
-                            className="flex items-center gap-2 text-xs text-[#806C6D]"
+                            className="flex items-center gap-2 text-xs text-[#4B5563]"
                           >
-                            <span className="rounded bg-[#F5EBDD] px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#92505B]">
+                            <span className="rounded bg-[#FDF2F4] px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#A84D5F]">
                               {item.quantity}×
                             </span>
                             <span className="truncate">{item.item_name}</span>
                           </li>
                         ))}
                       </ul>
-                      <p className="mt-2 border-t border-[#F5EBDD] pt-2 text-xs font-semibold text-[#92505B]">
+                      <p className="mt-2 border-t border-[#FDF2F4] pt-2 text-xs font-semibold text-[#A84D5F]">
                         Complimentary (Free)
                       </p>
                     </div>
@@ -337,14 +337,14 @@ export function StaffOrderManagement() {
         <Card>
           <CardHeader>
             <div className="flex items-center gap-2">
-              <Coffee className="h-4 w-4 text-[#92505B]" />
+              <Coffee className="h-4 w-4 text-[#A84D5F]" />
               <CardTitle>Food &amp; Drink Menu</CardTitle>
             </div>
           </CardHeader>
           <CardContent className="space-y-5">
             <form
               onSubmit={handleCreateMenuItem}
-              className="grid gap-3 rounded-xl bg-[#FFF8F0] p-4 md:grid-cols-2"
+              className="grid gap-3 rounded-xl bg-[#F8FAFC] p-4 md:grid-cols-2"
             >
               <Input
                 label="Item name"
@@ -361,20 +361,20 @@ export function StaffOrderManagement() {
                 onChange={(event) => setMenuDescription(event.target.value)}
                 placeholder="Optional details"
               />
-              <label className="space-y-1.5 text-xs font-medium text-[#49363A]">
+              <label className="space-y-1.5 text-xs font-medium text-[#111827]">
                 Category
                 <select
                   value={menuCategory}
                   onChange={(event) =>
                     setMenuCategory(event.target.value as MenuCategory)
                   }
-                  className="w-full rounded-lg border border-[#E8D5CF] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#B76E79] focus:ring-2 focus:ring-[#B76E79]/10"
+                  className="w-full rounded-lg border border-[#E5E7EB] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#C9687A] focus:ring-2 focus:ring-[#C9687A]/10"
                 >
                   <option value="FOOD">Food</option>
                   <option value="DRINK">Drink</option>
                 </select>
               </label>
-              <label className="space-y-1.5 text-xs font-medium text-[#49363A]">
+              <label className="space-y-1.5 text-xs font-medium text-[#111827]">
                 Food Photo (JPG, PNG, or WebP)
                 <input
                   type="file"
@@ -382,7 +382,7 @@ export function StaffOrderManagement() {
                   onChange={(event) =>
                     setMenuPhoto(event.target.files?.[0] ?? null)
                   }
-                  className="block w-full rounded-lg border border-[#E8D5CF] bg-white px-3 py-2 text-xs text-[#49363A]"
+                  className="block w-full rounded-lg border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-[#111827]"
                 />
               </label>
               <div className="md:col-span-2 flex flex-wrap items-center gap-3">
@@ -393,18 +393,18 @@ export function StaffOrderManagement() {
                 >
                   Add Free Menu Item
                 </Button>
-                <span className="text-xs font-semibold text-[#92505B]">
+                <span className="text-xs font-semibold text-[#A84D5F]">
                   Complimentary · No charge for members
                 </span>
               </div>
             </form>
 
             {menuItems.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-[#E8C6BE] px-4 py-6 text-center text-xs text-[#806C6D]">
+              <p className="rounded-lg border border-dashed border-[#F6D8DD] px-4 py-6 text-center text-xs text-[#4B5563]">
                 Add complimentary food &amp; drink items with photos here. Members only see items marked available.
               </p>
             ) : (
-              <div className="divide-y divide-[#F5EBDD]">
+              <div className="divide-y divide-[#FDF2F4]">
                 {menuItems.map((item) => (
                   <div
                     key={item.id}
@@ -418,10 +418,10 @@ export function StaffOrderManagement() {
                         size="md"
                       />
                       <div>
-                        <p className="text-sm font-semibold text-[#49363A]">
+                        <p className="text-sm font-semibold text-[#111827]">
                           {item.name}
                         </p>
-                        <p className="mt-0.5 text-xs text-[#806C6D]">
+                        <p className="mt-0.5 text-xs text-[#4B5563]">
                           {item.category === "FOOD" ? "Food" : "Drink"} · Free
                           {item.description ? ` · ${item.description}` : ""}
                         </p>

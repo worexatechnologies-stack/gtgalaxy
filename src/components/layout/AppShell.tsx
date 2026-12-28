@@ -14,6 +14,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     "/member-login",
     "/member-kyc",
     "/member-dashboard",
+    "/menu",
     "/reset-password",
   ].includes(pathname);
 

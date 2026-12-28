@@ -52,13 +52,13 @@ type TipValues = z.infer<typeof tipSchema>;
 
 function SessionContextBanner({ session }: { session: DealerPlayerSession }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/80 px-4 py-3 text-xs">
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/80 px-4 py-3 text-xs">
       <div>
-        <p className="font-semibold text-[#49363A]">
+        <p className="font-semibold text-[#111827]">
           {session.playerName}{" "}
-          <span className="font-mono text-[#806C6D]">({session.playerId})</span>
+          <span className="font-mono text-[#4B5563]">({session.playerId})</span>
         </p>
-        <p className="text-[#806C6D]">
+        <p className="text-[#4B5563]">
           Table #{session.tableNumber} · {session.tableName} · Seat{" "}
           {session.seatNumber}
         </p>
@@ -303,7 +303,7 @@ export function RecordActivityModal({
             {...register("notes")}
           />
 
-          <div className="flex items-center justify-end gap-2 border-t border-[#E8D5CF] pt-4">
+          <div className="flex items-center justify-end gap-2 border-t border-[#E5E7EB] pt-4">
             <Button variant="outline" onClick={onClose}>
               Cancel
             </Button>
@@ -531,7 +531,7 @@ export function RecordDealerTipModal({
             {...register("notes")}
           />
 
-          <div className="flex items-center justify-end gap-2 border-t border-[#E8D5CF] pt-4">
+          <div className="flex items-center justify-end gap-2 border-t border-[#E5E7EB] pt-4">
             <Button variant="outline" onClick={onClose}>
               Cancel
             </Button>
@@ -631,21 +631,21 @@ export function EndSessionModal({
         <SessionContextBanner session={session} />
 
         <div className="grid grid-cols-3 gap-3 text-center">
-          <div className="rounded-lg border border-[#E8D5CF] p-3">
-            <p className="text-[#806C6D]">Started</p>
-            <p className="mt-1 font-mono font-semibold text-[#49363A]">
+          <div className="rounded-lg border border-[#E5E7EB] p-3">
+            <p className="text-[#4B5563]">Started</p>
+            <p className="mt-1 font-mono font-semibold text-[#111827]">
               {session.startTime.slice(11)}
             </p>
           </div>
-          <div className="rounded-lg border border-[#E8D5CF] p-3">
-            <p className="text-[#806C6D]">Hands Played</p>
-            <p className="mt-1 font-mono font-semibold text-[#49363A]">
+          <div className="rounded-lg border border-[#E5E7EB] p-3">
+            <p className="text-[#4B5563]">Hands Played</p>
+            <p className="mt-1 font-mono font-semibold text-[#111827]">
               {session.handsPlayed}
             </p>
           </div>
-          <div className="rounded-lg border border-[#E8D5CF] p-3">
-            <p className="text-[#806C6D]">Tips Recorded</p>
-            <p className="mt-1 font-mono font-semibold text-[#92505B]">
+          <div className="rounded-lg border border-[#E5E7EB] p-3">
+            <p className="text-[#4B5563]">Tips Recorded</p>
+            <p className="mt-1 font-mono font-semibold text-[#A84D5F]">
               {formatINR(session.tipsCollected)}
             </p>
           </div>
@@ -658,8 +658,8 @@ export function EndSessionModal({
           placeholder="e.g. Player racked chips for cashier settlement"
         />
 
-        <div className="flex items-center gap-2 rounded-lg border border-[#E8D5CF] bg-[#FFF8F0] px-3 py-2 text-[11px] text-[#806C6D]">
-          <CheckCircle2 className="h-3.5 w-3.5 text-[#B76E79] shrink-0" />
+        <div className="flex items-center gap-2 rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2 text-[11px] text-[#4B5563]">
+          <CheckCircle2 className="h-3.5 w-3.5 text-[#C9687A] shrink-0" />
           <span>
             This closes dealer tracking only; player unseating still runs
             through the table Settlement workflow.

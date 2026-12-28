@@ -1,9 +1,10 @@
-import { Controller, Get, Header, NotFoundException, StreamableFile } from "@nestjs/common";
+import { Controller, Get, Header, NotFoundException, Param, StreamableFile } from "@nestjs/common";
 import { ensureFloorPlanSeeded } from "./floor-plan";
 import { CacheService } from "./cache.service";
 import { PrismaService } from "./prisma.service";
 
 export const BRANDING_CACHE_KEY = "public:branding";
+export const PUBLIC_MENU_CACHE_KEY = "public:menu";
 
 export type PublicBrandingPayload = {
   clubName: string;
@@ -17,6 +18,64 @@ export class PublicController {
     private readonly prisma: PrismaService,
     private readonly cache: CacheService
   ) {}
+
+  @Get("menu")
+  @Header("Cache-Control", "no-store")
+  async getPublicMenu() {
+    const cached = await this.cache.get<{ menu: unknown[] }>(PUBLIC_MENU_CACHE_KEY);
+    if (cached) return cached;
+
+    const rows = await this.prisma.menuItem.findMany({
+      where: { isAvailable: true },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        category: true,
+        imageUrl: true,
+        isAvailable: true,
+        createdAt: true,
+      },
+      orderBy: [{ category: "asc" }, { name: "asc" }],
+    });
+
+    const payload = {
+      menu: rows.map((item) => ({
+        id: item.id,
+        name: item.name,
+        description: item.description,
+        category: item.category,
+        price: 0,
+        image_url: item.imageUrl
+          ? `/api/public/menu/${item.id}/photo?v=${encodeURIComponent(
+              item.imageUrl.split("v=")[1] || "1"
+            )}`
+          : null,
+        is_available: item.isAvailable,
+        created_at: item.createdAt.toISOString(),
+      })),
+    };
+
+    await this.cache.set(PUBLIC_MENU_CACHE_KEY, payload, 60);
+    return payload;
+  }
+
+  @Get("menu/:id/photo")
+  @Header("Cache-Control", "public, max-age=300")
+  @Header("X-Content-Type-Options", "nosniff")
+  async getPublicMenuPhoto(@Param("id") id: string) {
+    const item = await this.prisma.menuItem.findUnique({
+      where: { id },
+      select: { imageData: true, imageMimeType: true },
+    });
+    if (!item?.imageData) {
+      throw new NotFoundException("Food photo not found.");
+    }
+    return new StreamableFile(Buffer.from(item.imageData), {
+      type: item.imageMimeType || "image/jpeg",
+      disposition: 'inline; filename="menu-item"',
+    });
+  }
 
   @Get("branding")
   @Header("Cache-Control", "no-store")

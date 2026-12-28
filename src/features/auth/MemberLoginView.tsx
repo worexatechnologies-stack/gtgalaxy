@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, KeyRound, Phone } from "lucide-react";
 import { Button, ClubLogo, Input } from "@/components/ui";
 import { memberMobileSchema } from "./schemas";
+import { sanitizeMenuRedirectPath } from "@/features/orders/menuQr";
 import { useAuthStore, useBrandingStore } from "@/store";
 
 export function MemberLoginView({
@@ -65,9 +66,15 @@ export function MemberLoginView({
         setError(result.error ?? "OTP verification failed. Please try again.");
         return;
       }
+      const nextParam =
+        typeof window !== "undefined"
+          ? sanitizeMenuRedirectPath(
+              new URLSearchParams(window.location.search).get("next")
+            )
+          : null;
       router.replace(
         result.user.memberKycStatus === "APPROVED"
-          ? "/member-dashboard"
+          ? nextParam ?? "/member-dashboard"
           : "/member-kyc"
       );
     } finally {
@@ -80,13 +87,13 @@ export function MemberLoginView({
         {error && (
           <div
             role="alert"
-            className="mt-5 rounded-xl border border-[#E8C6BE] bg-[#FDF2F3] px-4 py-3 text-sm text-[#92505B]"
+            className="mt-5 rounded-xl border border-[#F6D8DD] bg-[#FEF2F2] px-4 py-3 text-sm text-[#A84D5F]"
           >
             {error}
           </div>
         )}
         {demoOtp && otpSent && (
-          <p className="mt-4 rounded-xl border border-[#E8C6BE] bg-[#F5EBDD] px-4 py-3 text-center text-sm text-[#92505B]">
+          <p className="mt-4 rounded-xl border border-[#F6D8DD] bg-[#FDF2F4] px-4 py-3 text-center text-sm text-[#A84D5F]">
             Demo OTP: <strong className="tracking-[0.16em]">{demoOtp}</strong>
           </p>
         )}
@@ -149,7 +156,7 @@ export function MemberLoginView({
                 setDemoOtp(null);
                 setError("");
               }}
-              className="mx-auto flex items-center gap-1.5 text-xs font-medium text-[#806C6D] transition hover:text-[#92505B] cursor-pointer"
+              className="mx-auto flex items-center gap-1.5 text-xs font-medium text-[#4B5563] transition hover:text-[#A84D5F] cursor-pointer"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               Change mobile number
@@ -157,20 +164,20 @@ export function MemberLoginView({
           </form>
         )}
 
-        <div className="mt-6 border-t border-[#E8D5CF] pt-4 text-center text-xs text-[#806C6D]">
+        <div className="mt-6 border-t border-[#E5E7EB] pt-4 text-center text-xs text-[#4B5563]">
           Staff account?{" "}
           {onSwitchToStaff ? (
             <button
               type="button"
               onClick={onSwitchToStaff}
-              className="cursor-pointer font-semibold text-[#92505B] underline-offset-2 hover:underline"
+              className="cursor-pointer font-semibold text-[#A84D5F] underline-offset-2 hover:underline"
             >
               Staff Sign In →
             </button>
           ) : (
             <Link
               href="/login?tab=staff"
-              className="font-semibold text-[#92505B] underline-offset-2 hover:underline"
+              className="font-semibold text-[#A84D5F] underline-offset-2 hover:underline"
             >
               Staff Sign In →
             </Link>
@@ -182,7 +189,7 @@ export function MemberLoginView({
   if (embedded) {
     return (
       <div>
-        <p className="text-center text-sm leading-5 text-[#806C6D]">
+        <p className="text-center text-sm leading-5 text-[#4B5563]">
           {otpSent
             ? `Enter the 6-digit code sent to ${mobileNumber}.`
             : "Sign in with your mobile number to book tables and order food."}
@@ -193,14 +200,14 @@ export function MemberLoginView({
   }
 
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-[#FFF8F0] px-4 py-8">
+    <main className="flex min-h-dvh items-center justify-center bg-white px-4 py-8">
       <section
         aria-labelledby="member-login-title"
-        className="w-full max-w-[430px] rounded-3xl border border-[#E8D5CF] bg-[#FFFCF8] p-6 shadow-[0_14px_34px_-10px_rgba(146,80,91,0.14)] sm:p-8"
+        className="w-full max-w-[430px] rounded-3xl border border-[#E5E7EB] bg-white p-6 shadow-[0_14px_34px_-10px_rgba(15,23,42,0.14)] sm:p-8"
       >
         <Link
           href="/"
-          className="mx-auto mb-5 grid h-14 w-14 place-items-center overflow-hidden rounded-2xl border border-[#D9A0A8] bg-[#B76E79] text-white transition hover:bg-[#92505B]"
+          className="mx-auto mb-5 grid h-14 w-14 place-items-center overflow-hidden rounded-2xl border border-[#F0B8C2] bg-[#C9687A] text-white transition hover:bg-[#A84D5F]"
         >
           <ClubLogo
             iconClassName="h-6 w-6 fill-current"
@@ -208,16 +215,16 @@ export function MemberLoginView({
           />
         </Link>
         <div className="text-center">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#92505B]">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#A84D5F]">
             {clubName}
           </p>
           <h1
             id="member-login-title"
-            className="mt-1 text-2xl font-semibold tracking-tight text-[#49363A]"
+            className="mt-1 text-2xl font-semibold tracking-tight text-[#111827]"
           >
             Member Sign In
           </h1>
-          <p className="mt-1.5 text-sm text-[#806C6D]">
+          <p className="mt-1.5 text-sm text-[#4B5563]">
             {otpSent
               ? `Enter the 6-digit code sent to ${mobileNumber}.`
               : "Sign in with your mobile number to book tables and order food."}

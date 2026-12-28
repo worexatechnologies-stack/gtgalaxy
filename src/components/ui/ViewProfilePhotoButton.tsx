@@ -67,7 +67,7 @@ export function ViewProfilePhotoButton({
           rounded={rounded}
           className={cn("transition duration-150 group-hover/profile:ring-2 group-hover/profile:ring-[#D9C68B]", className)}
         />
-        <span className="absolute -bottom-0.5 -right-0.5 grid h-4 w-4 place-items-center rounded-full border-2 border-white bg-[#254E3C] text-white shadow-sm" aria-hidden="true">
+        <span className="absolute -bottom-0.5 -right-0.5 grid h-4 w-4 place-items-center rounded-full border-2 border-white bg-[#A84D5F] text-white shadow-sm" aria-hidden="true">
           <Eye className="h-2 w-2" />
         </span>
       </button>
@@ -87,25 +87,25 @@ export function ViewProfilePhotoButton({
           onClick={() => setOpen(false)}
         >
           <section
-            className="relative flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#D9C68B] bg-[#FFFCF8] shadow-[0_28px_90px_-25px_rgba(11,27,21,0.7)]"
+            className="relative flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#D9C68B] bg-white shadow-[0_28px_90px_-25px_rgba(11,27,21,0.7)]"
             onClick={(event) => event.stopPropagation()}
           >
-            <header className="flex items-center justify-between gap-3 border-b border-[#E8D5CF] bg-[#FFF8F0] px-4 py-3 sm:px-5">
+            <header className="flex items-center justify-between gap-3 border-b border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3 sm:px-5">
               <div className="min-w-0">
                 <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#A98342]">Member photo</p>
-                <h2 className="truncate text-base font-bold text-[#254E3C]">{name}</h2>
+                <h2 className="truncate text-base font-bold text-[#A84D5F]">{name}</h2>
               </div>
               <button
                 ref={closeButtonRef}
                 type="button"
                 aria-label="Close profile photo"
                 onClick={() => setOpen(false)}
-                className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-[#E8D5CF] bg-white text-[#806C6D] transition hover:bg-[#F5EBDD] hover:text-[#49363A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B76E79]"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-[#E5E7EB] bg-white text-[#4B5563] transition hover:bg-[#FDF2F4] hover:text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9687A]"
               >
                 <X className="h-4 w-4" />
               </button>
             </header>
-            <div className="relative flex min-h-64 flex-1 items-center justify-center bg-[#183B32] p-3 sm:min-h-[420px] sm:p-5">
+            <div className="relative flex min-h-64 flex-1 items-center justify-center bg-[#9A4052] p-3 sm:min-h-[420px] sm:p-5">
               {hasPhoto && cleanSrc ? (
                 <div className="relative h-[min(72vh,760px)] w-full">
                   <Image
@@ -130,7 +130,7 @@ export function ViewProfilePhotoButton({
                 </div>
               )}
             </div>
-            <footer className="border-t border-[#E8D5CF] bg-[#FFF8F0] px-4 py-2.5 text-center text-[11px] text-[#806C6D] sm:px-5">
+            <footer className="border-t border-[#E5E7EB] bg-[#F8FAFC] px-4 py-2.5 text-center text-[11px] text-[#4B5563] sm:px-5">
               Profile photo · Use Escape or click outside to close
             </footer>
           </section>

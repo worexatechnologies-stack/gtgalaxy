@@ -17,7 +17,7 @@ export function Spinner({
 
   return (
     <Loader2
-      className={cn("animate-spin text-[#B76E79]", sizes[size], className)}
+      className={cn("animate-spin text-[#C9687A]", sizes[size], className)}
       aria-label="Loading"
     />
   );
@@ -30,7 +30,7 @@ export function Skeleton({
 }) {
   return (
     <div
-      className={cn("animate-pulse rounded-md bg-[#E8D5CF]/65", className)}
+      className={cn("animate-pulse rounded-md bg-[#E5E7EB]/65", className)}
       aria-hidden="true"
     />
   );
@@ -44,13 +44,13 @@ export function TableSkeleton({
   columns?: number;
 }) {
   return (
-    <div className="w-full overflow-hidden rounded-xl border border-[#E8D5CF] bg-[#FFFCF8]">
-      <div className="border-b border-[#E8D5CF] bg-[#F5EBDD]/60 px-4 py-3 flex gap-4">
+    <div className="w-full overflow-hidden rounded-xl border border-[#E5E7EB] bg-white">
+      <div className="border-b border-[#E5E7EB] bg-[#FDF2F4]/60 px-4 py-3 flex gap-4">
         {Array.from({ length: columns }).map((_, idx) => (
           <Skeleton key={idx} className="h-3.5 flex-1 max-w-[140px]" />
         ))}
       </div>
-      <div className="divide-y divide-[#E8D5CF]/60">
+      <div className="divide-y divide-[#E5E7EB]/60">
         {Array.from({ length: rows }).map((_, rowIdx) => (
           <div key={rowIdx} className="flex items-center gap-4 px-4 py-3.5">
             {Array.from({ length: columns }).map((_, colIdx) => (
@@ -75,7 +75,7 @@ export function CardSkeletonGrid({ count = 4 }: { count?: number }) {
       {Array.from({ length: count }).map((_, idx) => (
         <div
           key={idx}
-          className="rounded-xl border border-[#E8D5CF] bg-white p-5 shadow-xs space-y-3"
+          className="rounded-xl border border-[#E5E7EB] bg-white p-5 shadow-xs space-y-3"
         >
           <div className="flex items-center justify-between">
             <Skeleton className="h-3.5 w-24" />
@@ -105,7 +105,7 @@ export function LoadingState({
       role="status"
       aria-busy="true"
       className={cn(
-        "rounded-2xl border border-[#E8D5CF] bg-[#FFFCF8] p-4 shadow-[0_6px_24px_-6px_rgba(146,80,91,0.10)] sm:p-5",
+        "rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-[0_6px_24px_-6px_rgba(15,23,42,0.10)] sm:p-5",
         className
       )}
     >
@@ -121,7 +121,7 @@ export function LoadingState({
           <Skeleton className="h-24 rounded-xl" />
           <Skeleton className="hidden h-24 rounded-xl xl:block" />
         </div>
-        <div className="space-y-3 rounded-xl border border-[#E8D5CF] p-4">
+        <div className="space-y-3 rounded-xl border border-[#E5E7EB] p-4">
           <Skeleton className="h-4 w-40" />
           <Skeleton className="h-11 w-full rounded-xl" />
           <Skeleton className="h-11 w-full rounded-xl" />

@@ -52,17 +52,17 @@ export function PaginationBar({
       className={cn(
         "flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between",
         !embedded &&
-          "rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] px-4 py-3 shadow-[0_6px_20px_-10px_rgba(146,80,91,0.12)]"
+          "rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3 shadow-[0_6px_20px_-10px_rgba(15,23,42,0.12)]"
       )}
     >
-      <div className="flex flex-wrap items-center gap-3 text-xs text-[#806C6D]">
+      <div className="flex flex-wrap items-center gap-3 text-xs text-[#4B5563]">
         <span>
           Showing{" "}
-          <strong className="font-semibold text-[#49363A] tabular-nums">
+          <strong className="font-semibold text-[#111827] tabular-nums">
             {start}–{end}
           </strong>{" "}
           of{" "}
-          <strong className="font-semibold text-[#49363A] tabular-nums">
+          <strong className="font-semibold text-[#111827] tabular-nums">
             {totalItems}
           </strong>{" "}
           {itemLabel}
@@ -103,7 +103,7 @@ export function PaginationBar({
             entry === "ellipsis" ? (
               <span
                 key={`ellipsis-${idx}`}
-                className="px-1.5 text-xs text-[#A18B8C]"
+                className="px-1.5 text-xs text-[#6B7280]"
               >
                 …
               </span>
@@ -115,8 +115,8 @@ export function PaginationBar({
                 className={cn(
                   "h-8 min-w-8 rounded-lg px-2 text-xs font-semibold transition-colors tabular-nums cursor-pointer",
                   entry === safePage
-                    ? "bg-[#B76E79] text-white shadow-2xs"
-                    : "text-[#806C6D] hover:bg-[#F5EBDD] hover:text-[#49363A]"
+                    ? "bg-[#C9687A] text-white shadow-2xs"
+                    : "text-[#4B5563] hover:bg-[#FDF2F4] hover:text-[#111827]"
                 )}
               >
                 {entry}
@@ -125,7 +125,7 @@ export function PaginationBar({
           )}
         </div>
 
-        <span className="px-2 text-xs text-[#806C6D] sm:hidden tabular-nums">
+        <span className="px-2 text-xs text-[#4B5563] sm:hidden tabular-nums">
           {safePage} / {totalPages}
         </span>
 

@@ -1,7 +1,6 @@
 "use client";
 
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
 import type {
   DenominationCounts,
   PlayerSettlementRecord,
@@ -136,11 +135,9 @@ function sumCounts(counts: DenominationCounts): number {
   return counts[100] + counts[500] + counts[1000] + counts[5000];
 }
 
-export const useSettlementsStore = create<SettlementsState>()(
-  persist(
-    (set, get) => ({
+export const useSettlementsStore = create<SettlementsState>()((set, get) => ({
       settlements: INITIAL_SETTLEMENTS,
-      hasHydrated: false,
+      hasHydrated: true,
       setHasHydrated: (hydrated) => set({ hasHydrated: hydrated }),
 
       getActiveSettlementForSeat: (tableId, seatNumber) => {
@@ -736,17 +733,4 @@ export const useSettlementsStore = create<SettlementsState>()(
       },
 
       resetDemoSettlements: () => set({ settlements: INITIAL_SETTLEMENTS }),
-    }),
-    {
-      name: "poker-club-settlements-storage",
-      version: 2,
-      migrate: () => ({ settlements: [] }),
-      partialize: (state) => ({
-        settlements: state.settlements,
-      }),
-      onRehydrateStorage: () => (state) => {
-        state?.setHasHydrated(true);
-      },
-    }
-  )
-);
+    }));

@@ -173,8 +173,8 @@ export function MemberKycApprovals() {
                     className={cn(
                       "inline-flex min-h-10 touch-manipulation items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors",
                       isActive
-                        ? "border-[#92505B] bg-[#92505B] text-white"
-                        : "border-[#E8C6BE] bg-white text-[#806C6D] hover:bg-[#FDF2F3]"
+                        ? "border-[#A84D5F] bg-[#A84D5F] text-white"
+                        : "border-[#F6D8DD] bg-white text-[#4B5563] hover:bg-[#FEF2F2]"
                     )}
                   >
                     {item.label}
@@ -182,8 +182,8 @@ export function MemberKycApprovals() {
                       className={cn(
                         "rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums",
                         isActive
-                          ? "bg-[#B76E79] text-[#49363A]"
-                          : "bg-[#F5EBDD] text-[#806C6D]"
+                          ? "bg-[#C9687A] text-[#111827]"
+                          : "bg-[#FDF2F4] text-[#4B5563]"
                       )}
                     >
                       {count}
@@ -203,13 +203,13 @@ export function MemberKycApprovals() {
           </div>
 
           {filteredApplications.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[#D9A0A8] bg-[#FDF2F3] px-4 py-10 text-center">
-              <p className="text-sm font-semibold text-[#49363A]">
+            <div className="rounded-xl border border-dashed border-[#F0B8C2] bg-[#FEF2F2] px-4 py-10 text-center">
+              <p className="text-sm font-semibold text-[#111827]">
                 {applications.length === 0
                   ? "No KYC submissions yet"
                   : "No applications match this view"}
               </p>
-              <p className="mt-1 text-xs text-[#806C6D]">
+              <p className="mt-1 text-xs text-[#4B5563]">
                 {applications.length === 0
                   ? "Members must submit the KYC form after OTP verification. Sign-ins alone do not create an application."
                   : "Try another status filter or search term."}
@@ -237,7 +237,7 @@ function ApplicationCard({ application }: { application: MemberKycApplication })
   const isRejected = application.status === "REJECTED";
 
   return (
-    <article className="rounded-xl border border-[#E8C6BE] bg-white p-4 sm:p-5">
+    <article className="rounded-xl border border-[#F6D8DD] bg-white p-4 sm:p-5">
       <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div className="flex min-w-0 items-start gap-3">
           <ViewProfilePhotoButton
@@ -248,7 +248,7 @@ function ApplicationCard({ application }: { application: MemberKycApplication })
           />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-semibold text-[#49363A]">
+              <h3 className="text-sm font-semibold text-[#111827]">
                 {application.fullName}
               </h3>
               <StatusBadge
@@ -264,38 +264,38 @@ function ApplicationCard({ application }: { application: MemberKycApplication })
                 }
               />
             </div>
-            <p className="mt-1 break-all text-xs text-[#806C6D]">
+            <p className="mt-1 break-all text-xs text-[#4B5563]">
               {application.email}
             </p>
-            <p className="mt-1 font-mono text-xs text-[#806C6D]">
+            <p className="mt-1 font-mono text-xs text-[#4B5563]">
               +91 {application.mobileNumber}
             </p>
           </div>
         </div>
 
-        <div className="grid gap-3 rounded-lg bg-[#FFF8F0] p-3 sm:grid-cols-2 xl:min-w-[360px]">
+        <div className="grid gap-3 rounded-lg bg-[#F8FAFC] p-3 sm:grid-cols-2 xl:min-w-[360px]">
           <div>
-            <p className="text-[11px] font-medium uppercase tracking-wide text-[#806C6D]">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-[#4B5563]">
               PAN number
             </p>
-            <p className="mt-1 break-all font-mono text-xs font-semibold tracking-wider text-[#49363A] sm:text-sm">
+            <p className="mt-1 break-all font-mono text-xs font-semibold tracking-wider text-[#111827] sm:text-sm">
               {application.panNumber || "Not provided"}
             </p>
           </div>
           <div>
-            <p className="text-[11px] font-medium uppercase tracking-wide text-[#806C6D]">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-[#4B5563]">
               Submitted
             </p>
-            <p className="mt-1 text-xs font-medium text-[#49363A]">
+            <p className="mt-1 text-xs font-medium text-[#111827]">
               {formatDate(application.submittedAt)}
             </p>
           </div>
         </div>
 
-        {application.documents && Object.keys(application.documents).length > 0 && <div className="rounded-lg border border-[#F5EBDD] bg-white p-3 xl:min-w-56">
-          <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-[#806C6D]">Uploaded files</p>
+        {application.documents && Object.keys(application.documents).length > 0 && <div className="rounded-lg border border-[#FDF2F4] bg-white p-3 xl:min-w-56">
+          <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-[#4B5563]">Uploaded files</p>
           <div className="flex flex-wrap gap-2">
-            {Object.entries(application.documents).map(([type, document]) => document && <Link key={type} href={`/kyc/${application.id}`} className="inline-flex min-h-8 items-center rounded-lg border border-[#E8C6BE] bg-[#FDF2F3] px-2.5 text-xs font-medium text-[#49363A] hover:border-[#D9A0A8] hover:bg-[#FFF8F0]" title={`Review ${document.fileName}`}>
+            {Object.entries(application.documents).map(([type, document]) => document && <Link key={type} href={`/kyc/${application.id}`} className="inline-flex min-h-8 items-center rounded-lg border border-[#F6D8DD] bg-[#FEF2F2] px-2.5 text-xs font-medium text-[#111827] hover:border-[#F0B8C2] hover:bg-[#F8FAFC]" title={`Review ${document.fileName}`}>
               {type === "drivingLicense" ? "Driving licence" : type === "aadhaar" ? "Aadhaar" : type === "pan" ? "PAN" : type === "photo" ? "Photo" : "Passport"}
             </Link>)}
           </div>
@@ -304,11 +304,11 @@ function ApplicationCard({ application }: { application: MemberKycApplication })
         <div className="flex shrink-0 flex-col items-stretch gap-2 xl:items-end">
           {isApproved ? (
             <div className="text-right">
-              <p className="text-xs font-medium text-[#92505B]">
+              <p className="text-xs font-medium text-[#A84D5F]">
                 Approved by Super Admin
               </p>
               {application.reviewedAt && (
-                <p className="mt-1 text-[11px] text-[#806C6D]">
+                <p className="mt-1 text-[11px] text-[#4B5563]">
                   {formatDate(application.reviewedAt)}
                 </p>
               )}

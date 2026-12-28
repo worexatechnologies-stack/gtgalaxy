@@ -66,14 +66,14 @@ export function DocumentUploadField({
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between">
-        <label className="text-xs font-medium text-[#49363A]">
-          Identity Document Upload <span className="text-[#B76E79]">*</span>
+        <label className="text-xs font-medium text-[#111827]">
+          Identity Document Upload <span className="text-[#C9687A]">*</span>
         </label>
         {!value && (
           <button
             type="button"
             onClick={handleAttachSample}
-            className="text-[11px] font-medium text-[#92505B] hover:text-[#49363A] hover:underline cursor-pointer"
+            className="text-[11px] font-medium text-[#A84D5F] hover:text-[#111827] hover:underline cursor-pointer"
           >
             Attach Demo ID Scan
           </button>
@@ -93,26 +93,26 @@ export function DocumentUploadField({
       />
 
       {value ? (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-[#E8C6BE] bg-[#F5EBDD]/60 p-3">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-[#F6D8DD] bg-[#FDF2F4]/60 p-3">
           <div className="flex items-center gap-3 min-w-0">
             {value.previewDataUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={value.previewDataUrl}
                 alt={value.fileName}
-                className="h-11 w-14 rounded-lg border border-[#E8C6BE] object-cover shrink-0 bg-[#FDF2F3]"
+                className="h-11 w-14 rounded-lg border border-[#F6D8DD] object-cover shrink-0 bg-[#FEF2F2]"
               />
             ) : (
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-[#E8D5CF] bg-[#FFF8F0] text-[#92505B]">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] text-[#A84D5F]">
                 <FileCheck2 className="h-5 w-5" />
               </div>
             )}
 
             <div className="min-w-0">
-              <p className="truncate text-xs font-semibold text-[#49363A]">
+              <p className="truncate text-xs font-semibold text-[#111827]">
                 {value.fileName}
               </p>
-              <p className="text-[11px] text-[#806C6D]">
+              <p className="text-[11px] text-[#4B5563]">
                 {value.fileSize} · Local preview only (no server upload)
               </p>
             </div>
@@ -133,7 +133,7 @@ export function DocumentUploadField({
               size="icon"
               aria-label="Remove uploaded document"
               onClick={() => onChange(null)}
-              className="text-[#B76E79] hover:bg-[#FDF2F3] hover:text-[#92505B]"
+              className="text-[#C9687A] hover:bg-[#FEF2F2] hover:text-[#A84D5F]"
             >
               <Trash2 className="h-4 w-4" />
             </Button>
@@ -164,29 +164,29 @@ export function DocumentUploadField({
           className={cn(
             "flex flex-col items-center justify-center rounded-xl border border-dashed px-4 py-5 text-center transition-colors cursor-pointer",
             isDragging
-              ? "border-[#B76E79] bg-[#F5EBDD]"
+              ? "border-[#C9687A] bg-[#FDF2F4]"
               : error
-                ? "border-[#D9A0A8] bg-[#FDF2F3]/40"
-                : "border-[#D9A0A8] bg-[#F5EBDD]/50 hover:border-[#B76E79] hover:bg-[#F5EBDD]"
+                ? "border-[#F0B8C2] bg-[#FEF2F2]/40"
+                : "border-[#F0B8C2] bg-[#FDF2F4]/50 hover:border-[#C9687A] hover:bg-[#FDF2F4]"
           )}
         >
-          <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-lg border border-[#E8C6BE] bg-[#FDF2F3] text-[#92505B]">
+          <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-lg border border-[#F6D8DD] bg-[#FEF2F2] text-[#A84D5F]">
             {isDragging ? (
               <FileImage className="h-4 w-4" />
             ) : (
               <UploadCloud className="h-4 w-4" />
             )}
           </div>
-          <p className="text-xs font-medium text-[#49363A]">
+          <p className="text-xs font-medium text-[#111827]">
             Click to choose file or drag & drop
           </p>
-          <p className="mt-0.5 text-[11px] text-[#806C6D]">
+          <p className="mt-0.5 text-[11px] text-[#4B5563]">
             PNG, JPG, or PDF · Stored locally for demo preview
           </p>
         </div>
       )}
 
-      {error && <p className="text-xs text-[#B76E79]">{error}</p>}
+      {error && <p className="text-xs text-[#C9687A]">{error}</p>}
     </div>
   );
 }

@@ -253,7 +253,7 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
       />
 
       {/* 3 Clean Real Tabs */}
-      <div className="overflow-x-auto border-b border-[#E8D5CF]">
+      <div className="overflow-x-auto border-b border-[#E5E7EB]">
         <div
           role="tablist"
           aria-label="Member profile sections"
@@ -278,19 +278,19 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
                 className={cn(
                   "inline-flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition-colors cursor-pointer",
                   isActive
-                    ? "border-[#B76E79] font-semibold text-[#92505B]"
-                    : "border-transparent text-[#806C6D] hover:border-[#D9A0A8] hover:text-[#49363A]"
+                    ? "border-[#C9687A] font-semibold text-[#A84D5F]"
+                    : "border-transparent text-[#4B5563] hover:border-[#F0B8C2] hover:text-[#111827]"
                 )}
               >
                 <Icon
                   className={cn(
                     "h-4 w-4",
-                    isActive ? "text-[#B76E79]" : "text-[#A18B8C]"
+                    isActive ? "text-[#C9687A]" : "text-[#6B7280]"
                   )}
                 />
                 <span>{tab.label}</span>
                 {badgeCount !== null && (
-                  <span className="rounded-full bg-[#F5EBDD] px-2 py-0.5 font-mono text-[10px] font-bold text-[#92505B]">
+                  <span className="rounded-full bg-[#FDF2F4] px-2 py-0.5 font-mono text-[10px] font-bold text-[#A84D5F]">
                     {badgeCount}
                   </span>
                 )}
@@ -360,29 +360,29 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
               </CardHeader>
               <CardContent className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
                 <div>
-                  <p className="flex items-center gap-1.5 text-xs text-[#806C6D]">
-                    <Phone className="h-3.5 w-3.5 text-[#B76E79]" /> Mobile
+                  <p className="flex items-center gap-1.5 text-xs text-[#4B5563]">
+                    <Phone className="h-3.5 w-3.5 text-[#C9687A]" /> Mobile
                   </p>
-                  <p className="mt-1 font-mono font-medium text-[#49363A]">
+                  <p className="mt-1 font-mono font-medium text-[#111827]">
                     {player.mobileNumber || "Not provided"}
                   </p>
                 </div>
                 {canViewDocuments && panNumber && (
                   <div>
-                    <p className="flex items-center gap-1.5 text-xs text-[#806C6D]">
-                      <ShieldCheck className="h-3.5 w-3.5 text-[#92505B]" /> PAN
+                    <p className="flex items-center gap-1.5 text-xs text-[#4B5563]">
+                      <ShieldCheck className="h-3.5 w-3.5 text-[#A84D5F]" /> PAN
                     </p>
-                    <p className="mt-1 font-mono font-semibold text-[#49363A]">
+                    <p className="mt-1 font-mono font-semibold text-[#111827]">
                       {panNumber}
                     </p>
                   </div>
                 )}
                 {player.address && (
                   <div className={canViewDocuments && panNumber ? "" : "sm:col-span-2"}>
-                    <p className="flex items-center gap-1.5 text-xs text-[#806C6D]">
-                      <MapPin className="h-3.5 w-3.5 text-[#B76E79]" /> Address
+                    <p className="flex items-center gap-1.5 text-xs text-[#4B5563]">
+                      <MapPin className="h-3.5 w-3.5 text-[#C9687A]" /> Address
                     </p>
-                    <p className="mt-1 font-medium text-[#49363A]">
+                    <p className="mt-1 font-medium text-[#111827]">
                       {player.address}
                     </p>
                   </div>
@@ -390,23 +390,23 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
 
                 {/* Quick Document Chips — Super Admin only */}
                 {canViewDocuments && (
-                  <div className="sm:col-span-2 space-y-2 border-t border-[#E8D5CF] pt-4">
+                  <div className="sm:col-span-2 space-y-2 border-t border-[#E5E7EB] pt-4">
                     <div className="flex items-center justify-between">
-                      <p className="text-xs font-semibold uppercase tracking-wider text-[#92505B]">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-[#A84D5F]">
                         Uploaded Documents ({docs.length})
                       </p>
                       {docs.length > 0 && (
                         <button
                           type="button"
                           onClick={() => changeTab("documents")}
-                          className="text-xs font-semibold text-[#92505B] hover:underline cursor-pointer"
+                          className="text-xs font-semibold text-[#A84D5F] hover:underline cursor-pointer"
                         >
                           View all →
                         </button>
                       )}
                     </div>
                     {docs.length === 0 ? (
-                      <p className="text-xs text-[#806C6D]">
+                      <p className="text-xs text-[#4B5563]">
                         No documents uploaded yet.
                       </p>
                     ) : (
@@ -416,14 +416,14 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
                             key={doc.field}
                             type="button"
                             onClick={() => setDocPreview(doc)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#D9A0A8] bg-[#FFF8F0] px-3 py-1.5 text-xs font-medium text-[#92505B] transition hover:bg-[#F5EBDD] cursor-pointer"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#F0B8C2] bg-[#F8FAFC] px-3 py-1.5 text-xs font-medium text-[#A84D5F] transition hover:bg-[#FDF2F4] cursor-pointer"
                           >
                             <FileText className="h-3.5 w-3.5 shrink-0" />
                             <span className="font-semibold">{doc.label}</span>
-                            <span className="max-w-[140px] truncate text-[#806C6D]">
+                            <span className="max-w-[140px] truncate text-[#4B5563]">
                               · {doc.fileName}
                             </span>
-                            <Eye className="h-3.5 w-3.5 shrink-0 text-[#B76E79]" />
+                            <Eye className="h-3.5 w-3.5 shrink-0 text-[#C9687A]" />
                           </button>
                         ))}
                       </div>
@@ -437,7 +437,7 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
             <Card className="lg:col-span-5">
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base">
-                  <Spade className="h-4 w-4 text-[#B76E79]" />
+                  <Spade className="h-4 w-4 text-[#C9687A]" />
                   Current Table Booking
                 </CardTitle>
                 <CardDescription>
@@ -447,10 +447,10 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
               <CardContent className="space-y-3 text-sm">
                 {booking ? (
                   <>
-                    <div className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] p-4 space-y-2.5">
+                    <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-4 space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-2 font-semibold text-[#49363A]">
-                          <span className="rounded bg-[#B76E79] px-2 py-0.5 text-[10px] font-bold uppercase text-white">
+                        <span className="inline-flex items-center gap-2 font-semibold text-[#111827]">
+                          <span className="rounded bg-[#C9687A] px-2 py-0.5 text-[10px] font-bold uppercase text-white">
                             {booking.zone}
                           </span>
                           {booking.tableLabel}
@@ -465,7 +465,7 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
                           {booking.chairs.map((seat) => (
                             <span
                               key={seat}
-                              className="rounded-md border border-[#D9A0A8] bg-[#F5EBDD] px-2.5 py-0.5 text-xs font-semibold text-[#92505B]"
+                              className="rounded-md border border-[#F0B8C2] bg-[#FDF2F4] px-2.5 py-0.5 text-xs font-semibold text-[#A84D5F]"
                             >
                               {formatChairReadable(seat)}{" "}
                               <span className="font-mono text-[10px] opacity-80">
@@ -475,7 +475,7 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
                           ))}
                         </div>
                       )}
-                      <p className="flex items-center gap-1.5 text-xs text-[#806C6D]">
+                      <p className="flex items-center gap-1.5 text-xs text-[#4B5563]">
                         <Calendar className="h-3.5 w-3.5" />
                         Booked{" "}
                         {new Date(booking.createdAt).toLocaleString([], {
@@ -484,7 +484,7 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
                         })}
                       </p>
                       {booking.checkedInAt && (
-                        <p className="flex items-center gap-1.5 text-xs font-semibold text-[#92505B]">
+                        <p className="flex items-center gap-1.5 text-xs font-semibold text-[#A84D5F]">
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           Checked in{" "}
                           {new Date(booking.checkedInAt).toLocaleTimeString([], {
@@ -496,7 +496,7 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
                     </div>
                   </>
                 ) : (
-                  <p className="rounded-xl border border-dashed border-[#E8D5CF] bg-[#FFF8F0] px-4 py-8 text-center text-xs text-[#806C6D]">
+                  <p className="rounded-xl border border-dashed border-[#E5E7EB] bg-[#F8FAFC] px-4 py-8 text-center text-xs text-[#4B5563]">
                     This member has not booked a table yet.
                   </p>
                 )}
@@ -520,7 +520,7 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
           </CardHeader>
           <CardContent>
             {docs.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-[#E8D5CF] bg-[#FFF8F0] px-4 py-10 text-center text-sm text-[#806C6D]">
+              <p className="rounded-xl border border-dashed border-[#E5E7EB] bg-[#F8FAFC] px-4 py-10 text-center text-sm text-[#4B5563]">
                 No identity documents have been uploaded yet.
               </p>
             ) : (
@@ -528,14 +528,14 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
                 {docs.map((doc) => (
                   <article
                     key={doc.field}
-                    className="overflow-hidden rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]"
+                    className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]"
                   >
-                    <div className="flex items-center justify-between gap-2 border-b border-[#E8D5CF] bg-[#FFFCF8] px-4 py-3">
+                    <div className="flex items-center justify-between gap-2 border-b border-[#E5E7EB] bg-white px-4 py-3">
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold text-[#49363A]">
+                        <p className="text-sm font-semibold text-[#111827]">
                           {doc.label}
                         </p>
-                        <p className="truncate text-xs text-[#806C6D]">
+                        <p className="truncate text-xs text-[#4B5563]">
                           {doc.fileName} ·{" "}
                           {Math.max(1, Math.round(doc.size / 1024))} KB
                         </p>
@@ -551,7 +551,7 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
                         </Button>
                         <a
                           href={doc.url.replace("?inline=1", "")}
-                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#D9A0A8] bg-[#FFFCF8] px-2.5 text-xs font-medium text-[#92505B] hover:bg-[#F5EBDD]"
+                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#F0B8C2] bg-white px-2.5 text-xs font-medium text-[#A84D5F] hover:bg-[#FDF2F4]"
                         >
                           <Download className="h-3.5 w-3.5" />
                         </a>
@@ -561,18 +561,18 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
                       <button
                         type="button"
                         onClick={() => setDocPreview(doc)}
-                        className="block w-full bg-[#F5EBDD]/50 p-3 cursor-pointer"
+                        className="block w-full bg-[#FDF2F4]/50 p-3 cursor-pointer"
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={doc.url}
                           alt={doc.label}
-                          className="mx-auto max-h-56 rounded-lg border border-[#E8D5CF] bg-white object-contain"
+                          className="mx-auto max-h-56 rounded-lg border border-[#E5E7EB] bg-white object-contain"
                         />
                       </button>
                     ) : (
-                      <div className="flex h-36 items-center justify-center gap-2 text-xs text-[#806C6D]">
-                        <FileText className="h-5 w-5 text-[#B76E79]" />
+                      <div className="flex h-36 items-center justify-center gap-2 text-xs text-[#4B5563]">
+                        <FileText className="h-5 w-5 text-[#C9687A]" />
                         <span>PDF Document — click Preview to inspect</span>
                       </div>
                     )}
@@ -598,23 +598,23 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
             </CardHeader>
             <CardContent className="space-y-3">
               {foodOrders.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-[#E8D5CF] bg-[#FFF8F0] px-4 py-8 text-center text-xs text-[#806C6D]">
+                <p className="rounded-xl border border-dashed border-[#E5E7EB] bg-[#F8FAFC] px-4 py-8 text-center text-xs text-[#4B5563]">
                   No food or drink orders yet.
                 </p>
               ) : (
                 foodOrders.map((order) => (
                   <article
                     key={order.id}
-                    className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] p-3.5 text-xs"
+                    className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3.5 text-xs"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <p className="font-semibold text-[#49363A]">
+                        <p className="font-semibold text-[#111827]">
                           {order.ticketNumber ? `#${order.ticketNumber} · ` : ""}
                           {order.tableLabel}
                           {order.seatLabel ? ` (${order.seatLabel})` : ""}
                         </p>
-                        <p className="mt-0.5 text-[11px] text-[#806C6D]">
+                        <p className="mt-0.5 text-[11px] text-[#4B5563]">
                           {new Date(order.createdAt).toLocaleString([], {
                             dateStyle: "medium",
                             timeStyle: "short",
@@ -622,7 +622,7 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
                         </p>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <span className="rounded-full bg-[#F5EBDD] px-2 py-0.5 text-[10px] font-semibold text-[#92505B]">
+                        <span className="rounded-full bg-[#FDF2F4] px-2 py-0.5 text-[10px] font-semibold text-[#A84D5F]">
                           Free
                         </span>
                         <StatusBadge
@@ -631,13 +631,13 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
                         />
                       </div>
                     </div>
-                    <ul className="mt-2.5 space-y-1 border-t border-[#E8D5CF] pt-2">
+                    <ul className="mt-2.5 space-y-1 border-t border-[#E5E7EB] pt-2">
                       {order.items.map((item, idx) => (
                         <li
                           key={item.id ?? `${order.id}-${idx}`}
-                          className="flex items-center gap-2 text-[#49363A]"
+                          className="flex items-center gap-2 text-[#111827]"
                         >
-                          <span className="rounded bg-[#F5EBDD] px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#92505B]">
+                          <span className="rounded bg-[#FDF2F4] px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#A84D5F]">
                             {item.quantity}×
                           </span>
                           <span>{item.item_name}</span>
@@ -645,7 +645,7 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
                       ))}
                     </ul>
                     {order.note && (
-                      <p className="mt-2 text-[11px] text-[#92505B]">
+                      <p className="mt-2 text-[11px] text-[#A84D5F]">
                         Note: {order.note}
                       </p>
                     )}
@@ -664,11 +664,11 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
             </CardHeader>
             <CardContent className="space-y-2.5" data-tick={attendanceTick}>
               {attendanceLoading && attendanceVisits.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-[#E8D5CF] bg-[#FFF8F0] px-4 py-8 text-center text-xs text-[#806C6D]">Loading full attendance history…</p>
+                <p className="rounded-xl border border-dashed border-[#E5E7EB] bg-[#F8FAFC] px-4 py-8 text-center text-xs text-[#4B5563]">Loading full attendance history…</p>
               ) : attendanceError ? (
-                <p className="rounded-xl border border-[#E8C6BE] bg-[#FFF4EF] px-4 py-4 text-xs text-[#92505B]">{attendanceError}</p>
+                <p className="rounded-xl border border-[#F6D8DD] bg-[#FFF4EF] px-4 py-4 text-xs text-[#A84D5F]">{attendanceError}</p>
               ) : attendanceVisits.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-[#E8D5CF] bg-[#FFF8F0] px-4 py-8 text-center text-xs text-[#806C6D]">
+                <p className="rounded-xl border border-dashed border-[#E5E7EB] bg-[#F8FAFC] px-4 py-8 text-center text-xs text-[#4B5563]">
                   No door check-ins recorded yet.
                 </p>
               ) : (
@@ -679,22 +679,22 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
                   return (
                   <div
                     key={visit.id}
-                    className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] px-4 py-3 text-xs"
+                    className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3 text-xs"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
-                        <p className="font-semibold text-[#49363A]">{visit.table}{visit.seats.length ? ` · ${visit.seats.join(", ")}` : ""}</p>
-                        <p className="mt-1 font-mono text-[#806C6D]">Check in: {formatTime(visit.checkedInAt)}{visit.checkedInBy ? ` · ${visit.checkedInBy}` : ""}</p>
-                        <p className="mt-0.5 font-mono text-[#806C6D]">Check out: {visit.checkedOutAt ? `${formatTime(visit.checkedOutAt)}${visit.checkedOutBy ? ` · ${visit.checkedOutBy}` : ""}` : "Still checked in"}</p>
+                        <p className="font-semibold text-[#111827]">{visit.table}{visit.seats.length ? ` · ${visit.seats.join(", ")}` : ""}</p>
+                        <p className="mt-1 font-mono text-[#4B5563]">Check in: {formatTime(visit.checkedInAt)}{visit.checkedInBy ? ` · ${visit.checkedInBy}` : ""}</p>
+                        <p className="mt-0.5 font-mono text-[#4B5563]">Check out: {visit.checkedOutAt ? `${formatTime(visit.checkedOutAt)}${visit.checkedOutBy ? ` · ${visit.checkedOutBy}` : ""}` : "Still checked in"}</p>
                       </div>
                       <div className="text-right">
                         <StatusBadge label={visit.status === "PLAYING" ? "Playing" : visit.status === "ON_BREAK" ? "On Break" : "Checked Out"} variant={visit.status === "PLAYING" ? "success" : visit.status === "ON_BREAK" ? "gold" : "neutral"} />
-                        <p className="mt-1 font-mono font-bold tabular-nums text-[#254E3C]">{durationText} played</p>
+                        <p className="mt-1 font-mono font-bold tabular-nums text-[#A84D5F]">{durationText} played</p>
                       </div>
                     </div>
-                    {visit.breaks.length > 0 && <div className="mt-3 space-y-1 border-t border-[#E8D5CF] pt-2">
-                      <p className="font-semibold text-[#92505B]">Breaks ({visit.breaks.length})</p>
-                      {visit.breaks.map((pause) => <p key={pause.id} className="font-mono text-[#806C6D]">{formatTime(pause.startedAt)} – {pause.endedAt ? formatTime(pause.endedAt) : "On break"}{pause.startedBy ? ` · started by ${pause.startedBy}` : ""}{pause.endedBy ? ` · ended by ${pause.endedBy}` : ""}</p>)}
+                    {visit.breaks.length > 0 && <div className="mt-3 space-y-1 border-t border-[#E5E7EB] pt-2">
+                      <p className="font-semibold text-[#A84D5F]">Breaks ({visit.breaks.length})</p>
+                      {visit.breaks.map((pause) => <p key={pause.id} className="font-mono text-[#4B5563]">{formatTime(pause.startedAt)} – {pause.endedAt ? formatTime(pause.endedAt) : "On break"}{pause.startedBy ? ` · started by ${pause.startedBy}` : ""}{pause.endedBy ? ` · ended by ${pause.endedBy}` : ""}</p>)}
                     </div>}
                   </div>
                 );})
@@ -713,17 +713,17 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
           aria-label={`${docPreview.label} preview`}
         >
           <div
-            className="fixed inset-0 bg-[#49363A]/60 backdrop-blur-xs"
+            className="fixed inset-0 bg-[#111827]/60 backdrop-blur-xs"
             onClick={() => setDocPreview(null)}
             aria-hidden="true"
           />
-          <div className="relative z-10 w-full max-w-2xl overflow-hidden rounded-2xl border border-[#E8D5CF] bg-[#FFFCF8] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E8D5CF] bg-[#FFF8F0] px-5 py-3.5">
+          <div className="relative z-10 w-full max-w-2xl overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#E5E7EB] bg-[#F8FAFC] px-5 py-3.5">
               <div className="min-w-0">
-                <h3 className="truncate text-base font-semibold text-[#49363A]">
+                <h3 className="truncate text-base font-semibold text-[#111827]">
                   {docPreview.label} — {player.fullName}
                 </h3>
-                <p className="truncate text-xs text-[#806C6D]">
+                <p className="truncate text-xs text-[#4B5563]">
                   {docPreview.fileName}
                 </p>
               </div>
@@ -731,27 +731,27 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
                 type="button"
                 onClick={() => setDocPreview(null)}
                 aria-label="Close preview"
-                className="rounded-lg p-1.5 text-[#806C6D] hover:bg-[#F5EBDD] hover:text-[#49363A] cursor-pointer"
+                className="rounded-lg p-1.5 text-[#4B5563] hover:bg-[#FDF2F4] hover:text-[#111827] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="max-h-[75vh] overflow-auto bg-[#F5EBDD]/50 p-4">
+            <div className="max-h-[75vh] overflow-auto bg-[#FDF2F4]/50 p-4">
               {docPreview.mimeType.startsWith("image/") ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={docPreview.url}
                   alt={docPreview.label}
-                  className="mx-auto max-h-[68vh] rounded-xl border border-[#E8D5CF] bg-white object-contain"
+                  className="mx-auto max-h-[68vh] rounded-xl border border-[#E5E7EB] bg-white object-contain"
                 />
               ) : docPreview.mimeType === "application/pdf" ? (
                 <iframe
                   title={docPreview.label}
                   src={docPreview.url}
-                  className="h-[68vh] w-full rounded-xl border border-[#E8D5CF] bg-white"
+                  className="h-[68vh] w-full rounded-xl border border-[#E5E7EB] bg-white"
                 />
               ) : (
-                <p className="py-10 text-center text-sm text-[#806C6D]">
+                <p className="py-10 text-center text-sm text-[#4B5563]">
                   Preview unavailable for this file type.
                 </p>
               )}

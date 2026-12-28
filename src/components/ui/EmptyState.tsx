@@ -22,15 +22,15 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        "flex flex-col items-center justify-center rounded-xl border border-dashed border-[#D9A0A8] bg-[#FFFCF8] px-6 py-14 text-center",
+        "flex flex-col items-center justify-center rounded-xl border border-dashed border-[#F0B8C2] bg-white px-6 py-14 text-center",
         className
       )}
     >
-      <div className="mb-3.5 flex h-12 w-12 items-center justify-center rounded-xl border border-[#E8C6BE] bg-[#F5EBDD] text-[#92505B]">
+      <div className="mb-3.5 flex h-12 w-12 items-center justify-center rounded-xl border border-[#F6D8DD] bg-[#FDF2F4] text-[#A84D5F]">
         {icon ?? <Inbox className="h-5 w-5" />}
       </div>
-      <h3 className="text-sm font-semibold text-[#49363A]">{title}</h3>
-      <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[#806C6D]">
+      <h3 className="text-sm font-semibold text-[#111827]">{title}</h3>
+      <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[#4B5563]">
         {description}
       </p>
       {(action || secondaryAction) && (

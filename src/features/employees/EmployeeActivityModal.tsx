@@ -43,17 +43,17 @@ function AssignRoleBody({
         }))}
       />
 
-      <div className="rounded-lg border border-[#E8D5CF] bg-[#FFF8F0] p-3">
-        <p className="flex items-center gap-1.5 font-semibold text-[#49363A]">
-          <Shield className="h-3.5 w-3.5 text-[#92505B]" />
+      <div className="rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] p-3">
+        <p className="flex items-center gap-1.5 font-semibold text-[#111827]">
+          <Shield className="h-3.5 w-3.5 text-[#A84D5F]" />
           Role Permissions Scope
         </p>
-        <p className="mt-1 text-[#806C6D]">
+        <p className="mt-1 text-[#4B5563]">
           {ROLE_DEFINITIONS[role].permissionsSummary}
         </p>
       </div>
 
-      <div className="flex items-center justify-end gap-2 border-t border-[#E8D5CF] pt-3">
+      <div className="flex items-center justify-end gap-2 border-t border-[#E5E7EB] pt-3">
         <Button variant="outline" onClick={onClose}>
           Cancel
         </Button>
@@ -121,12 +121,12 @@ export function EmployeeActivityModal({
       }
     >
       <div className="space-y-4 text-xs">
-        <div className="flex items-center justify-between rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/70 p-3.5">
+        <div className="flex items-center justify-between rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/70 p-3.5">
           <div className="flex items-center gap-2.5">
-            <UserCheck className="h-4 w-4 text-[#92505B]" />
+            <UserCheck className="h-4 w-4 text-[#A84D5F]" />
             <div>
-              <p className="font-semibold text-[#49363A]">{employee.shift}</p>
-              <p className="text-[#806C6D]">{employee.email}</p>
+              <p className="font-semibold text-[#111827]">{employee.shift}</p>
+              <p className="text-[#4B5563]">{employee.email}</p>
             </div>
           </div>
           <StatusBadge
@@ -136,13 +136,13 @@ export function EmployeeActivityModal({
         </div>
 
         <div className="space-y-2">
-          <p className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-[#806C6D]">
+          <p className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-[#4B5563]">
             <History className="h-3.5 w-3.5" /> Logged Actions (
             {employee.activityHistory.length})
           </p>
 
           {employee.activityHistory.length === 0 ? (
-            <p className="rounded-lg border border-[#E8D5CF] bg-[#FFF8F0] p-4 text-center text-[#806C6D]">
+            <p className="rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] p-4 text-center text-[#4B5563]">
               No activity logged yet.
             </p>
           ) : (
@@ -150,22 +150,22 @@ export function EmployeeActivityModal({
               {employee.activityHistory.map((item) => (
                 <div
                   key={item.id}
-                  className="flex items-start gap-2.5 rounded-lg border border-[#E8D5CF] p-3"
+                  className="flex items-start gap-2.5 rounded-lg border border-[#E5E7EB] p-3"
                 >
-                  <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#A18B8C]" />
+                  <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#6B7280]" />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-[#49363A]">
+                      <span className="font-semibold text-[#111827]">
                         {item.action}
                       </span>
-                      <span className="font-mono text-[10px] text-[#A18B8C]">
+                      <span className="font-mono text-[10px] text-[#6B7280]">
                         {item.timestamp}
                       </span>
                     </div>
                     {item.details && (
-                      <p className="mt-0.5 text-[#806C6D]">{item.details}</p>
+                      <p className="mt-0.5 text-[#4B5563]">{item.details}</p>
                     )}
-                    <p className="mt-0.5 text-[10px] text-[#A18B8C]">
+                    <p className="mt-0.5 text-[10px] text-[#6B7280]">
                       By {item.performedBy}
                     </p>
                   </div>

@@ -44,7 +44,7 @@ const Poker3DSeatSelector = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="flex h-[310px] w-full flex-col items-center justify-center gap-2.5 rounded-2xl border border-[#D9A0A8] bg-[#2a231f]/85 text-sm font-medium text-[#fff7e8] sm:h-[420px] lg:h-[500px]">
+      <div className="flex h-[310px] w-full flex-col items-center justify-center gap-2.5 rounded-2xl border border-[#F0B8C2] bg-[#2a231f]/85 text-sm font-medium text-[#fff7e8] sm:h-[420px] lg:h-[500px]">
         <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#e6b95a]/30 border-t-[#e6b95a]" />
         <span>Loading 3D seating environment…</span>
       </div>
@@ -80,6 +80,16 @@ type MySeatBooking = {
   chairs: string[];
   totalFoodAmount: number;
   checkedInAt: string | null;
+  createdAt: string;
+};
+
+type MyWaitlistEntry = {
+  id: string;
+  tableId: string;
+  tableLabel: string;
+  zone: "VIP" | "NORMAL";
+  queuePosition: number;
+  totalWaiting: number;
   createdAt: string;
 };
 
@@ -158,6 +168,8 @@ export function MemberTableRequest({
   const [normalTables, setNormalTables] = React.useState<FloorTable[]>([]);
   const [menu, setMenu] = React.useState<MenuItem[]>([]);
   const [myBookings, setMyBookings] = React.useState<MySeatBooking[]>([]);
+  const [myWaitlist, setMyWaitlist] = React.useState<MyWaitlistEntry | null>(null);
+  const [waitlistBusyId, setWaitlistBusyId] = React.useState("");
   const [foodCart, setFoodCart] = React.useState<Record<string, number>>({});
   const [foodFilter, setFoodFilter] = React.useState<"ALL" | "FOOD" | "DRINK">(
     "ALL"
@@ -184,6 +196,7 @@ export function MemberTableRequest({
       vipTables?: FloorTable[];
       normalTables?: FloorTable[];
       menu?: MenuItem[];
+      myWaitlist?: MyWaitlistEntry | null;
       myBookings?: MySeatBooking[];
       error?: string;
     };
@@ -204,6 +217,7 @@ export function MemberTableRequest({
     setNormalTables(nextNormal);
     setMenu(result.menu ?? []);
     setMyBookings(nextBookings);
+    setMyWaitlist(result.myWaitlist ?? null);
     setLoadError(false);
     toast.dismiss("floor-plan-error");
 
@@ -283,9 +297,71 @@ export function MemberTableRequest({
   }, [setSelectedChairs]);
 
   useRealtimeRefresh(
-    ["seat.updated", "booking.updated", "club.tables.updated", "menu.updated"],
+    [
+      "seat.updated",
+      "booking.updated",
+      "waitlist.updated",
+      "club.tables.updated",
+      "menu.updated",
+    ],
     load
   );
+
+  const handleJoinWaitlist = async (table: FloorTable) => {
+    setWaitlistBusyId(table.id);
+    try {
+      const response = await fetch("/api/bookings/waitlist", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ tableId: table.id }),
+      });
+      const result = (await response.json()) as {
+        entry?: MyWaitlistEntry;
+        error?: string;
+      };
+      if (!response.ok || !result.entry) {
+        throw new Error(result.error || "Could not join waiting list.");
+      }
+      setMyWaitlist(result.entry);
+      toast.success(
+        `Joined waiting list for ${result.entry.tableLabel} (Queue #${result.entry.queuePosition}).`
+      );
+      await load();
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Could not join waiting list."
+      );
+      await load().catch(() => undefined);
+    } finally {
+      setWaitlistBusyId("");
+    }
+  };
+
+  const handleLeaveWaitlist = async (entry: MyWaitlistEntry) => {
+    setWaitlistBusyId(entry.id);
+    try {
+      const response = await fetch(`/api/bookings/waitlist/${entry.id}`, {
+        method: "DELETE",
+      });
+      const result = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        throw new Error(result.error || "Could not leave waiting list.");
+      }
+      setMyWaitlist(null);
+      toast.info(`Left waiting list for ${entry.tableLabel}.`);
+      await load();
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Could not leave waiting list."
+      );
+    } finally {
+      setWaitlistBusyId("");
+    }
+  };
 
   React.useEffect(() => {
     let active = true;
@@ -599,6 +675,80 @@ export function MemberTableRequest({
       : menu.filter((item) => item.category === foodFilter);
   const totalFoodCount = foodEntries.reduce((sum, e) => sum + e.quantity, 0);
 
+  const fullTablesInZone = activeTables.filter(
+    (t) =>
+      t.active &&
+      t.chairs.length > 0 &&
+      t.chairs.every((c) => c.status !== "AVAILABLE")
+  );
+
+  // If the member is currently on a table waiting list (Queue #1, #2, ...)
+  if (!loading && !hasActiveBooking && myWaitlist) {
+    return (
+      <section aria-label="Waiting list position" className="mx-auto max-w-2xl">
+        <Card className="overflow-hidden border-[#F0B8C2] bg-white shadow-[0_12px_30px_-10px_rgba(15,23,42,0.16)]">
+          <div className="flex items-center justify-between border-b border-[#E5E7EB] bg-[#C9687A] px-5 py-3.5 text-white">
+            <div className="flex items-center gap-2.5">
+              <Clock className="h-5 w-5 shrink-0" />
+              <h2 className="font-serif text-lg font-semibold">
+                Waiting List · Queue #{myWaitlist.queuePosition}
+              </h2>
+            </div>
+            <span className="rounded-full bg-white/20 px-2.5 py-0.5 font-mono text-xs font-semibold">
+              {myWaitlist.zone} ZONE
+            </span>
+          </div>
+
+          <CardContent className="space-y-4 p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#F6D8DD] bg-[#F8FAFC] p-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#A84D5F]">
+                  {myWaitlist.tableLabel}
+                </p>
+                <h3 className="mt-1 text-2xl font-bold text-[#111827]">
+                  You are Queue #{myWaitlist.queuePosition}
+                </h3>
+                <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-[#4B5563]">
+                  <MapPin className="h-3.5 w-3.5 text-[#C9687A]" />
+                  Gandhi Bazaar · {myWaitlist.totalWaiting} player
+                  {myWaitlist.totalWaiting === 1 ? "" : "s"} in waiting list
+                </p>
+              </div>
+              <span className="grid h-16 w-16 shrink-0 place-items-center rounded-2xl border border-[#F0B8C2] bg-[#C9687A] font-mono text-2xl font-bold text-white shadow-xs">
+                #{myWaitlist.queuePosition}
+              </span>
+            </div>
+
+            <p className="rounded-xl border border-[#E5E7EB] bg-[#FDF2F4]/60 px-4 py-3 text-xs leading-relaxed text-[#111827]">
+              When any player checks out from <strong>{myWaitlist.tableLabel}</strong>,{" "}
+              <strong>Queue #1 automatically receives that seat</strong> and everyone
+              behind moves up (Queue #2 becomes Queue #1). This page updates automatically.
+            </p>
+
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void load()}
+              >
+                Refresh Position
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                isLoading={waitlistBusyId === myWaitlist.id}
+                leftIcon={<Trash2 className="h-3.5 w-3.5 text-[#A84D5F]" />}
+                onClick={() => void handleLeaveWaitlist(myWaitlist)}
+              >
+                Leave Waiting List
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </section>
+    );
+  }
+
   // If the member already has an active seat booking, show one simple card with exact seat map + 3D toggle
   if (!loading && hasActiveBooking && activeBooking) {
     const bookedTable =
@@ -608,8 +758,8 @@ export function MemberTableRequest({
 
     return (
       <section aria-label="Your booked table" className="mx-auto max-w-3xl">
-        <Card className="overflow-hidden border-[#E8C6BE] bg-[#FFFCF8] shadow-[0_12px_30px_-10px_rgba(146,80,91,0.16)]">
-          <div className="flex items-center justify-between border-b border-[#E8D5CF] bg-gradient-to-r from-[#C87D87] via-[#B76E79] to-[#CA828C] px-5 py-3.5 text-white">
+        <Card className="overflow-hidden border-[#F6D8DD] bg-white shadow-[0_12px_30px_-10px_rgba(15,23,42,0.16)]">
+          <div className="flex items-center justify-between border-b border-[#E5E7EB] bg-gradient-to-r from-[#15803D] via-[#C9687A] to-[#15803D] px-5 py-3.5 text-white">
             <div className="flex items-center gap-2.5">
               <CheckCircle2 className="h-5 w-5 shrink-0" />
               <h2 className="font-serif text-lg font-semibold">
@@ -624,10 +774,10 @@ export function MemberTableRequest({
           <CardContent className="space-y-4 p-5 sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h3 className="text-lg font-semibold text-[#49363A]">
+                <h3 className="text-lg font-semibold text-[#111827]">
                   {activeBooking.tableLabel}
                 </h3>
-                <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#806C6D]">
+                <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#4B5563]">
                   <span>
                     Booked{" "}
                     {new Date(activeBooking.createdAt).toLocaleTimeString([], {
@@ -635,8 +785,8 @@ export function MemberTableRequest({
                       minute: "2-digit",
                     })}
                   </span>
-                  <span className="text-[#D9A0A8]">•</span>
-                  <span className="inline-flex items-center gap-1 font-medium text-[#92505B]">
+                  <span className="text-[#F0B8C2]">•</span>
+                  <span className="inline-flex items-center gap-1 font-medium text-[#A84D5F]">
                     <MapPin className="h-3 w-3" />
                     Gandhi Bazaar
                   </span>
@@ -648,20 +798,20 @@ export function MemberTableRequest({
               />
             </div>
 
-            <div className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] p-4 space-y-3">
+            <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="space-y-1.5">
-                  <p className="text-xs font-medium text-[#806C6D]">
+                  <p className="text-xs font-medium text-[#4B5563]">
                     Your Seat(s)
                   </p>
                   <div className="flex flex-wrap gap-2">
                     {activeBooking.chairs.map((label) => (
                       <span
                         key={label}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#B76E79] px-3 py-1 text-xs font-bold text-white"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#C9687A] px-3 py-1 text-xs font-bold text-white"
                       >
                         <span>{formatChairReadable(label)}</span>
-                        <span className="font-mono text-[10px] text-[#FFF8F0]/85">
+                        <span className="font-mono text-[10px] text-[#F8FAFC]/85">
                           ({label})
                         </span>
                       </span>
@@ -673,7 +823,7 @@ export function MemberTableRequest({
                   <button
                     type="button"
                     onClick={() => setShowBooked3D((prev) => !prev)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#D9A0A8] bg-[#FFFCF8] px-3 py-1.5 text-xs font-semibold text-[#92505B] transition hover:bg-[#F5EBDD] cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#F0B8C2] bg-white px-3 py-1.5 text-xs font-semibold text-[#A84D5F] transition hover:bg-[#FDF2F4] cursor-pointer"
                   >
                     <Box className="h-3.5 w-3.5" />
                     {showBooked3D ? "Show Seat Map" : "View in 3D"}
@@ -730,7 +880,7 @@ export function MemberTableRequest({
               )}
             </div>
             {activeBooking.checkedInAt && (
-              <p className="text-xs text-[#806C6D]">
+              <p className="text-xs text-[#4B5563]">
                 To check out and release your seat, please visit Reception.
               </p>
             )}
@@ -746,15 +896,15 @@ export function MemberTableRequest({
       className={`space-y-4 ${selectedChairs.chairs.length > 0 ? "pb-24 lg:pb-2" : ""}`}
     >
       {/* Venue Header with Live Seat Counts */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E8D5CF] bg-[#FFFCF8] px-4 py-2.5 text-xs shadow-2xs">
-        <div className="inline-flex items-center gap-2 font-semibold text-[#49363A]">
-          <span className="grid h-6 w-6 place-items-center rounded-lg bg-[#F5EBDD] text-[#92505B]">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E5E7EB] bg-white px-4 py-2.5 text-xs shadow-2xs">
+        <div className="inline-flex items-center gap-2 font-semibold text-[#111827]">
+          <span className="grid h-6 w-6 place-items-center rounded-lg bg-[#FDF2F4] text-[#A84D5F]">
             <MapPin className="h-3.5 w-3.5" />
           </span>
           <span>{venueName}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium">
-          <span className="rounded-full border border-[#8d5c42]/40 bg-[#F5EBDD] px-2.5 py-0.5 text-[#5e3d2b]">
+          <span className="rounded-full border border-[#8d5c42]/40 bg-[#FDF2F4] px-2.5 py-0.5 text-[#5e3d2b]">
             {activeOpenCount} Available
           </span>
           {activeReservedCount > 0 && (
@@ -768,99 +918,109 @@ export function MemberTableRequest({
         </div>
       </div>
 
-      {/* Simple Zone Picker (VIP vs Normal) */}
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
+      {/* Simple Zone Picker (VIP vs Normal) with real GT Galaxy room previews */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
         <button
           type="button"
           onClick={() => changeZone("VIP")}
-          className={`flex min-w-0 flex-col justify-between gap-2 rounded-2xl border p-3 text-left transition cursor-pointer sm:flex-row sm:items-center sm:p-3.5 ${
+          className={`group flex min-w-0 overflow-hidden rounded-2xl border text-left transition cursor-pointer ${
             zone === "VIP"
-              ? "border-[#B76E79] bg-[#B76E79] text-white shadow-[0_10px_24px_-8px_rgba(146,80,91,0.35)]"
-              : "border-[#E8D5CF] bg-[#FFFCF8] text-[#49363A] hover:border-[#B76E79]"
+              ? "border-[#C9687A] bg-[#C9687A] text-white shadow-[0_12px_28px_-10px_rgba(15,23,42,0.32)]"
+              : "border-[#E5E7EB] bg-white text-[#111827] hover:border-[#C9687A]"
           }`}
         >
-          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-            <span
-              className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl sm:h-10 sm:w-10 ${
-                zone === "VIP"
-                  ? "bg-[#FFF8F0] text-[#92505B]"
-                  : "bg-[#F5EBDD] text-[#92505B]"
-              }`}
-            >
-              <Crown className="h-4 w-4 sm:h-5 sm:w-5" />
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold sm:text-base">
-                VIP Zone
-              </p>
-              <p
-                className={`truncate text-[11px] sm:text-xs ${
-                  zone === "VIP" ? "text-[#FFF8F0]/90" : "text-[#806C6D]"
+          <div className="relative h-24 w-28 shrink-0 overflow-hidden bg-[#1C1A17] sm:h-auto sm:w-36">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/gt-galaxy-vip.jpg"
+              alt="GT Galaxy VIP poker room"
+              className="h-full w-full object-cover object-center transition duration-500 group-hover:scale-105"
+            />
+          </div>
+          <div className="flex min-w-0 flex-1 flex-col justify-between gap-2 p-3 sm:p-3.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 truncate text-sm font-semibold sm:text-base">
+                  <Crown className={`h-4 w-4 shrink-0 ${zone === "VIP" ? "text-amber-300" : "text-amber-600"}`} />
+                  VIP Zone
+                </p>
+                <p
+                  className={`mt-0.5 truncate text-[11px] sm:text-xs ${
+                    zone === "VIP" ? "text-white/85" : "text-[#4B5563]"
+                  }`}
+                >
+                  {vipTables.length} Table{vipTables.length === 1 ? "" : "s"} · {vipSeatCount} Seat{vipSeatCount === 1 ? "" : "s"}
+                </p>
+              </div>
+              <span
+                className={`shrink-0 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold sm:text-[11px] ${
+                  zone === "VIP"
+                    ? "border border-white/30 bg-white/15 text-white"
+                    : "border border-emerald-200 bg-emerald-50 text-emerald-800"
                 }`}
               >
-                {vipTables.length} Table{vipTables.length === 1 ? "" : "s"} · {vipSeatCount} Seat{vipSeatCount === 1 ? "" : "s"}
-              </p>
+                {loading ? "…" : `${vipOpenCount}/${vipSeatCount} open`}
+              </span>
             </div>
+            <p className={`text-[10px] font-medium ${zone === "VIP" ? "text-white/80" : "text-[#6B7280]"}`}>
+              Private lounge · {vipSeatCount || 10}-seat illuminated table
+            </p>
           </div>
-          <span
-            className={`self-start rounded-full px-2.5 py-0.5 font-mono text-[11px] font-bold sm:self-center sm:text-xs ${
-              zone === "VIP"
-                ? "border border-[#FFF8F0]/40 bg-[#92505B]/45 text-[#FFF8F0]"
-                : "border border-[#D9A0A8] bg-[#F5EBDD] text-[#92505B]"
-            }`}
-          >
-            {loading ? "…" : `${vipOpenCount}/${vipSeatCount} open`}
-          </span>
         </button>
 
         <button
           type="button"
           onClick={() => changeZone("NORMAL")}
-          className={`flex min-w-0 flex-col justify-between gap-2 rounded-2xl border p-3 text-left transition cursor-pointer sm:flex-row sm:items-center sm:p-3.5 ${
+          className={`group flex min-w-0 overflow-hidden rounded-2xl border text-left transition cursor-pointer ${
             zone === "NORMAL"
-              ? "border-[#B76E79] bg-[#B76E79] text-white shadow-[0_10px_24px_-8px_rgba(146,80,91,0.35)]"
-              : "border-[#E8D5CF] bg-[#FFFCF8] text-[#49363A] hover:border-[#B76E79]"
+              ? "border-[#C9687A] bg-[#C9687A] text-white shadow-[0_12px_28px_-10px_rgba(15,23,42,0.32)]"
+              : "border-[#E5E7EB] bg-white text-[#111827] hover:border-[#C9687A]"
           }`}
         >
-          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-            <span
-              className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl sm:h-10 sm:w-10 ${
-                zone === "NORMAL"
-                  ? "bg-[#FFF8F0] text-[#92505B]"
-                  : "bg-[#F5EBDD] text-[#92505B]"
-              }`}
-            >
-              <Users className="h-4 w-4 sm:h-5 sm:w-5" />
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold sm:text-base">
-                Normal Zone
-              </p>
-              <p
-                className={`truncate text-[11px] sm:text-xs ${
-                  zone === "NORMAL" ? "text-[#FFF8F0]/90" : "text-[#806C6D]"
+          <div className="relative h-24 w-28 shrink-0 overflow-hidden bg-[#1C211D] sm:h-auto sm:w-36">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/gt-galaxy-hall.jpg"
+              alt="GT Galaxy Normal poker hall"
+              className="h-full w-full object-cover object-[50%_62%] transition duration-500 group-hover:scale-105"
+            />
+          </div>
+          <div className="flex min-w-0 flex-1 flex-col justify-between gap-2 p-3 sm:p-3.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 truncate text-sm font-semibold sm:text-base">
+                  <Users className={`h-4 w-4 shrink-0 ${zone === "NORMAL" ? "text-emerald-200" : "text-[#C9687A]"}`} />
+                  Normal Zone
+                </p>
+                <p
+                  className={`mt-0.5 truncate text-[11px] sm:text-xs ${
+                    zone === "NORMAL" ? "text-white/85" : "text-[#4B5563]"
+                  }`}
+                >
+                  {normalTables.length} Table{normalTables.length === 1 ? "" : "s"} · {normalSeatCount} Seat{normalSeatCount === 1 ? "" : "s"}
+                </p>
+              </div>
+              <span
+                className={`shrink-0 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold sm:text-[11px] ${
+                  zone === "NORMAL"
+                    ? "border border-white/30 bg-white/15 text-white"
+                    : "border border-emerald-200 bg-emerald-50 text-emerald-800"
                 }`}
               >
-                {normalTables.length} Table{normalTables.length === 1 ? "" : "s"} · {normalSeatCount} Seat{normalSeatCount === 1 ? "" : "s"}
-              </p>
+                {loading ? "…" : `${normalOpenCount}/${normalSeatCount} open`}
+              </span>
             </div>
+            <p className={`text-[10px] font-medium ${zone === "NORMAL" ? "text-white/80" : "text-[#6B7280]"}`}>
+              Main hall · {normalTables.length} poker table{normalTables.length === 1 ? "" : "s"}
+            </p>
           </div>
-          <span
-            className={`self-start rounded-full px-2.5 py-0.5 font-mono text-[11px] font-bold sm:self-center sm:text-xs ${
-              zone === "NORMAL"
-                ? "border border-[#FFF8F0]/40 bg-[#92505B]/45 text-[#FFF8F0]"
-                : "border border-[#D9A0A8] bg-[#F5EBDD] text-[#92505B]"
-            }`}
-          >
-            {loading ? "…" : `${normalOpenCount}/${normalSeatCount} open`}
-          </span>
         </button>
       </div>
 
       {loadError && (
         <div
           role="alert"
-          className="flex items-center justify-between rounded-xl border border-[#D9A0A8] bg-[#FDF2F3] p-4 text-sm text-[#92505B]"
+          className="flex items-center justify-between rounded-xl border border-[#F0B8C2] bg-[#FEF2F2] p-4 text-sm text-[#A84D5F]"
         >
           <span>Could not load live 3D seat layout.</span>
           <Button variant="outline" size="sm" onClick={() => void load()}>
@@ -873,14 +1033,14 @@ export function MemberTableRequest({
       <div className="grid min-w-0 items-start gap-4 lg:grid-cols-12">
         <div className="min-w-0 lg:col-span-8">
           {bookingStep === "SEATS" ? (
-            <Card className="border-[#E8D5CF] bg-[#FFFCF8] shadow-[0_6px_22px_-10px_rgba(146,80,91,0.12)]">
-              <CardHeader className="border-[#E8D5CF] py-3.5">
+            <Card className="border-[#E5E7EB] bg-white shadow-[0_6px_22px_-10px_rgba(15,23,42,0.12)]">
+              <CardHeader className="border-[#E5E7EB] py-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <CardTitle id="zone-booking-heading" className="text-base text-[#49363A]">
+                    <CardTitle id="zone-booking-heading" className="text-base text-[#111827]">
                       {zone === "VIP" ? "VIP Zone" : "Normal Zone"} — {activeTables.length} table{activeTables.length === 1 ? "" : "s"} ({activeTables.reduce((sum, table) => sum + table.seats, 0)} seats)
                     </CardTitle>
-                    <CardDescription className="text-xs text-[#806C6D]">
+                    <CardDescription className="text-xs text-[#4B5563]">
                       Orbit, zoom, and choose one available seat in 3D, or use the quick picker below.
                     </CardDescription>
                   </div>
@@ -904,7 +1064,7 @@ export function MemberTableRequest({
               </CardHeader>
               <CardContent className="p-3 sm:p-4">
                 {loading ? (
-                  <div className="h-[310px] animate-pulse rounded-2xl bg-[#F5EBDD] sm:h-[420px] lg:h-[500px]" />
+                  <div className="h-[310px] animate-pulse rounded-2xl bg-[#FDF2F4] sm:h-[420px] lg:h-[500px]" />
                 ) : (
                   <Poker3DSeatSelector
                     key={zone}
@@ -926,19 +1086,19 @@ export function MemberTableRequest({
               </CardContent>
             </Card>
           ) : (
-            <Card className="border-[#E8D5CF] bg-[#FFFCF8] shadow-[0_6px_22px_-10px_rgba(146,80,91,0.12)]">
-              <CardHeader className="border-[#E8D5CF] py-3.5">
+            <Card className="border-[#E5E7EB] bg-white shadow-[0_6px_22px_-10px_rgba(15,23,42,0.12)]">
+              <CardHeader className="border-[#E5E7EB] py-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div>
-                    <CardTitle className="text-base text-[#49363A]">
+                    <CardTitle className="text-base text-[#111827]">
                       Pre-Book Food &amp; Drinks (Free)
                     </CardTitle>
-                    <CardDescription className="text-xs text-[#806C6D]">
+                    <CardDescription className="text-xs text-[#4B5563]">
                       Complimentary — served freshly to your seat when you arrive.
                     </CardDescription>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <div className="inline-flex rounded-lg border border-[#E8D5CF] bg-[#FFF8F0] p-0.5 text-xs font-semibold">
+                    <div className="inline-flex rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] p-0.5 text-xs font-semibold">
                       {(["ALL", "FOOD", "DRINK"] as const).map((tab) => (
                         <button
                           key={tab}
@@ -946,8 +1106,8 @@ export function MemberTableRequest({
                           onClick={() => setFoodFilter(tab)}
                           className={`rounded-md px-2.5 py-1 transition cursor-pointer ${
                             foodFilter === tab
-                              ? "bg-[#B76E79] text-white"
-                              : "text-[#806C6D] hover:text-[#49363A]"
+                              ? "bg-[#C9687A] text-white"
+                              : "text-[#4B5563] hover:text-[#111827]"
                           }`}
                         >
                           {tab === "ALL"
@@ -978,8 +1138,8 @@ export function MemberTableRequest({
                         key={item.id}
                         className={`flex min-w-0 items-center justify-between gap-3 rounded-xl border p-3 transition ${
                           qty > 0
-                            ? "border-[#B76E79] bg-[#F5EBDD]/55"
-                            : "border-[#E8D5CF] bg-[#FFFCF8] hover:border-[#D9A0A8]"
+                            ? "border-[#C9687A] bg-[#FDF2F4]/55"
+                            : "border-[#E5E7EB] bg-white hover:border-[#F0B8C2]"
                         }`}
                       >
                         <div className="flex min-w-0 items-center gap-3">
@@ -990,15 +1150,15 @@ export function MemberTableRequest({
                             size="lg"
                           />
                           <div className="min-w-0">
-                            <p className="truncate text-sm font-semibold text-[#49363A]">
+                            <p className="truncate text-sm font-semibold text-[#111827]">
                               {item.name}
                             </p>
                             {item.description && (
-                              <p className="mt-0.5 line-clamp-1 text-[11px] text-[#806C6D]">
+                              <p className="mt-0.5 line-clamp-1 text-[11px] text-[#4B5563]">
                                 {item.description}
                               </p>
                             )}
-                            <span className="mt-1 inline-flex items-center rounded-full border border-[#D9A0A8] bg-[#F5EBDD] px-2 py-0.5 text-[10px] font-semibold text-[#92505B]">
+                            <span className="mt-1 inline-flex items-center rounded-full border border-[#F0B8C2] bg-[#FDF2F4] px-2 py-0.5 text-[10px] font-semibold text-[#A84D5F]">
                               Free
                             </span>
                           </div>
@@ -1010,18 +1170,18 @@ export function MemberTableRequest({
                             disabled={!qty}
                             aria-label={`Remove one ${item.name}`}
                             onClick={() => changeFoodQty(item.id, -1)}
-                            className="grid h-8 w-8 place-items-center rounded-lg border border-[#E8D5CF] bg-[#FFF8F0] text-[#49363A] hover:bg-[#F5EBDD] disabled:opacity-35 cursor-pointer"
+                            className="grid h-8 w-8 place-items-center rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] text-[#111827] hover:bg-[#FDF2F4] disabled:opacity-35 cursor-pointer"
                           >
                             <Minus className="h-3.5 w-3.5" />
                           </button>
-                          <span className="min-w-5 text-center text-sm font-bold text-[#49363A] tabular-nums">
+                          <span className="min-w-5 text-center text-sm font-bold text-[#111827] tabular-nums">
                             {qty}
                           </span>
                           <button
                             type="button"
                             aria-label={`Add one ${item.name}`}
                             onClick={() => changeFoodQty(item.id, 1)}
-                            className="grid h-8 w-8 place-items-center rounded-lg bg-[#B76E79] text-white hover:bg-[#92505B] cursor-pointer"
+                            className="grid h-8 w-8 place-items-center rounded-lg bg-[#C9687A] text-white hover:bg-[#A84D5F] cursor-pointer"
                           >
                             <Plus className="h-3.5 w-3.5" />
                           </button>
@@ -1038,58 +1198,58 @@ export function MemberTableRequest({
         {/* Always-Visible Modern Booking Panel */}
         <div ref={summaryPanelRef} className="min-w-0 lg:col-span-4 lg:sticky lg:top-20">
           {hasActiveBooking && activeBooking ? (
-            <Card className="border-[#D9A0A8] bg-[#FFFCF8] shadow-sm">
-              <CardHeader className="border-[#D9A0A8] bg-[#F5EBDD]/70 py-3.5">
+            <Card className="border-[#F0B8C2] bg-white shadow-sm">
+              <CardHeader className="border-[#F0B8C2] bg-[#FDF2F4]/70 py-3.5">
                 <div className="flex items-center justify-between gap-2">
-                  <CardTitle className="flex items-center gap-2 text-base text-[#49363A]">
-                    <CheckCircle2 className="h-4 w-4 text-[#92505B]" />
+                  <CardTitle className="flex items-center gap-2 text-base text-[#111827]">
+                    <CheckCircle2 className="h-4 w-4 text-[#A84D5F]" />
                     Active Booking
                   </CardTitle>
-                  <span className="rounded-full bg-[#B76E79] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-white">
+                  <span className="rounded-full bg-[#C9687A] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-white">
                     {activeBooking.zone}
                   </span>
                 </div>
-                <CardDescription className="text-xs text-[#92505B]">
+                <CardDescription className="text-xs text-[#A84D5F]">
                   One table and one seat per player. Release the booking before choosing another.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3.5 p-4 text-xs">
-                <div className="space-y-2 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] p-3">
+                <div className="space-y-2 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[#806C6D]">Area</span>
-                    <span className="inline-flex items-center gap-1 font-semibold text-[#92505B]">
+                    <span className="text-[#4B5563]">Area</span>
+                    <span className="inline-flex items-center gap-1 font-semibold text-[#A84D5F]">
                       <MapPin className="h-3 w-3" />
                       Gandhi Bazaar
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[#806C6D]">Table</span>
-                    <span className="truncate font-semibold text-[#49363A]">
+                    <span className="text-[#4B5563]">Table</span>
+                    <span className="truncate font-semibold text-[#111827]">
                       {activeBooking.tableLabel}
                     </span>
                   </div>
                   <div>
-                    <span className="text-[#806C6D]">Booked Seat</span>
+                    <span className="text-[#4B5563]">Booked Seat</span>
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
                       {activeBooking.chairs.map((label) => (
                         <span
                           key={label}
-                          className="rounded-lg bg-[#B76E79] px-2 py-1 font-mono text-[11px] font-bold text-white"
+                          className="rounded-lg bg-[#C9687A] px-2 py-1 font-mono text-[11px] font-bold text-white"
                         >
                           {label}
                         </span>
                       ))}
                     </div>
                   </div>
-                  <div className="flex items-center justify-between gap-2 border-t border-[#E8D5CF] pt-2">
-                    <span className="text-[#806C6D]">Door Status</span>
+                  <div className="flex items-center justify-between gap-2 border-t border-[#E5E7EB] pt-2">
+                    <span className="text-[#4B5563]">Door Status</span>
                     <StatusBadge
                       label={
                         activeBooking.checkedInAt
                           ? "Checked In"
                           : "Pending Check-In"
                       }
-                      variant="success"
+                      variant={activeBooking.checkedInAt ? "danger" : "warning"}
                     />
                   </div>
                 </div>
@@ -1122,40 +1282,76 @@ export function MemberTableRequest({
               </CardContent>
             </Card>
           ) : (
-            <Card className="border-[#E8C6BE] bg-[#FFFCF8] shadow-[0_8px_24px_-10px_rgba(146,80,91,0.14)]">
-              <CardHeader className="border-[#E8D5CF] bg-[#FFF8F0] py-3.5">
+            <Card className="border-[#F6D8DD] bg-white shadow-[0_8px_24px_-10px_rgba(15,23,42,0.14)]">
+              <CardHeader className="border-[#E5E7EB] bg-[#F8FAFC] py-3.5">
                 <div className="flex items-center justify-between gap-2">
-                  <CardTitle className="flex items-center gap-2 text-base text-[#49363A]">
-                    <Spade className="h-4 w-4 text-[#B76E79]" />
+                  <CardTitle className="flex items-center gap-2 text-base text-[#111827]">
+                    <Spade className="h-4 w-4 text-[#C9687A]" />
                     Booking Summary
                   </CardTitle>
-                  <span className="rounded-full bg-[#B76E79] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-white">
+                  <span className="rounded-full bg-[#C9687A] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-white">
                     {zone}
                   </span>
                 </div>
               </CardHeader>
 
               <CardContent className="space-y-3.5 p-4 text-xs">
-                <div className="space-y-2 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] p-3">
+                <div className="space-y-2 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[#806C6D]">Venue</span>
-                    <span className="inline-flex items-center gap-1 truncate font-semibold text-[#92505B]">
+                    <span className="text-[#4B5563]">Venue</span>
+                    <span className="inline-flex items-center gap-1 truncate font-semibold text-[#A84D5F]">
                       <MapPin className="h-3 w-3 shrink-0" />
                       {venueName}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[#806C6D]">Available Seats</span>
-                    <span className="font-mono font-semibold text-[#244a3a]">
+                    <span className="text-[#4B5563]">Available Seats</span>
+                    <span className="font-mono font-semibold text-[#A84D5F]">
                       {activeOpenCount} open
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[#806C6D]">Table</span>
-                    <span className="truncate font-semibold text-[#49363A]">
+                    <span className="text-[#4B5563]">Table</span>
+                    <span className="truncate font-semibold text-[#111827]">
                       {selectedChairs.tableLabel || "Not selected yet"}
                     </span>
                   </div>
+
+                  {!hasActiveBooking && fullTablesInZone.length > 0 && (
+                    <div className="space-y-2 rounded-xl border border-[#F0B8C2] bg-[#FDF2F4] p-3">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-[#A84D5F]">
+                        Full Tables · Join Waiting List
+                      </p>
+                      <div className="space-y-2">
+                        {fullTablesInZone.map((tbl) => {
+                          const waitCount = tbl.waitlistCount ?? 0;
+                          return (
+                            <div
+                              key={tbl.id}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#F6D8DD] bg-white px-2.5 py-2"
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-semibold text-[#111827]">
+                                  {tbl.name}
+                                </p>
+                                <p className="text-[10px] text-[#4B5563]">
+                                  Full · {waitCount} waiting
+                                </p>
+                              </div>
+                              <Button
+                                size="sm"
+                                variant="primary"
+                                isLoading={waitlistBusyId === tbl.id}
+                                onClick={() => void handleJoinWaitlist(tbl)}
+                              >
+                                Join Queue #{waitCount + 1}
+                              </Button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {holdRemainingLabel && selectedChairs.chairs.length > 0 && (
                     <div className="flex items-center justify-between rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800">
@@ -1170,7 +1366,7 @@ export function MemberTableRequest({
                   )}
 
                   {inspectedChair && (
-                    <div className="rounded-lg border border-[#D9A0A8]/60 bg-white/80 px-2.5 py-1.5 text-[11px] text-[#49363A]">
+                    <div className="rounded-lg border border-[#F0B8C2]/60 bg-white/80 px-2.5 py-1.5 text-[11px] text-[#111827]">
                       <span className="font-semibold">Focused:</span>{" "}
                       Seat {inspectedChair.chair.chairNumber} ({inspectedChair.tableName})
                     </div>
@@ -1178,7 +1374,7 @@ export function MemberTableRequest({
 
                   <div>
                     <div className="flex items-center justify-between">
-                      <span className="text-[#806C6D]">
+                      <span className="text-[#4B5563]">
                         Selected Seats ({selectedChairs.chairs.length})
                       </span>
                       {selectedChairs.chairs.length > 0 && (
@@ -1193,7 +1389,7 @@ export function MemberTableRequest({
                             setInspectedChair(null);
                             void releaseServerHolds();
                           }}
-                          className="text-[10px] font-semibold text-[#92505B] hover:underline cursor-pointer"
+                          className="text-[10px] font-semibold text-[#A84D5F] hover:underline cursor-pointer"
                         >
                           Clear all
                         </button>
@@ -1207,19 +1403,19 @@ export function MemberTableRequest({
                           .map((chair) => (
                             <div
                               key={chair.id}
-                              className="flex items-center justify-between rounded-lg border border-[#D9A0A8] bg-[#F5EBDD] px-2.5 py-1.5"
+                              className="flex items-center justify-between rounded-lg border border-[#F0B8C2] bg-[#FDF2F4] px-2.5 py-1.5"
                             >
                               <div className="min-w-0">
-                                <p className="truncate font-mono text-[11px] font-bold text-[#92505B]">
+                                <p className="truncate font-mono text-[11px] font-bold text-[#A84D5F]">
                                   {chair.label}
                                 </p>
-                                <p className="text-[10px] text-[#806C6D]">
+                                <p className="text-[10px] text-[#4B5563]">
                                   Seat {chair.chairNumber}
                                   {holdingSeats ? " · holding…" : ""}
                                 </p>
                               </div>
                               <div className="flex items-center gap-2">
-                                <span className="font-mono text-[11px] font-semibold text-[#49363A]">
+                                <span className="font-mono text-[11px] font-semibold text-[#111827]">
                                   {chair.price ? formatINR(chair.price) : "Free"}
                                 </span>
                                 <button
@@ -1232,7 +1428,7 @@ export function MemberTableRequest({
                                   }}
                                   title={`Remove ${chair.label}`}
                                   aria-label={`Remove ${chair.label}`}
-                                  className="rounded p-0.5 text-[#92505B] hover:bg-[#E8C6BE]/70 cursor-pointer"
+                                  className="rounded p-0.5 text-[#A84D5F] hover:bg-[#F6D8DD]/70 cursor-pointer"
                                 >
                                   <X className="h-3.5 w-3.5" />
                                 </button>
@@ -1241,7 +1437,7 @@ export function MemberTableRequest({
                           ))}
                       </div>
                     ) : (
-                      <p className="mt-1 text-[#806C6D]">
+                      <p className="mt-1 text-[#4B5563]">
                         Click one or more available chairs in 3D to select seats.
                       </p>
                     )}
@@ -1249,9 +1445,9 @@ export function MemberTableRequest({
                 </div>
 
                 {/* Pre-booked Food Preview */}
-                <div className="space-y-2 rounded-xl border border-[#E8D5CF] p-3">
+                <div className="space-y-2 rounded-xl border border-[#E5E7EB] p-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-[#49363A]">
+                    <span className="font-semibold text-[#111827]">
                       Food Pre-Order ({totalFoodCount})
                     </span>
                     <button
@@ -1259,7 +1455,7 @@ export function MemberTableRequest({
                       onClick={() =>
                         changeStep(bookingStep === "FOOD" ? "SEATS" : "FOOD")
                       }
-                      className="inline-flex items-center gap-1 font-semibold text-[#92505B] hover:underline cursor-pointer"
+                      className="inline-flex items-center gap-1 font-semibold text-[#A84D5F] hover:underline cursor-pointer"
                     >
                       {bookingStep === "FOOD" ? (
                         <>
@@ -1276,16 +1472,16 @@ export function MemberTableRequest({
                   </div>
 
                   {foodEntries.length > 0 ? (
-                    <div className="space-y-1.5 border-t border-[#E8D5CF] pt-2">
+                    <div className="space-y-1.5 border-t border-[#E5E7EB] pt-2">
                       {foodEntries.map(({ item, quantity }) => (
                         <div
                           key={item.id}
-                          className="flex items-center justify-between gap-2 text-[#49363A]"
+                          className="flex items-center justify-between gap-2 text-[#111827]"
                         >
                           <span className="truncate">
                             {quantity}× {item.name}
                           </span>
-                          <span className="shrink-0 text-[11px] font-semibold text-[#92505B]">
+                          <span className="shrink-0 text-[11px] font-semibold text-[#A84D5F]">
                             Free
                           </span>
                         </div>
@@ -1295,24 +1491,24 @@ export function MemberTableRequest({
                         value={note}
                         onChange={(e) => setNote(e.target.value)}
                         placeholder="Kitchen note (optional)"
-                        className="mt-1.5 w-full rounded-lg border border-[#E8D5CF] bg-[#FFF8F0] px-2.5 py-1.5 text-xs text-[#49363A] placeholder:text-[#A18B8C] outline-none focus:border-[#B76E79]"
+                        className="mt-1.5 w-full rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 py-1.5 text-xs text-[#111827] placeholder:text-[#6B7280] outline-none focus:border-[#C9687A]"
                       />
                     </div>
                   ) : (
-                    <p className="text-[11px] text-[#806C6D]">
+                    <p className="text-[11px] text-[#4B5563]">
                       Complimentary — confirm your seat now or add free food/drinks.
                     </p>
                   )}
                 </div>
 
-                <div className="space-y-1.5 border-t border-[#E8D5CF] pt-2 text-xs">
+                <div className="space-y-1.5 border-t border-[#E5E7EB] pt-2 text-xs">
                   <div className="flex items-center justify-between font-medium">
-                    <span className="text-[#806C6D]">Food &amp; Drinks</span>
-                    <span className="text-[#92505B]">Complimentary (Free)</span>
+                    <span className="text-[#4B5563]">Food &amp; Drinks</span>
+                    <span className="text-[#A84D5F]">Complimentary (Free)</span>
                   </div>
                   <div className="flex items-center justify-between text-sm font-bold">
-                    <span className="text-[#49363A]">Total Booking Amount</span>
-                    <span className="font-mono text-[#244a3a] tabular-nums">
+                    <span className="text-[#111827]">Total Booking Amount</span>
+                    <span className="font-mono text-[#A84D5F] tabular-nums">
                       {totalSelectedSeatAmount > 0
                         ? formatINR(totalSelectedSeatAmount)
                         : "Free"}
@@ -1357,16 +1553,16 @@ export function MemberTableRequest({
 
       {/* Mobile / Tablet Sticky Quick Checkout Bar (sits cleanly above mobile bottom nav) */}
       {!hasActiveBooking && selectedChairs.chairs.length > 0 && (
-        <div className="fixed inset-x-0 bottom-[56px] z-30 border-t border-[#E8C6BE] bg-[#FFFCF8]/95 px-3 py-2.5 shadow-[0_-8px_24px_-8px_rgba(146,80,91,0.16)] backdrop-blur-md md:bottom-0 lg:hidden">
+        <div className="fixed inset-x-0 bottom-[56px] z-30 border-t border-[#F6D8DD] bg-white/95 px-3 py-2.5 shadow-[0_-8px_24px_-8px_rgba(15,23,42,0.16)] backdrop-blur-md md:bottom-0 lg:hidden">
           <div className="mx-auto flex max-w-2xl items-center justify-between gap-2.5">
             <div className="min-w-0">
-              <p className="truncate font-mono text-xs font-bold text-[#92505B]">
+              <p className="truncate font-mono text-xs font-bold text-[#A84D5F]">
                 {selectedChairs.chairs
                   .map((c) => c.label)
                   .sort()
                   .join(", ")}
               </p>
-              <p className="text-[11px] text-[#806C6D]">
+              <p className="text-[11px] text-[#4B5563]">
                 {selectedChairs.chairs.length} seat
                 {selectedChairs.chairs.length === 1 ? "" : "s"}
                 {foodEntries.length > 0 && ` · ${totalFoodCount} food (Free)`}

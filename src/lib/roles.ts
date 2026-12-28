@@ -8,6 +8,7 @@ export const ALL_MODULE_ROUTES = [
   "/dashboard",
   "/reception",
   "/players",
+  "/leaderboard",
   "/kyc",
   "/club-entry",
   "/front-desk",
@@ -41,7 +42,7 @@ export const ROLE_DEFINITIONS: Record<AuthRole, RoleDefinition> = {
     shortDescription: "Door check-in, customer photo & ID verification, and booked tables.",
     permissionsSummary: "Reception Check-In, Players, and Tables",
     defaultRoute: "/reception",
-    allowedRoutes: ["/reception", "/players", "/kyc", "/club-entry", "/front-desk", "/lounge", "/tables"],
+    allowedRoutes: ["/reception", "/players", "/leaderboard", "/kyc", "/club-entry", "/front-desk", "/lounge", "/tables"],
     badgeVariant: "gold",
   },
   DEALER: {
@@ -81,13 +82,22 @@ export const ROLE_DEFINITIONS: Record<AuthRole, RoleDefinition> = {
     allowedRoutes: ["/kitchen"],
     badgeVariant: "warning",
   },
+  LEADERBOARD: {
+    role: "LEADERBOARD",
+    label: "Leaderboard",
+    shortDescription: "Read-only weekly playing time rankings display.",
+    permissionsSummary: "Weekly Players Leaderboard only",
+    defaultRoute: "/leaderboard",
+    allowedRoutes: ["/leaderboard"],
+    badgeVariant: "gold",
+  },
   PLAYER: {
     role: "PLAYER",
     label: "Club Member",
     shortDescription: "Member access after identity verification.",
     permissionsSummary: "Personal member dashboard",
     defaultRoute: "/member-kyc",
-    allowedRoutes: ["/member-kyc", "/member-dashboard"],
+    allowedRoutes: ["/member-kyc", "/member-dashboard", "/menu"],
     badgeVariant: "info",
   },
 };
@@ -99,6 +109,7 @@ export const ROLE_ORDER: UserRole[] = [
   "CHIP_RUNNER",
   "CASHIER",
   "KITCHEN_STAFF",
+  "LEADERBOARD",
 ];
 
 export function getRoleConfig(role: AuthRole): RoleDefinition {

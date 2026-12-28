@@ -349,7 +349,7 @@ export function MemberKycView() {
 
   if (!hasHydrated || !user || isLoadingApplication) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#FFF8F0] p-6">
+      <div className="flex min-h-screen items-center justify-center bg-white p-6">
         <LoadingState
           title="Loading Member Verification"
           description="Checking your secure account and KYC status..."
@@ -360,18 +360,18 @@ export function MemberKycView() {
   }
 
   return (
-    <div className="flex min-h-dvh items-start justify-center bg-[#FFF8F0] px-3 py-6 sm:items-center sm:px-5 sm:py-8">
+    <div className="flex min-h-dvh items-start justify-center bg-white px-3 py-6 sm:items-center sm:px-5 sm:py-8">
       <div className="w-full max-w-2xl space-y-5">
         <header className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <span className="grid h-10 w-10 place-items-center overflow-hidden rounded-xl border border-[#D9A0A8] bg-[#B76E79] text-white">
+            <span className="grid h-10 w-10 place-items-center overflow-hidden rounded-xl border border-[#F0B8C2] bg-[#C9687A] text-white">
               <ClubLogo iconClassName="h-5 w-5 fill-current" />
             </span>
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#92505B]">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#A84D5F]">
                 {clubName}
               </p>
-              <h1 className="text-lg font-semibold text-[#49363A] sm:text-xl">
+              <h1 className="text-lg font-semibold text-[#111827] sm:text-xl">
                 Member Registration &amp; Verification
               </h1>
             </div>
@@ -389,31 +389,31 @@ export function MemberKycView() {
         {loadError && (
           <p
             role="alert"
-            className="rounded-xl border border-[#E8C6BE] bg-[#FDF2F3] px-4 py-3 text-sm text-[#92505B]"
+            className="rounded-xl border border-[#F6D8DD] bg-[#FEF2F2] px-4 py-3 text-sm text-[#A84D5F]"
           >
             {loadError}
           </p>
         )}
 
         {isVerifyingDocs ? (
-          <Card className="overflow-hidden rounded-2xl border-[#E8D5CF] bg-[#FFFCF8] shadow-[0_12px_32px_-12px_rgba(146,80,91,0.18)]">
+          <Card className="overflow-hidden rounded-2xl border-[#E5E7EB] bg-white shadow-[0_12px_32px_-12px_rgba(15,23,42,0.18)]">
             <CardContent className="space-y-6 p-8 text-center">
-              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-[#F5EBDD] text-[#92505B]">
+              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-[#FDF2F4] text-[#A84D5F]">
                 {verifyStage === 2 ? (
-                  <CheckCircle2 className="h-9 w-9 text-[#B76E79]" />
+                  <CheckCircle2 className="h-9 w-9 text-[#C9687A]" />
                 ) : (
-                  <div className="h-8 w-8 animate-spin rounded-full border-3 border-[#E8C6BE] border-t-[#B76E79]" />
+                  <div className="h-8 w-8 animate-spin rounded-full border-3 border-[#F6D8DD] border-t-[#C9687A]" />
                 )}
               </div>
               <div>
-                <h2 className="font-serif text-xl font-semibold text-[#49363A]">
+                <h2 className="font-serif text-xl font-semibold text-[#111827]">
                   {verifyStage === 0
                     ? "Uploading your document…"
                     : verifyStage === 1
                       ? "Submitting for review…"
                       : "Submission received"}
                 </h2>
-                <p className="mt-1 text-sm text-[#806C6D]">
+                <p className="mt-1 text-sm text-[#4B5563]">
                   {verifyStage === 2
                     ? "A Super Admin will review your documents before granting access."
                     : "Please wait while we securely submit your documents."}
@@ -429,15 +429,15 @@ export function MemberKycView() {
                     key={label}
                     className={`flex items-center gap-2.5 rounded-lg border px-3 py-2 ${
                       verifyStage >= idx
-                        ? "border-[#D9A0A8] bg-[#F5EBDD] text-[#92505B] font-semibold"
-                        : "border-[#E8D5CF] bg-[#FFF8F0] text-[#A18B8C]"
+                        ? "border-[#F0B8C2] bg-[#FDF2F4] text-[#A84D5F] font-semibold"
+                        : "border-[#E5E7EB] bg-[#F8FAFC] text-[#6B7280]"
                     }`}
                   >
                     <CheckCircle2
                       className={`h-4 w-4 shrink-0 ${
                         verifyStage >= idx
-                          ? "text-[#B76E79]"
-                          : "text-[#D9A0A8]"
+                          ? "text-[#C9687A]"
+                          : "text-[#F0B8C2]"
                       }`}
                     />
                     <span>{label}</span>
@@ -447,8 +447,8 @@ export function MemberKycView() {
             </CardContent>
           </Card>
         ) : application?.status === "APPROVED" && !existingPhotoUrl ? (
-          <Card className="rounded-2xl border-[#E8D5CF] bg-[#FFFCF8] shadow-[0_6px_24px_-6px_rgba(146,80,91,0.10)]">
-            <CardHeader className="gap-2 border-[#E8D5CF]">
+          <Card className="rounded-2xl border-[#E5E7EB] bg-white shadow-[0_6px_24px_-6px_rgba(15,23,42,0.10)]">
+            <CardHeader className="gap-2 border-[#E5E7EB]">
               <StatusBadge label="Document Verified" variant="success" />
               <CardTitle className="mt-2">
                 Step 2: Add Your Profile Photo
@@ -479,8 +479,8 @@ export function MemberKycView() {
             </CardContent>
           </Card>
         ) : application?.status === "PENDING_REVIEW" ? (
-          <Card className="rounded-2xl border-[#E8D5CF] bg-[#FFFCF8] shadow-[0_6px_24px_-6px_rgba(146,80,91,0.10)]">
-            <CardHeader className="gap-2 border-[#E8D5CF]">
+          <Card className="rounded-2xl border-[#E5E7EB] bg-white shadow-[0_6px_24px_-6px_rgba(15,23,42,0.10)]">
+            <CardHeader className="gap-2 border-[#E5E7EB]">
               <StatusBadge label="Awaiting Admin Review" variant="gold" />
               <CardTitle className="mt-2">Your application is under review</CardTitle>
               <CardDescription>
@@ -504,14 +504,14 @@ export function MemberKycView() {
                   Save Profile Photo
                 </Button>
               )}
-              <div className="flex items-start gap-2.5 text-xs text-[#806C6D]">
-                <Clock3 className="mt-0.5 h-4 w-4 shrink-0 text-[#B76E79]" />
+              <div className="flex items-start gap-2.5 text-xs text-[#4B5563]">
+                <Clock3 className="mt-0.5 h-4 w-4 shrink-0 text-[#C9687A]" />
                 <p>Checking approval status automatically for {application.fullName}.</p>
               </div>
             </CardContent>
           </Card>
         ) : application?.status === "APPROVED" ? (
-          <Card className="rounded-2xl border-[#E8D5CF] bg-[#FFFCF8] shadow-sm">
+          <Card className="rounded-2xl border-[#E5E7EB] bg-white shadow-sm">
             <CardHeader>
               <StatusBadge label="Verified & Photo Done" variant="success" />
               <CardTitle className="mt-2">You&apos;re ready to book a table!</CardTitle>
@@ -544,24 +544,24 @@ export function MemberKycView() {
             </CardContent>
           </Card>
         ) : (
-          <Card className="overflow-hidden rounded-2xl border-[#E8D5CF] bg-[#FFFCF8] shadow-[0_6px_24px_-6px_rgba(146,80,91,0.10)]">
-            <CardHeader className="gap-2 border-[#E8D5CF]">
-              <div className="mb-1 flex h-10 w-10 items-center justify-center rounded-xl border border-[#E8C6BE] bg-[#F5EBDD] text-[#92505B]">
+          <Card className="overflow-hidden rounded-2xl border-[#E5E7EB] bg-white shadow-[0_6px_24px_-6px_rgba(15,23,42,0.10)]">
+            <CardHeader className="gap-2 border-[#E5E7EB]">
+              <div className="mb-1 flex h-10 w-10 items-center justify-center rounded-xl border border-[#F6D8DD] bg-[#FDF2F4] text-[#A84D5F]">
                 <ShieldCheck className="h-5 w-5" />
               </div>
-              <CardTitle className="text-base text-[#49363A] sm:text-lg">
+              <CardTitle className="text-base text-[#111827] sm:text-lg">
                 {application?.status === "REJECTED"
                   ? "Update your registration details"
                   : "Complete identity verification"}
               </CardTitle>
-              <CardDescription className="max-w-xl text-sm text-[#806C6D]">
+              <CardDescription className="max-w-xl text-sm text-[#4B5563]">
                 Enter your name and email, then add one ID document. You can
                 add your profile photo right after submitting KYC.
               </CardDescription>
             </CardHeader>
             <CardContent className="p-5 sm:p-6">
               {application?.status === "REJECTED" && (
-                <div className="mb-4 rounded-xl border border-[#E8C6BE] bg-[#FDF2F3] px-3.5 py-3 text-xs text-[#92505B]">
+                <div className="mb-4 rounded-xl border border-[#F6D8DD] bg-[#FEF2F2] px-3.5 py-3 text-xs text-[#A84D5F]">
                   Your previous application was not approved. Review the
                   information below and submit it again.
                 </div>
@@ -592,16 +592,16 @@ export function MemberKycView() {
 
                 <section
                   aria-labelledby="kyc-documents-heading"
-                  className="space-y-3 border-t border-[#E8D5CF] pt-4"
+                  className="space-y-3 border-t border-[#E5E7EB] pt-4"
                 >
                   <div>
                     <h2
                       id="kyc-documents-heading"
-                      className="text-sm font-semibold text-[#49363A]"
+                      className="text-sm font-semibold text-[#111827]"
                     >
                       Identity documents
                     </h2>
-                    <p className="mt-1 text-xs leading-5 text-[#806C6D]">
+                    <p className="mt-1 text-xs leading-5 text-[#4B5563]">
                       Choose at least one ID document (PAN, Aadhaar, driving
                       licence, or passport).
                     </p>
@@ -609,13 +609,13 @@ export function MemberKycView() {
                   {fileError && (
                     <p
                       role="alert"
-                      className="rounded-lg border border-[#E8C6BE] bg-[#FDF2F3] px-3 py-2 text-xs text-[#92505B]"
+                      className="rounded-lg border border-[#F6D8DD] bg-[#FEF2F2] px-3 py-2 text-xs text-[#A84D5F]"
                     >
                       {fileError}
                     </p>
                   )}
                   <label
-                    className="block text-xs font-semibold text-[#49363A]"
+                    className="block text-xs font-semibold text-[#111827]"
                     htmlFor="kyc-document-type"
                   >
                     Document type
@@ -629,7 +629,7 @@ export function MemberKycView() {
                             | ""
                         )
                       }
-                      className="mt-1.5 min-h-11 w-full rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] px-3.5 text-sm font-normal text-[#49363A] outline-none transition focus:border-[#B76E79] focus:bg-[#FFFFFF] focus:ring-2 focus:ring-[#B76E79]/20"
+                      className="mt-1.5 min-h-11 w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 text-sm font-normal text-[#111827] outline-none transition focus:border-[#C9687A] focus:bg-[#FFFFFF] focus:ring-2 focus:ring-[#C9687A]/20"
                     >
                       <option value="">Choose an ID document to upload</option>
                       {KYC_UPLOADS.map((item) => (
@@ -693,7 +693,7 @@ export function MemberKycView() {
                       application?.documents?.[item.field]
                   ) && (
                     <div className="space-y-2">
-                      <p className="text-xs font-semibold text-[#49363A]">
+                      <p className="text-xs font-semibold text-[#111827]">
                         Added ID documents
                       </p>
                       {KYC_UPLOADS.filter(
@@ -707,16 +707,16 @@ export function MemberKycView() {
                         return (
                           <div
                             key={item.field}
-                            className="flex min-w-0 items-center gap-3 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] px-3 py-2.5"
+                            className="flex min-w-0 items-center gap-3 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5"
                           >
-                            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[#E8C6BE] bg-[#F5EBDD] text-[#92505B]">
+                            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[#F6D8DD] bg-[#FDF2F4] text-[#A84D5F]">
                               <FileText className="h-4 w-4" />
                             </span>
                             <span className="min-w-0 flex-1">
-                              <span className="block text-xs font-semibold text-[#49363A]">
+                              <span className="block text-xs font-semibold text-[#111827]">
                                 {item.label}
                               </span>
-                              <span className="block truncate text-[11px] text-[#806C6D]">
+                              <span className="block truncate text-[11px] text-[#4B5563]">
                                 {selectedFile
                                   ? selectedFile.name
                                   : uploadedFile?.fileName}
@@ -724,7 +724,7 @@ export function MemberKycView() {
                             </span>
                             {uploadedFile && !selectedFile && (
                               <a
-                                className="shrink-0 text-xs font-semibold text-[#92505B] underline"
+                                className="shrink-0 text-xs font-semibold text-[#A84D5F] underline"
                                 href={uploadedFile.url}
                               >
                                 View
@@ -741,7 +741,7 @@ export function MemberKycView() {
                                   })
                                 }
                                 aria-label={`Remove ${item.label}`}
-                                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[#806C6D] hover:bg-[#FDF2F3] hover:text-[#92505B] cursor-pointer"
+                                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[#4B5563] hover:bg-[#FEF2F2] hover:text-[#A84D5F] cursor-pointer"
                               >
                                 <X className="h-4 w-4" />
                               </button>
@@ -792,19 +792,19 @@ function KycUploadField({
 }) {
   const inputId = React.useId();
   return (
-    <div className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] p-3">
+    <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3">
       <label
         htmlFor={inputId}
-        className="flex min-h-20 cursor-pointer items-center gap-3 rounded-lg border border-dashed border-[#D9A0A8] bg-[#FFFCF8] px-3 py-3 transition hover:border-[#B76E79] hover:bg-[#F5EBDD]/50"
+        className="flex min-h-20 cursor-pointer items-center gap-3 rounded-lg border border-dashed border-[#F0B8C2] bg-white px-3 py-3 transition hover:border-[#C9687A] hover:bg-[#FDF2F4]/50"
       >
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-[#E8C6BE] bg-[#F5EBDD] text-[#92505B]">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-[#F6D8DD] bg-[#FDF2F4] text-[#A84D5F]">
           <FileText className="h-5 w-5" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold text-[#49363A]">
+          <span className="block text-sm font-semibold text-[#111827]">
             {label}
           </span>
-          <span className="mt-0.5 block text-[11px] leading-4 text-[#806C6D]">
+          <span className="mt-0.5 block text-[11px] leading-4 text-[#4B5563]">
             {file
               ? `${file.name} · ${formatUploadSize(file.size)}`
               : existing
@@ -812,7 +812,7 @@ function KycUploadField({
                 : description}
           </span>
         </span>
-        <UploadCloud className="h-4 w-4 shrink-0 text-[#92505B]" />
+        <UploadCloud className="h-4 w-4 shrink-0 text-[#A84D5F]" />
         <input
           id={inputId}
           className="sr-only"
@@ -847,7 +847,7 @@ function KycUploadField({
       </label>
       {existing && !file && (
         <a
-          className="mt-2 inline-flex text-xs font-medium text-[#92505B] underline-offset-2 hover:underline"
+          className="mt-2 inline-flex text-xs font-medium text-[#A84D5F] underline-offset-2 hover:underline"
           href={existing.url}
         >
           Download uploaded file · {(existing.size / (1024 * 1024)).toFixed(2)}{" "}

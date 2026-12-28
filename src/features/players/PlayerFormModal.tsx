@@ -152,10 +152,10 @@ function PlayerFormBody({
       noValidate
     >
       {isEditing && editingPlayer && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E8D5CF] bg-[#FFF8F0]/70 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5E7EB] bg-[#F8FAFC]/70 px-3.5 py-2.5 text-xs">
           <div className="flex items-center gap-2">
-            <span className="text-[#806C6D]">Player ID:</span>
-            <span className="font-mono font-semibold text-[#49363A]">
+            <span className="text-[#4B5563]">Player ID:</span>
+            <span className="font-mono font-semibold text-[#111827]">
               {editingPlayer.playerId}
             </span>
           </div>
@@ -259,7 +259,7 @@ function PlayerFormBody({
         {...register("notes")}
       />
 
-      <div className="flex items-center justify-end gap-2.5 border-t border-[#E8D5CF] pt-4">
+      <div className="flex items-center justify-end gap-2.5 border-t border-[#E5E7EB] pt-4">
         <Button variant="outline" onClick={onClose} disabled={isSubmitting}>
           Cancel
         </Button>

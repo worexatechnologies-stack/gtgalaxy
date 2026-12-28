@@ -23,39 +23,39 @@ export function Breadcrumbs() {
   return (
     <nav
       aria-label="Breadcrumb"
-      className="hidden md:flex items-center gap-1.5 text-xs text-[#806C6D] min-w-0"
+      className="hidden md:flex items-center gap-1.5 text-xs text-[#4B5563] min-w-0"
     >
       <Link
         href={homeHref}
-        className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[#806C6D] hover:bg-[#F5EBDD] hover:text-[#92505B] transition-colors"
+        className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[#4B5563] hover:bg-[#FDF2F4] hover:text-[#A84D5F] transition-colors"
       >
         <Home className="h-3.5 w-3.5" />
         <span className="font-medium">Club</span>
       </Link>
 
-      <ChevronRight className="h-3.5 w-3.5 text-[#D9A0A8] shrink-0" />
+      <ChevronRight className="h-3.5 w-3.5 text-[#F0B8C2] shrink-0" />
 
-      <span className="text-[#A18B8C] truncate hidden 2xl:inline">
+      <span className="text-[#6B7280] truncate hidden 2xl:inline">
         {current.section}
       </span>
 
-      <ChevronRight className="h-3.5 w-3.5 text-[#D9A0A8] shrink-0 hidden 2xl:inline" />
+      <ChevronRight className="h-3.5 w-3.5 text-[#F0B8C2] shrink-0 hidden 2xl:inline" />
 
       {subSegment ? (
         <>
           <Link
             href={current.href}
-            className="text-[#806C6D] hover:text-[#92505B] transition-colors truncate"
+            className="text-[#4B5563] hover:text-[#A84D5F] transition-colors truncate"
           >
             {current.label}
           </Link>
-          <ChevronRight className="h-3.5 w-3.5 text-[#D9A0A8] shrink-0" />
-          <span className="font-semibold text-[#49363A] font-mono truncate">
+          <ChevronRight className="h-3.5 w-3.5 text-[#F0B8C2] shrink-0" />
+          <span className="font-semibold text-[#111827] font-mono truncate">
             {subSegment}
           </span>
         </>
       ) : (
-        <span className="font-semibold text-[#49363A] truncate">
+        <span className="font-semibold text-[#111827] truncate">
           {current.label}
         </span>
       )}

@@ -65,50 +65,50 @@ export function Modal({
       aria-labelledby={title ? "modal-title" : undefined}
     >
       <div
-        className="fixed inset-0 bg-[#49363A]/40 backdrop-blur-[2px] transition-opacity"
+        className="fixed inset-0 bg-[#111827]/40 backdrop-blur-[2px] transition-opacity"
         onClick={closeOnBackdropClick ? onClose : undefined}
         aria-hidden="true"
       />
 
       <div
         className={cn(
-          "relative z-10 flex w-full flex-col rounded-xl border border-[#E8D5CF] bg-[#FFFCF8] shadow-[0_18px_42px_-12px_rgba(146,80,91,0.22)] transition-all max-h-[90vh]",
+          "relative z-10 flex w-full flex-col rounded-xl border border-[#E5E7EB] bg-white shadow-[0_18px_42px_-12px_rgba(15,23,42,0.22)] transition-all max-h-[90vh]",
           sizeClasses[size],
           className
         )}
       >
         {(title || description) && (
-          <div className="flex items-start justify-between gap-4 border-b border-[#E8D5CF] px-6 py-4">
+          <div className="flex items-start justify-between gap-4 border-b border-[#E5E7EB] px-6 py-4">
             <div className="space-y-1">
               {title && (
                 <h2
                   id="modal-title"
-                  className="text-base font-semibold text-[#49363A]"
+                  className="text-base font-semibold text-[#111827]"
                 >
                   {title}
                 </h2>
               )}
               {description && (
-                <p className="text-xs text-[#806C6D]">{description}</p>
+                <p className="text-xs text-[#4B5563]">{description}</p>
               )}
             </div>
             <button
               type="button"
               onClick={onClose}
               aria-label="Close modal"
-              className="rounded-lg p-1.5 text-[#A18B8C] transition-colors hover:bg-[#F5EBDD] hover:text-[#49363A] cursor-pointer"
+              className="rounded-lg p-1.5 text-[#6B7280] transition-colors hover:bg-[#FDF2F4] hover:text-[#111827] cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
         )}
 
-        <div className="overflow-y-auto px-6 py-5 text-sm text-[#49363A]">
+        <div className="overflow-y-auto px-6 py-5 text-sm text-[#111827]">
           {children}
         </div>
 
         {footer && (
-          <div className="flex items-center justify-end gap-2.5 border-t border-[#E8D5CF] bg-[#FFF8F0] px-6 py-3.5 rounded-b-xl">
+          <div className="flex items-center justify-end gap-2.5 border-t border-[#E5E7EB] bg-white px-6 py-3.5 rounded-b-xl">
             {footer}
           </div>
         )}

@@ -25,15 +25,15 @@ export interface ButtonProps
 
 const variantClasses: Record<ButtonVariant, string> = {
   primary:
-    "bg-[#B76E79] text-white hover:bg-[#92505B] active:bg-[#7A3F49] border border-[#B76E79] shadow-[0_6px_18px_-6px_rgba(146,80,91,0.28)]",
+    "bg-[#C9687A] text-white hover:bg-[#A84D5F] active:bg-[#8F3D4E] border border-[#C9687A] shadow-[0_6px_18px_-6px_rgba(15,23,42,0.28)]",
   gold:
-    "bg-[#B76E79] text-white hover:bg-[#92505B] active:bg-[#7A3F49] border border-[#B76E79] font-semibold shadow-[0_6px_18px_-6px_rgba(146,80,91,0.28)]",
+    "bg-[#C9687A] text-white hover:bg-[#A84D5F] active:bg-[#8F3D4E] border border-[#C9687A] font-semibold shadow-[0_6px_18px_-6px_rgba(15,23,42,0.28)]",
   secondary:
-    "bg-[#F5EBDD] text-[#92505B] hover:bg-[#E8C6BE]/55 active:bg-[#E8C6BE]/75 border border-[#E8C6BE]",
+    "bg-[#FDF2F4] text-[#A84D5F] hover:bg-[#F6D8DD]/55 active:bg-[#F6D8DD]/75 border border-[#F6D8DD]",
   outline:
-    "bg-[#FFF8F0] text-[#92505B] hover:bg-[#F5EBDD] hover:text-[#49363A] border border-[#D9A0A8] shadow-2xs",
+    "bg-[#F8FAFC] text-[#A84D5F] hover:bg-[#FDF2F4] hover:text-[#111827] border border-[#F0B8C2] shadow-2xs",
   ghost:
-    "bg-transparent text-[#806C6D] hover:bg-[#F5EBDD] hover:text-[#49363A] border border-transparent",
+    "bg-transparent text-[#4B5563] hover:bg-[#FDF2F4] hover:text-[#111827] border border-transparent",
   danger:
     "bg-[#A94452] text-white hover:bg-[#8E3542] active:bg-[#752935] border border-[#A94452] shadow-xs",
 };
@@ -69,7 +69,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         type={type}
         disabled={isDisabled}
         className={cn(
-      "inline-flex items-center justify-center font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B76E79]/45 focus-visible:ring-offset-2 focus-visible:ring-offset-[#FFF8F0] disabled:pointer-events-none disabled:opacity-50 cursor-pointer select-none whitespace-nowrap",
+      "inline-flex items-center justify-center font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9687A]/45 focus-visible:ring-offset-2 focus-visible:ring-offset-[#F8FAFC] disabled:pointer-events-none disabled:opacity-50 cursor-pointer select-none whitespace-nowrap",
           variantClasses[variant],
           sizeClasses[size],
           className

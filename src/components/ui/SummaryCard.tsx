@@ -33,7 +33,7 @@ export function SummaryCard({
     return (
       <div
         className={cn(
-          "rounded-xl border border-[#E8D5CF] bg-[#FFFCF8] p-5 shadow-[0_6px_24px_-6px_rgba(146,80,91,0.10)] space-y-3",
+          "rounded-xl border border-[#E5E7EB] bg-white p-5 shadow-[0_6px_24px_-6px_rgba(15,23,42,0.10)] space-y-3",
           className
         )}
       >
@@ -50,12 +50,12 @@ export function SummaryCard({
   return (
     <div
       className={cn(
-        "rounded-xl border border-[#E8D5CF] bg-[#FFFCF8] p-5 shadow-[0_6px_24px_-6px_rgba(146,80,91,0.10)] transition-shadow duration-150 hover:shadow-[0_10px_28px_-8px_rgba(146,80,91,0.16)]",
+        "rounded-xl border border-[#E5E7EB] bg-white p-5 shadow-[0_6px_24px_-6px_rgba(15,23,42,0.10)] transition-shadow duration-150 hover:shadow-[0_10px_28px_-8px_rgba(15,23,42,0.16)]",
         className
       )}
     >
       <div className="flex items-start justify-between gap-3">
-        <p className="text-xs font-medium uppercase tracking-wider text-[#806C6D]">
+        <p className="text-xs font-medium uppercase tracking-wider text-[#4B5563]">
           {title}
         </p>
         {icon && (
@@ -63,8 +63,8 @@ export function SummaryCard({
             className={cn(
               "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border",
               accent === "gold"
-                ? "border-[#E8C6BE] bg-[#F5EBDD] text-[#92505B]"
-                : "border-[#E8D5CF] bg-[#FFF8F0] text-[#B76E79]"
+                ? "border-[#F6D8DD] bg-[#FDF2F4] text-[#A84D5F]"
+                : "border-[#E5E7EB] bg-[#F8FAFC] text-[#C9687A]"
             )}
           >
             {icon}
@@ -73,7 +73,7 @@ export function SummaryCard({
       </div>
 
       <div className="mt-2.5 flex items-baseline justify-between gap-2">
-        <p className="text-2xl font-semibold tracking-tight text-[#49363A] tabular-nums">
+        <p className="text-2xl font-semibold tracking-tight text-[#111827] tabular-nums">
           {value}
         </p>
 
@@ -81,9 +81,9 @@ export function SummaryCard({
           <span
             className={cn(
               "inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums",
-              trend.direction === "up" && "bg-[#F5EBDD] text-[#92505B]",
-              trend.direction === "down" && "bg-[#FDF2F3] text-[#92505B]",
-              trend.direction === "neutral" && "bg-[#F5EBDD] text-[#806C6D]"
+              trend.direction === "up" && "bg-[#FDF2F4] text-[#A84D5F]",
+              trend.direction === "down" && "bg-[#FEF2F2] text-[#A84D5F]",
+              trend.direction === "neutral" && "bg-[#FDF2F4] text-[#4B5563]"
             )}
           >
             {trend.direction === "up" && (
@@ -99,7 +99,7 @@ export function SummaryCard({
       </div>
 
       {subtitle && (
-        <p className="mt-1.5 text-xs text-[#806C6D] truncate">{subtitle}</p>
+        <p className="mt-1.5 text-xs text-[#4B5563] truncate">{subtitle}</p>
       )}
     </div>
   );

@@ -194,7 +194,7 @@ export function PlayersListingView() {
       sortable: true,
       sortValue: (row) => row.playerId,
       render: (row) => (
-        <span className="font-mono text-xs font-bold text-[#92505B] whitespace-nowrap">
+        <span className="font-mono text-xs font-bold text-[#A84D5F] whitespace-nowrap">
           {row.playerId}
         </span>
       ),
@@ -213,10 +213,10 @@ export function PlayersListingView() {
             rounded="lg"
           />
           <div className="min-w-0">
-            <p className="truncate font-semibold text-[#49363A]">
+            <p className="truncate font-semibold text-[#111827]">
               {row.fullName}
             </p>
-            <p className="truncate text-xs text-[#806C6D]">{row.email}</p>
+            <p className="truncate text-xs text-[#4B5563]">{row.email}</p>
           </div>
         </div>
       ),
@@ -228,7 +228,7 @@ export function PlayersListingView() {
       sortable: true,
       sortValue: (row) => row.mobileNumber,
       render: (row) => (
-        <span className="font-mono text-xs text-[#49363A] whitespace-nowrap">
+        <span className="font-mono text-xs text-[#111827] whitespace-nowrap">
           {row.mobileNumber}
         </span>
       ),
@@ -243,7 +243,7 @@ export function PlayersListingView() {
         row.activeBooking ? (
           <div className="space-y-0.5">
             <div className="flex items-center gap-1.5">
-              <span className="text-xs font-semibold text-[#49363A] whitespace-nowrap">
+              <span className="text-xs font-semibold text-[#111827] whitespace-nowrap">
                 {row.activeBooking.tableLabel}
               </span>
               <StatusBadge
@@ -252,13 +252,13 @@ export function PlayersListingView() {
               />
             </div>
             {row.activeBooking.chairs.length > 0 && (
-              <p className="truncate font-mono text-[11px] text-[#806C6D]">
+              <p className="truncate font-mono text-[11px] text-[#4B5563]">
                 {row.activeBooking.chairs.join(", ")}
               </p>
             )}
           </div>
         ) : (
-          <span className="text-xs text-[#A18B8C]">No table booked</span>
+          <span className="text-xs text-[#6B7280]">No table booked</span>
         ),
     },
     {
@@ -268,7 +268,7 @@ export function PlayersListingView() {
       render: (row) => {
         const docs = row.uploadedDocuments ?? [];
         if (docs.length === 0) {
-          return <span className="text-xs text-[#A18B8C]">None</span>;
+          return <span className="text-xs text-[#6B7280]">None</span>;
         }
         return (
           <div className="flex flex-wrap gap-1">
@@ -276,7 +276,7 @@ export function PlayersListingView() {
               <span
                 key={doc.field}
                 title={doc.fileName}
-                className="inline-flex items-center gap-1 rounded-md border border-[#E8D5CF] bg-[#FFF8F0] px-2 py-0.5 text-[11px] font-medium text-[#92505B]"
+                className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-[#F8FAFC] px-2 py-0.5 text-[11px] font-medium text-[#A84D5F]"
               >
                 <FileText className="h-3 w-3 shrink-0" />
                 {doc.label}
@@ -293,7 +293,7 @@ export function PlayersListingView() {
       sortable: true,
       sortValue: (row) => row.registrationDate,
       render: (row) => (
-        <span className="font-mono text-xs text-[#806C6D] whitespace-nowrap">
+        <span className="font-mono text-xs text-[#4B5563] whitespace-nowrap">
           {row.registrationDate}
         </span>
       ),
@@ -513,7 +513,7 @@ export function PlayersListingView() {
             onChange={(event) => setNewMemberEmail(event.target.value)}
             placeholder="member@example.com"
           />
-          <p className="rounded-lg border border-[#E8D5CF] bg-[#FFF8F0] p-3 text-xs leading-relaxed text-[#806C6D]">
+          <p className="rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] p-3 text-xs leading-relaxed text-[#4B5563]">
             Phone lets them sign in with OTP; email lets them use Google sign-in. A profile without either contact can still be managed and booked by staff, but cannot sign in yet.
           </p>
         </form>

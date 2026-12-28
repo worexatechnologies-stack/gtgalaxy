@@ -127,14 +127,14 @@ export function TableRequestApprovals() {
   ).length;
 
   return (
-    <Card className="border-[#E8D5CF] bg-white shadow-xs">
-      <CardHeader className="border-[#E8D5CF]">
+    <Card className="border-[#E5E7EB] bg-white shadow-xs">
+      <CardHeader className="border-[#E5E7EB]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <CardTitle className="flex items-center gap-2 text-base">
               <span>Live Table Booking Requests</span>
               {pendingCount > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#D9A0A8] bg-[#F5EBDD] px-2.5 py-0.5 text-xs font-semibold text-[#92505B]">
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#F0B8C2] bg-[#FDF2F4] px-2.5 py-0.5 text-xs font-semibold text-[#A84D5F]">
                   <Clock3 className="h-3 w-3" />
                   {pendingCount} waiting
                 </span>
@@ -172,8 +172,8 @@ export function TableRequestApprovals() {
               key={request.id}
               className={`flex flex-col gap-4 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between ${
                 request.status === "PENDING_REVIEW"
-                  ? "border-[#D9A0A8] bg-[#F5EBDD]/60"
-                  : "border-[#E8D5CF] bg-[#FFFCF8]"
+                  ? "border-[#F0B8C2] bg-[#FDF2F4]/60"
+                  : "border-[#E5E7EB] bg-white"
               }`}
             >
               <div className="flex items-center gap-3">
@@ -184,14 +184,14 @@ export function TableRequestApprovals() {
                   rounded="xl"
                 />
                 <div className="min-w-0">
-                  <p className="font-semibold text-[#49363A]">
+                  <p className="font-semibold text-[#111827]">
                     {request.table_label}
                   </p>
-                  <p className="mt-1 text-sm text-[#49363A]">
+                  <p className="mt-1 text-sm text-[#111827]">
                     <span className="font-medium">{request.full_name}</span> ·{" "}
                     {request.phone || request.email || "No contact details"}
                   </p>
-                  <p className="mt-1 text-xs text-[#806C6D]">
+                  <p className="mt-1 text-xs text-[#4B5563]">
                     Requested {new Date(request.requested_at).toLocaleString()}
                   </p>
                 </div>
@@ -229,7 +229,7 @@ export function TableRequestApprovals() {
                       size="sm"
                       variant="outline"
                       disabled={Boolean(working)}
-                      leftIcon={<X className="h-3.5 w-3.5 text-[#B76E79]" />}
+                      leftIcon={<X className="h-3.5 w-3.5 text-[#C9687A]" />}
                       onClick={() => void decide(request, "REJECTED")}
                     >
                       Decline
@@ -240,7 +240,7 @@ export function TableRequestApprovals() {
             </article>
           ))
         ) : (
-          <p className="rounded-xl border border-dashed border-[#E8C6BE] p-8 text-center text-sm text-[#806C6D]">
+          <p className="rounded-xl border border-dashed border-[#F6D8DD] p-8 text-center text-sm text-[#4B5563]">
             No table requests have arrived yet.
           </p>
         )}

@@ -101,14 +101,14 @@ export function ReturnChipsModal({
           })}
         />
 
-        <div className="flex items-center justify-between rounded-lg border border-[#E8D5CF] bg-[#FFF8F0] px-3.5 py-2.5 text-xs">
-          <span className="text-[#806C6D]">Returned Value</span>
-          <span className="font-mono font-semibold text-[#49363A]">
+        <div className="flex items-center justify-between rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2.5 text-xs">
+          <span className="text-[#4B5563]">Returned Value</span>
+          <span className="font-mono font-semibold text-[#111827]">
             {formatINR(denom * qty)}
           </span>
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-[#E8D5CF] pt-3">
+        <div className="flex items-center justify-end gap-2 border-t border-[#E5E7EB] pt-3">
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>

@@ -96,10 +96,10 @@ export function OrderDetailDrawer({
 
   const actionTone =
     order.status === "NEW"
-      ? "bg-[#92505B] hover:bg-[#7A3F49] border-[#92505B] text-white"
+      ? "bg-[#A84D5F] hover:bg-[#8F3D4E] border-[#A84D5F] text-white"
       : order.status === "PREPARING"
-        ? "bg-[#B76E79] hover:bg-[#92505B] border-[#B76E79] text-white"
-        : "bg-[#92505B] hover:bg-[#92505B] border-[#92505B] text-white";
+        ? "bg-[#C9687A] hover:bg-[#A84D5F] border-[#C9687A] text-white"
+        : "bg-[#A84D5F] hover:bg-[#A84D5F] border-[#A84D5F] text-white";
 
   return (
     <div
@@ -109,16 +109,16 @@ export function OrderDetailDrawer({
       aria-label={`Order ${ticket} details`}
     >
       <div
-        className="fixed inset-0 bg-[#49363A]/35 backdrop-blur-[2px]"
+        className="fixed inset-0 bg-[#111827]/35 backdrop-blur-[2px]"
         onClick={onClose}
         aria-hidden="true"
       />
 
-      <aside className="relative z-10 flex max-h-[88vh] w-full flex-col overflow-hidden rounded-t-2xl border border-[#E8D5CF] bg-[#FFFCF8] shadow-[-12px_0_36px_-12px_rgba(146,80,91,0.22)] sm:h-full sm:max-h-none sm:max-w-md sm:rounded-none sm:border-y-0 sm:border-r-0 sm:border-l">
+      <aside className="relative z-10 flex max-h-[88vh] w-full flex-col overflow-hidden rounded-t-2xl border border-[#E5E7EB] bg-white shadow-[-12px_0_36px_-12px_rgba(15,23,42,0.22)] sm:h-full sm:max-h-none sm:max-w-md sm:rounded-none sm:border-y-0 sm:border-r-0 sm:border-l">
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-[#E8D5CF] bg-[#FFF8F0] px-5 py-4">
+        <div className="flex items-center justify-between gap-3 border-b border-[#E5E7EB] bg-[#F8FAFC] px-5 py-4">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="font-mono text-base font-bold text-[#92505B]">
+            <span className="font-mono text-base font-bold text-[#A84D5F]">
               {ticket}
             </span>
             <StatusBadge
@@ -126,7 +126,7 @@ export function OrderDetailDrawer({
               variant={ORDER_STATUS_VARIANTS[order.status]}
             />
             {order.zone && (
-              <span className="rounded-full border border-[#E8D5CF] bg-[#F5EBDD] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#92505B]">
+              <span className="rounded-full border border-[#E5E7EB] bg-[#FDF2F4] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#A84D5F]">
                 {order.zone}
               </span>
             )}
@@ -135,7 +135,7 @@ export function OrderDetailDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close order details"
-            className="rounded-lg p-1.5 text-[#806C6D] transition hover:bg-[#F5EBDD] hover:text-[#49363A] cursor-pointer"
+            className="rounded-lg p-1.5 text-[#4B5563] transition hover:bg-[#FDF2F4] hover:text-[#111827] cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -144,7 +144,7 @@ export function OrderDetailDrawer({
         {/* Scrollable Body */}
         <div className="flex-1 space-y-4 overflow-y-auto p-5">
           {/* Guest & Table Card */}
-          <div className="flex items-start gap-3 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] p-3.5">
+          <div className="flex items-start gap-3 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3.5">
             <ViewProfilePhotoButton
               src={order.customer_photo_url}
               name={order.customer_name}
@@ -153,25 +153,25 @@ export function OrderDetailDrawer({
             />
 
             <div className="min-w-0 flex-1 space-y-1">
-              <p className="truncate text-sm font-semibold text-[#49363A]">
+              <p className="truncate text-sm font-semibold text-[#111827]">
                 {order.customer_name}
               </p>
-              <p className="inline-flex items-center gap-1.5 font-mono text-xs text-[#806C6D]">
-                <Phone className="h-3 w-3 text-[#B76E79]" />
+              <p className="inline-flex items-center gap-1.5 font-mono text-xs text-[#4B5563]">
+                <Phone className="h-3 w-3 text-[#C9687A]" />
                 {order.customer_phone || "No phone"}
               </p>
               <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                <span className="inline-flex items-center gap-1 rounded-md bg-[#F5EBDD] px-2 py-0.5 text-xs font-semibold text-[#92505B]">
+                <span className="inline-flex items-center gap-1 rounded-md bg-[#FDF2F4] px-2 py-0.5 text-xs font-semibold text-[#A84D5F]">
                   <MapPin className="h-3 w-3" />
                   {tableParts.code}
                 </span>
                 {tableParts.name && (
-                  <span className="text-xs text-[#49363A]">
+                  <span className="text-xs text-[#111827]">
                     {tableParts.name}
                   </span>
                 )}
                 {order.seat_label && (
-                  <span className="rounded-md border border-[#E8D5CF] bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-[#49363A]">
+                  <span className="rounded-md border border-[#E5E7EB] bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-[#111827]">
                     {order.seat_label}
                   </span>
                 )}
@@ -181,13 +181,13 @@ export function OrderDetailDrawer({
 
           {/* Kitchen Note */}
           {order.note && (
-            <div className="flex items-start gap-2.5 rounded-xl border border-[#E8C6BE] bg-[#FDF2F4] px-3.5 py-3 text-xs text-[#92505B]">
-              <StickyNote className="mt-0.5 h-4 w-4 shrink-0 text-[#92505B]" />
+            <div className="flex items-start gap-2.5 rounded-xl border border-[#F6D8DD] bg-[#FDF2F4] px-3.5 py-3 text-xs text-[#A84D5F]">
+              <StickyNote className="mt-0.5 h-4 w-4 shrink-0 text-[#A84D5F]" />
               <div>
                 <p className="font-semibold uppercase tracking-wider text-[10px]">
                   Kitchen Note
                 </p>
-                <p className="mt-0.5 text-sm font-medium text-[#49363A]">
+                <p className="mt-0.5 text-sm font-medium text-[#111827]">
                   {order.note}
                 </p>
               </div>
@@ -195,26 +195,26 @@ export function OrderDetailDrawer({
           )}
 
           {/* Itemized Breakdown */}
-          <div className="overflow-hidden rounded-xl border border-[#E8D5CF] bg-white">
-            <div className="flex items-center justify-between border-b border-[#E8D5CF] bg-[#F5EBDD]/60 px-4 py-2.5">
-              <p className="text-xs font-semibold uppercase tracking-wider text-[#92505B]">
+          <div className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-white">
+            <div className="flex items-center justify-between border-b border-[#E5E7EB] bg-[#FDF2F4]/60 px-4 py-2.5">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#A84D5F]">
                 Order Items
               </p>
-              <span className="text-xs font-medium text-[#806C6D] tabular-nums">
+              <span className="text-xs font-medium text-[#4B5563] tabular-nums">
                 {totalQty} {totalQty === 1 ? "unit" : "units"}
               </span>
             </div>
 
-            <ul className="divide-y divide-[#E8D5CF]/60">
+            <ul className="divide-y divide-[#E5E7EB]/60">
               {order.items.map((item) => (
                 <li
                   key={item.id}
                   className="flex items-center gap-2.5 px-4 py-2.5 text-sm"
                 >
-                  <span className="grid h-6 min-w-6 shrink-0 place-items-center rounded bg-[#F5EBDD] px-1.5 font-mono text-xs font-bold text-[#92505B] tabular-nums">
+                  <span className="grid h-6 min-w-6 shrink-0 place-items-center rounded bg-[#FDF2F4] px-1.5 font-mono text-xs font-bold text-[#A84D5F] tabular-nums">
                     {item.quantity}×
                   </span>
-                  <p className="truncate font-medium text-[#49363A]">
+                  <p className="truncate font-medium text-[#111827]">
                     {item.item_name}
                   </p>
                 </li>
@@ -223,8 +223,8 @@ export function OrderDetailDrawer({
           </div>
 
           {/* Lifecycle Timeline */}
-          <div className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] p-4">
-            <p className="mb-3 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#92505B]">
+          <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-4">
+            <p className="mb-3 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#A84D5F]">
               <Clock3 className="h-3.5 w-3.5" />
               Order Timeline
             </p>
@@ -235,22 +235,22 @@ export function OrderDetailDrawer({
                     <span
                       className={`grid h-5 w-5 place-items-center rounded-full border ${
                         step.done
-                          ? "border-[#B76E79] bg-[#B76E79] text-white"
-                          : "border-[#D9A0A8] bg-white text-[#A18B8C]"
+                          ? "border-[#C9687A] bg-[#C9687A] text-white"
+                          : "border-[#F0B8C2] bg-white text-[#6B7280]"
                       }`}
                     >
                       {step.done ? (
                         <CheckCircle2 className="h-3.5 w-3.5" />
                       ) : (
-                        <span className="h-1.5 w-1.5 rounded-full bg-[#D9A0A8]" />
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#F0B8C2]" />
                       )}
                     </span>
                     {index < steps.length - 1 && (
                       <span
                         className={`mt-1 h-4 w-px ${
                           steps[index + 1].done
-                            ? "bg-[#B76E79]"
-                            : "bg-[#E8D5CF]"
+                            ? "bg-[#C9687A]"
+                            : "bg-[#E5E7EB]"
                         }`}
                       />
                     )}
@@ -258,12 +258,12 @@ export function OrderDetailDrawer({
                   <div className="flex min-w-0 flex-1 items-center justify-between gap-2 pt-0.5">
                     <span
                       className={`text-xs font-semibold ${
-                        step.done ? "text-[#49363A]" : "text-[#A18B8C]"
+                        step.done ? "text-[#111827]" : "text-[#6B7280]"
                       }`}
                     >
                       {step.label}
                     </span>
-                    <span className="font-mono text-[11px] text-[#806C6D] tabular-nums">
+                    <span className="font-mono text-[11px] text-[#4B5563] tabular-nums">
                       {step.timestamp ?? (step.done ? "Recorded" : "Pending")}
                     </span>
                   </div>
@@ -274,7 +274,7 @@ export function OrderDetailDrawer({
         </div>
 
         {/* Sticky Footer CTA */}
-        <div className="flex items-center justify-between gap-2.5 border-t border-[#E8D5CF] bg-[#FFF8F0] px-5 py-3.5">
+        <div className="flex items-center justify-between gap-2.5 border-t border-[#E5E7EB] bg-[#F8FAFC] px-5 py-3.5">
           <Button variant="outline" size="md" onClick={onClose}>
             Close
           </Button>

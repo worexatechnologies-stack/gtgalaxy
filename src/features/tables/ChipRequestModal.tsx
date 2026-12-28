@@ -103,15 +103,15 @@ function ChipRequestBody({
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
-      <div className="flex items-center gap-3 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/70 p-3.5 text-xs">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#92505B] text-[#D9A0A8]">
+      <div className="flex items-center gap-3 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/70 p-3.5 text-xs">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#A84D5F] text-[#F0B8C2]">
           <Coins className="h-4.5 w-4.5" />
         </div>
         <div>
-          <p className="font-semibold text-[#49363A]">
+          <p className="font-semibold text-[#111827]">
             {playerName} ({playerId})
           </p>
-          <p className="text-[#806C6D]">
+          <p className="text-[#4B5563]">
             Table #{tableNumber} · {tableName} · Seat {seatNumber}
           </p>
         </div>
@@ -148,9 +148,9 @@ function ChipRequestBody({
         />
       </div>
 
-      <div className="flex items-center justify-between rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] px-4 py-3 text-xs">
-        <span className="text-[#806C6D]">Total Request Value</span>
-        <span className="font-mono text-base font-bold text-[#92505B] tabular-nums">
+      <div className="flex items-center justify-between rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3 text-xs">
+        <span className="text-[#4B5563]">Total Request Value</span>
+        <span className="font-mono text-base font-bold text-[#A84D5F] tabular-nums">
           {formatINR(totalValue)}
         </span>
       </div>
@@ -161,7 +161,7 @@ function ChipRequestBody({
         {...register("notes")}
       />
 
-      <div className="flex items-center justify-end gap-2.5 border-t border-[#E8D5CF] pt-4">
+      <div className="flex items-center justify-end gap-2.5 border-t border-[#E5E7EB] pt-4">
         <Button variant="outline" onClick={onClose} disabled={isSubmitting}>
           Cancel
         </Button>

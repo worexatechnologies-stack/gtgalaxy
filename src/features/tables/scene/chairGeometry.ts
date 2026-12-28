@@ -181,6 +181,7 @@ function createSpokeGeometry() {
 export type ChairUpholsteryPalette = {
   seat: THREE.MeshPhysicalMaterial;
   back: THREE.MeshPhysicalMaterial;
+  rearPanel: THREE.MeshPhysicalMaterial;
   shell: THREE.MeshPhysicalMaterial;
   armPad: THREE.MeshPhysicalMaterial;
 };
@@ -376,56 +377,71 @@ export function createChairSharedAssets(
     depthWrite: false,
   });
 
-  // 5 clearly differentiated state palettes matching the prompt specs
+  // 3-color seat state system: Green = Empty, Yellow = Booked (not checked in), Red = Checked-In
   const states: ChairSharedAssets["materials"]["states"] = {
-    // Available chairs use the club's cream shell and arm rests with saddle-brown upholstery.
+    // Available / Empty: vibrant unmistakable emerald green
     AVAILABLE: {
-      seat: makeLeather(0x7c4d35, false, 0.62),
-      back: makeLeather(0x754732, true, 0.64),
-      shell: makeShell(0xe5e0d1, 0.42),
-      armPad: makeLeather(0xe7e1d4, false, 0.56),
+      seat: makeLeather(0x16a34a, false, 0.5),
+      back: makeLeather(0x15803d, true, 0.52),
+      rearPanel: makeLeather(0x166534, false, 0.54),
+      shell: makeShell(0x14532d, 0.42),
+      armPad: makeLeather(0x15803d, false, 0.48),
     },
-    // Selected: rich warm cognac boosted with subtle rose-gold/amber sheen + luminous highlight
+    // Selected: bright rose-gold highlight while user is picking a seat before confirming
     SELECTED: {
-      seat: makeLeather(0x8e5739, false, 0.52),
-      back: makeLeather(0x865035, true, 0.52),
-      shell: makeShell(0xebe1d5, 0.34),
-      armPad: makeLeather(0x4a2e20, false, 0.42),
+      seat: makeLeather(0xb76e79, false, 0.46),
+      back: makeLeather(0xad6470, true, 0.46),
+      rearPanel: makeLeather(0x8e4c57, false, 0.5),
+      shell: makeShell(0xf0dfd4, 0.34),
+      armPad: makeLeather(0x92505b, false, 0.42),
     },
-    // Booked: full crimson red across seat, backrest, outer frame & armrests
+    // Booked & Checked-In: crisp crimson red across seat, backrest, rear, shell & armrests
     BOOKED: {
-      seat: makeLeather(0xdc2626, false, 0.56),
-      back: makeLeather(0xc81e1e, true, 0.58),
+      seat: makeLeather(0xdc2626, false, 0.54),
+      back: makeLeather(0xc81e1e, true, 0.56),
+      rearPanel: makeLeather(0xa31616, false, 0.58),
       shell: makeShell(0x991b1b, 0.44),
       armPad: makeLeather(0x7f1d1d, false, 0.48),
     },
-    // Reserved / Temporarily Held: distinct warm amber-bronze tinted upholstery
+    // Booked (not checked in yet) / Temporarily Held: clear bright yellow
     RESERVED: {
-      seat: makeLeather(0x9b6d2e, false, 0.58),
-      back: makeLeather(0x916328, true, 0.58),
-      shell: makeShell(0xdcc9a7, 0.44),
-      armPad: makeLeather(0x4f381b, false, 0.5),
+      seat: makeLeather(0xeab308, false, 0.48),
+      back: makeLeather(0xca8a04, true, 0.5),
+      rearPanel: makeLeather(0xa16207, false, 0.52),
+      shell: makeShell(0xfde047, 0.42),
+      armPad: makeLeather(0x854d0e, false, 0.48),
     },
     // Unavailable / Locked: dimmed desaturated charcoal
     UNAVAILABLE: {
       seat: makeLeather(0x4e4c4b, false, 0.88),
       back: makeLeather(0x484544, true, 0.88),
+      rearPanel: makeLeather(0x3a3837, false, 0.88),
       shell: makeShell(0x757372, 0.68),
       armPad: makeLeather(0x32302f, false, 0.75),
     },
   };
 
-  // Subtle emissive cues so Selected, Booked, and Reserved pop cleanly
-  states.SELECTED.back.emissive.setHex(0x3d2410);
+  // Subtle emissive cues so Empty (Green), Pending (Yellow), and Checked-In (Red) pop cleanly
+  states.AVAILABLE.back.emissive.setHex(0x0b3d1e);
+  states.AVAILABLE.back.emissiveIntensity = 0.2;
+  states.AVAILABLE.seat.emissive.setHex(0x0b3d1e);
+  states.AVAILABLE.seat.emissiveIntensity = 0.18;
+  states.SELECTED.back.emissive.setHex(0x4a242b);
   states.SELECTED.back.emissiveIntensity = 0.28;
-  states.SELECTED.seat.emissive.setHex(0x3d2410);
+  states.SELECTED.seat.emissive.setHex(0x4a242b);
   states.SELECTED.seat.emissiveIntensity = 0.24;
+  states.SELECTED.rearPanel.emissive.setHex(0x421e25);
+  states.SELECTED.rearPanel.emissiveIntensity = 0.22;
   states.BOOKED.back.emissive.setHex(0x5a0b0b);
-  states.BOOKED.back.emissiveIntensity = 0.22;
+  states.BOOKED.back.emissiveIntensity = 0.24;
   states.BOOKED.seat.emissive.setHex(0x5a0b0b);
-  states.BOOKED.seat.emissiveIntensity = 0.2;
-  states.RESERVED.back.emissive.setHex(0x3b2600);
-  states.RESERVED.back.emissiveIntensity = 0.22;
+  states.BOOKED.seat.emissiveIntensity = 0.22;
+  states.BOOKED.rearPanel.emissive.setHex(0x4f0909);
+  states.BOOKED.rearPanel.emissiveIntensity = 0.22;
+  states.RESERVED.back.emissive.setHex(0x523b00);
+  states.RESERVED.back.emissiveIntensity = 0.24;
+  states.RESERVED.seat.emissive.setHex(0x523b00);
+  states.RESERVED.seat.emissiveIntensity = 0.22;
 
   const geometries = {
     backShell,
@@ -471,6 +487,7 @@ export function createChairSharedAssets(
       Object.values(states).forEach((palette) => {
         palette.seat.dispose();
         palette.back.dispose();
+        palette.rearPanel.dispose();
         palette.shell.dispose();
         palette.armPad.dispose();
       });
@@ -483,8 +500,15 @@ export function getPaletteKeyForState(
 ): keyof ChairSharedAssets["materials"]["states"] {
   if (state === "SELECTED") return "SELECTED";
   if (state === "BOOKED" || state === "MINE") return "BOOKED";
-  if (state === "RESERVED" || state === "HELD_BY_ME") return "RESERVED";
-  if (state === "UNAVAILABLE" || state === "LOCKED") return "UNAVAILABLE";
+  if (
+    state === "BOOKED_PENDING" ||
+    state === "MINE_PENDING" ||
+    state === "RESERVED" ||
+    state === "HELD_BY_ME"
+  ) {
+    return "RESERVED";
+  }
+  if (state === "UNAVAILABLE") return "UNAVAILABLE";
   return "AVAILABLE";
 }
 
@@ -499,20 +523,23 @@ export function getRingVisuals(state: ChairVisualState): {
       return { color: 0xf4c869, haloColor: 0xffdd94, opacity: 0.96, haloOpacity: 0.42 };
     case "MINE":
       return { color: 0xef4444, haloColor: 0xfca5a5, opacity: 0.95, haloOpacity: 0.38 };
+    case "MINE_PENDING":
+      return { color: 0xfacc15, haloColor: 0xfef08a, opacity: 0.95, haloOpacity: 0.38 };
     case "HOVERED":
-      return { color: 0xecc478, haloColor: 0xf6deab, opacity: 0.88, haloOpacity: 0.25 };
+      return { color: 0x4ade80, haloColor: 0x86efac, opacity: 0.92, haloOpacity: 0.32 };
     case "BOOKED":
-      return { color: 0xef4444, haloColor: 0xdc2626, opacity: 0.78, haloOpacity: 0.24 };
+      return { color: 0xef4444, haloColor: 0xdc2626, opacity: 0.84, haloOpacity: 0.26 };
+    case "BOOKED_PENDING":
     case "RESERVED":
-      return { color: 0xf59e0b, haloColor: 0xfbbf24, opacity: 0.88, haloOpacity: 0.3 };
+      return { color: 0xfacc15, haloColor: 0xeab308, opacity: 0.92, haloOpacity: 0.3 };
     case "HELD_BY_ME":
-      return { color: 0xfbbf24, haloColor: 0xfde68a, opacity: 0.94, haloOpacity: 0.38 };
+      return { color: 0xfacc15, haloColor: 0xfef08a, opacity: 0.94, haloOpacity: 0.38 };
     case "UNAVAILABLE":
       return { color: 0x525252, haloColor: 0x3f3f46, opacity: 0.36, haloOpacity: 0 };
     case "LOCKED":
-      return { color: 0x8d8c86, haloColor: 0x6b6a65, opacity: 0.32, haloOpacity: 0 };
+      return { color: 0x22c55e, haloColor: 0x16a34a, opacity: 0.56, haloOpacity: 0.14 };
     default:
-      return { color: 0xc99a4c, haloColor: 0xc99a4c, opacity: 0.46, haloOpacity: 0.08 };
+      return { color: 0x22c55e, haloColor: 0x16a34a, opacity: 0.72, haloOpacity: 0.2 };
   }
 }
 

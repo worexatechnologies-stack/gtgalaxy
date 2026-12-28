@@ -2,14 +2,18 @@
 
 import * as React from "react";
 import {
+  CalendarDays,
   Camera,
   CheckCircle2,
   ChefHat,
+  ChevronLeft,
+  ChevronRight,
   Coffee,
   Flame,
   ImagePlus,
   PackageCheck,
   Plus,
+  QrCode,
   RefreshCw,
   Search,
   Utensils,
@@ -34,6 +38,7 @@ import { readUrlParam, setUrlParams } from "@/hooks/useUrlQueryState";
 import { FoodThumbnail } from "./FoodThumbnail";
 import { KitchenOrdersTable } from "./KitchenOrdersTable";
 import { KitchenPrepSummary } from "./KitchenPrepSummary";
+import { MenuQrCodeModal } from "./MenuQrCodeModal";
 import { OrderDetailDrawer } from "./OrderDetailDrawer";
 import {
   type KitchenOrderCounts,
@@ -54,7 +59,7 @@ const KITCHEN_TABS: readonly KitchenTab[] = [
   "COMPLETED",
   "MENU",
 ];
-type DatePreset = "all" | "today" | "yesterday" | "7d";
+type DatePreset = "all" | "today" | "yesterday" | "7d" | "custom";
 type MenuCategory = MenuItem["category"];
 
 const EMPTY_COUNTS: KitchenOrderCounts = {
@@ -67,23 +72,71 @@ const EMPTY_COUNTS: KitchenOrderCounts = {
   activeValue: 0,
 };
 
-function getLocalDateBounds(preset: DatePreset): {
+function todayIstDateKey(): string {
+  const ist = new Date(Date.now() + 330 * 60 * 1000);
+  return `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, "0")}-${String(ist.getUTCDate()).padStart(2, "0")}`;
+}
+
+function shiftDateKey(dateKey: string, deltaDays: number): string {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) {
+    return todayIstDateKey();
+  }
+  const shifted = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, "0")}-${String(shifted.getUTCDate()).padStart(2, "0")}`;
+}
+
+function formatReadableDate(dateKey: string): string {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) {
+    return dateKey;
+  }
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(Date.UTC(y, m - 1, d, 12)));
+}
+
+function getLocalDateBounds(
+  preset: DatePreset,
+  selectedDate: string
+): {
   dateFrom?: string;
   dateTo?: string;
 } {
   if (preset === "all") return {};
-  const start = new Date();
-  start.setHours(0, 0, 0, 0);
+  const istToday = todayIstDateKey();
+  if (preset === "custom" && /^\d{4}-\d{2}-\d{2}$/.test(selectedDate)) {
+    const startUtc = new Date(`${selectedDate}T00:00:00+05:30`);
+    const endUtc = new Date(`${shiftDateKey(selectedDate, 1)}T00:00:00+05:30`);
+    return {
+      dateFrom: startUtc.toISOString(),
+      dateTo: endUtc.toISOString(),
+    };
+  }
   if (preset === "today") {
-    return { dateFrom: start.toISOString() };
+    const startUtc = new Date(`${istToday}T00:00:00+05:30`);
+    const endUtc = new Date(`${shiftDateKey(istToday, 1)}T00:00:00+05:30`);
+    return {
+      dateFrom: startUtc.toISOString(),
+      dateTo: endUtc.toISOString(),
+    };
   }
   if (preset === "yesterday") {
-    const end = new Date(start);
-    start.setDate(start.getDate() - 1);
-    return { dateFrom: start.toISOString(), dateTo: end.toISOString() };
+    const yKey = shiftDateKey(istToday, -1);
+    const startUtc = new Date(`${yKey}T00:00:00+05:30`);
+    const endUtc = new Date(`${istToday}T00:00:00+05:30`);
+    return {
+      dateFrom: startUtc.toISOString(),
+      dateTo: endUtc.toISOString(),
+    };
   }
-  start.setDate(start.getDate() - 6);
-  return { dateFrom: start.toISOString() };
+  const weekAgo = shiftDateKey(istToday, -6);
+  return {
+    dateFrom: new Date(`${weekAgo}T00:00:00+05:30`).toISOString(),
+  };
 }
 
 export function KitchenDashboardView() {
@@ -104,16 +157,33 @@ export function KitchenDashboardView() {
   const [zoneFilter, setZoneFilter] = React.useState("ALL");
   const [categoryFilter, setCategoryFilter] = React.useState("ALL");
   const [datePreset, setDatePreset] = React.useState<DatePreset>("all");
+  const [selectedDate, setSelectedDate] = React.useState<string>(() =>
+    todayIstDateKey()
+  );
   const [sortKey, setSortKey] = React.useState("createdAt");
   const [sortDirection, setSortDirection] = React.useState<"asc" | "desc">(
     "asc"
   );
   const [page, setPage] = React.useState(1);
-  const [pageSize, setPageSize] = React.useState(25);
+  const [pageSize, setPageSize] = React.useState(15);
 
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const [inspectedOrder, setInspectedOrder] =
     React.useState<MemberOrder | null>(null);
+  const [qrModalOpen, setQrModalOpen] = React.useState(false);
+  const [qrTableOptions, setQrTableOptions] = React.useState<string[]>([]);
+
+  React.useEffect(() => {
+    if (!qrModalOpen || qrTableOptions.length > 0) return;
+    void fetch("/api/public/overview", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { tables?: Array<{ name: string }> } | null) => {
+        const names = (data?.tables ?? []).map((t) => t.name);
+        if (!names.includes("Lounge / Bar")) names.push("Lounge / Bar");
+        setQrTableOptions(names);
+      })
+      .catch(() => undefined);
+  }, [qrModalOpen, qrTableOptions.length]);
 
   const [isLoading, setIsLoading] = React.useState(true);
   const [isTableLoading, setIsTableLoading] = React.useState(false);
@@ -150,6 +220,7 @@ export function KitchenDashboardView() {
     zoneFilter,
     categoryFilter,
     datePreset,
+    selectedDate,
     sortKey,
     sortDirection,
     page,
@@ -163,6 +234,7 @@ export function KitchenDashboardView() {
       zoneFilter,
       categoryFilter,
       datePreset,
+      selectedDate,
       sortKey,
       sortDirection,
       page,
@@ -174,6 +246,7 @@ export function KitchenDashboardView() {
     zoneFilter,
     categoryFilter,
     datePreset,
+    selectedDate,
     sortKey,
     sortDirection,
     page,
@@ -207,7 +280,7 @@ export function KitchenDashboardView() {
       limit: String(q.pageSize),
     });
     if (q.debouncedSearch) params.set("search", q.debouncedSearch);
-    const bounds = getLocalDateBounds(q.datePreset);
+    const bounds = getLocalDateBounds(q.datePreset, q.selectedDate);
     if (bounds.dateFrom) params.set("dateFrom", bounds.dateFrom);
     if (bounds.dateTo) params.set("dateTo", bounds.dateTo);
 
@@ -324,6 +397,7 @@ export function KitchenDashboardView() {
     zoneFilter,
     categoryFilter,
     datePreset,
+    selectedDate,
     sortKey,
     sortDirection,
     page,
@@ -337,7 +411,15 @@ export function KitchenDashboardView() {
     const syncFromUrl = () => {
       const nextTab = readUrlParam("tab", KITCHEN_TABS, "ACTIVE");
       setActiveTab(nextTab);
-      if (nextTab === "COMPLETED") {
+      const urlDate =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("date")
+          : null;
+      if (urlDate && /^\d{4}-\d{2}-\d{2}$/.test(urlDate)) {
+        setSelectedDate(urlDate);
+        setDatePreset("custom");
+      } else if (nextTab === "COMPLETED") {
+        setSelectedDate(todayIstDateKey());
         setDatePreset("today");
         setSortKey("createdAt");
         setSortDirection("desc");
@@ -600,12 +682,30 @@ export function KitchenDashboardView() {
     setPage(1);
   };
 
+  const applySpecificDate = (dateKey: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return;
+    setSelectedDate(dateKey);
+    const today = todayIstDateKey();
+    const yesterday = shiftDateKey(today, -1);
+    setDatePreset(
+      dateKey === today
+        ? "today"
+        : dateKey === yesterday
+          ? "yesterday"
+          : "custom"
+    );
+    setUrlParams({ date: dateKey });
+    setPage(1);
+  };
+
   const clearFilters = () => {
     setSearchInput("");
     setDebouncedSearch("");
     setZoneFilter("ALL");
     setCategoryFilter("ALL");
+    setSelectedDate(todayIstDateKey());
     setDatePreset(activeTab === "COMPLETED" ? "today" : "all");
+    setUrlParams({ date: null });
     setPage(1);
   };
 
@@ -669,71 +769,184 @@ export function KitchenDashboardView() {
   ];
 
   const toolbarContent = (
-    <div className="flex w-full flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
-      <Input
-        value={searchInput}
-        onChange={(e) => setSearchInput(e.target.value)}
-        leftIcon={<Search className="h-4 w-4" />}
-        placeholder="Search #order, guest, table, phone, or dish..."
-        containerClassName="w-full lg:max-w-sm"
-      />
-
-      <div className="flex flex-wrap items-center gap-2">
-        <Select
-          aria-label="Filter by zone"
-          value={zoneFilter}
-          onChange={(e) => {
-            setZoneFilter(e.target.value);
-            setPage(1);
-          }}
-          containerClassName="w-[126px]"
-          className="h-9 text-xs"
-          options={[
-            { value: "ALL", label: "All Zones" },
-            { value: "VIP", label: "VIP Zone" },
-            { value: "NORMAL", label: "Normal" },
-            { value: "LOUNGE", label: "Lounge / Bar" },
-          ]}
+    <div className="flex w-full flex-col gap-2.5">
+      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+        <Input
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
+          leftIcon={<Search className="h-4 w-4" />}
+          placeholder="Search #order, guest, table, phone, or dish..."
+          containerClassName="w-full lg:max-w-sm"
         />
 
-        <Select
-          aria-label="Filter by category"
-          value={categoryFilter}
-          onChange={(e) => {
-            setCategoryFilter(e.target.value);
-            setPage(1);
-          }}
-          containerClassName="w-[128px]"
-          className="h-9 text-xs"
-          options={[
-            { value: "ALL", label: "Food & Drinks" },
-            { value: "FOOD", label: "Food Only" },
-            { value: "DRINK", label: "Drinks Only" },
-          ]}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
+            aria-label="Filter by zone"
+            value={zoneFilter}
+            onChange={(e) => {
+              setZoneFilter(e.target.value);
+              setPage(1);
+            }}
+            containerClassName="w-[122px]"
+            className="h-9 text-xs"
+            options={[
+              { value: "ALL", label: "All Zones" },
+              { value: "VIP", label: "VIP Zone" },
+              { value: "NORMAL", label: "Normal" },
+              { value: "LOUNGE", label: "Lounge / Bar" },
+            ]}
+          />
 
-        <Select
-          aria-label="Filter by date"
-          value={datePreset}
-          onChange={(e) => {
-            setDatePreset(e.target.value as DatePreset);
-            setPage(1);
-          }}
-          containerClassName="w-[124px]"
-          className="h-9 text-xs"
-          options={[
-            { value: "today", label: "Today" },
-            { value: "yesterday", label: "Yesterday" },
-            { value: "7d", label: "Last 7 days" },
-            { value: "all", label: "All dates" },
-          ]}
-        />
+          <Select
+            aria-label="Filter by category"
+            value={categoryFilter}
+            onChange={(e) => {
+              setCategoryFilter(e.target.value);
+              setPage(1);
+            }}
+            containerClassName="w-[128px]"
+            className="h-9 text-xs"
+            options={[
+              { value: "ALL", label: "Food & Drinks" },
+              { value: "FOOD", label: "Food Only" },
+              { value: "DRINK", label: "Drinks Only" },
+            ]}
+          />
 
-        {hasFilters && (
-          <Button variant="ghost" size="sm" onClick={clearFilters}>
-            Reset
-          </Button>
-        )}
+          <Select
+            aria-label="Filter by date range"
+            value={datePreset}
+            onChange={(e) => {
+              const next = e.target.value as DatePreset;
+              setDatePreset(next);
+              const today = todayIstDateKey();
+              if (next === "today") {
+                setSelectedDate(today);
+                setUrlParams({ date: today });
+              } else if (next === "yesterday") {
+                const yKey = shiftDateKey(today, -1);
+                setSelectedDate(yKey);
+                setUrlParams({ date: yKey });
+              } else if (next === "custom") {
+                setUrlParams({ date: selectedDate });
+              } else {
+                setUrlParams({ date: null });
+              }
+              setPage(1);
+            }}
+            containerClassName="w-[124px]"
+            className="h-9 text-xs"
+            options={[
+              { value: "all", label: "All dates" },
+              { value: "today", label: "Today" },
+              { value: "yesterday", label: "Yesterday" },
+              { value: "7d", label: "Last 7 days" },
+              { value: "custom", label: "Pick date" },
+            ]}
+          />
+
+          {hasFilters && (
+            <Button variant="ghost" size="sm" onClick={clearFilters}>
+              Reset
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Day-by-Day Calendar Date Navigator */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#A84D5F]">
+            <CalendarDays className="h-3.5 w-3.5" />
+            Day Filter:
+          </span>
+
+          <button
+            type="button"
+            aria-label="Previous day"
+            onClick={() =>
+              applySpecificDate(
+                shiftDateKey(
+                  datePreset === "all" || datePreset === "7d"
+                    ? todayIstDateKey()
+                    : selectedDate,
+                  -1
+                )
+              )
+            }
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E7EB] bg-white text-[#A84D5F] transition hover:border-[#C9687A] hover:bg-[#FDF2F4] cursor-pointer"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+
+          <input
+            type="date"
+            aria-label="Filter orders by specific date"
+            value={selectedDate}
+            max={todayIstDateKey()}
+            onChange={(e) => {
+              if (e.target.value) applySpecificDate(e.target.value);
+            }}
+            className="h-8 rounded-lg border border-[#F0B8C2] bg-white px-2.5 font-mono text-xs font-semibold text-[#111827] outline-none focus:border-[#C9687A] focus:ring-2 focus:ring-[#C9687A]/15"
+          />
+
+          <button
+            type="button"
+            aria-label="Next day"
+            disabled={selectedDate >= todayIstDateKey()}
+            onClick={() =>
+              applySpecificDate(
+                shiftDateKey(
+                  datePreset === "all" || datePreset === "7d"
+                    ? todayIstDateKey()
+                    : selectedDate,
+                  1
+                )
+              )
+            }
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E7EB] bg-white text-[#A84D5F] transition hover:border-[#C9687A] hover:bg-[#FDF2F4] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => applySpecificDate(todayIstDateKey())}
+            className={`h-8 rounded-lg border px-2.5 text-[11px] font-semibold transition cursor-pointer ${
+              datePreset === "today"
+                ? "border-[#C9687A] bg-[#C9687A] text-white"
+                : "border-[#E5E7EB] bg-white text-[#4B5563] hover:border-[#C9687A] hover:text-[#111827]"
+            }`}
+          >
+            Today
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2 text-[11px]">
+          {datePreset === "custom" ||
+          datePreset === "today" ||
+          datePreset === "yesterday" ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F0B8C2] bg-[#FDF2F4] px-2.5 py-1 font-semibold text-[#A84D5F]">
+              Showing: {formatReadableDate(selectedDate)}
+              <button
+                type="button"
+                aria-label="Clear selected date"
+                onClick={() => {
+                  setDatePreset("all");
+                  setUrlParams({ date: null });
+                  setPage(1);
+                }}
+                className="rounded-full p-0.5 hover:bg-white cursor-pointer"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ) : (
+            <span className="text-[#6B7280]">
+              {datePreset === "7d" ? "Showing last 7 days" : "Showing all dates"} · 15 per page
+            </span>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -741,23 +954,23 @@ export function KitchenDashboardView() {
   return (
     <main className="mx-auto w-full max-w-[1440px] space-y-4 pb-8">
       {/* Compact Luxury Header */}
-      <header className="relative isolate overflow-hidden rounded-2xl border border-[#E8C6BE] bg-gradient-to-br from-[#FFFCF8] via-[#FFF8F0] to-[#F5EBDD] px-5 py-4 text-[#49363A] shadow-[0_8px_24px_-10px_rgba(146,80,91,0.14)] sm:px-6">
+      <header className="relative isolate overflow-hidden rounded-2xl border border-[#F6D8DD] bg-gradient-to-br from-[#FFFCF8] via-[#F8FAFC] to-[#FDF2F4] px-5 py-4 text-[#111827] shadow-[0_8px_24px_-10px_rgba(15,23,42,0.14)] sm:px-6">
         <div
           aria-hidden="true"
-          className="absolute -right-14 -top-20 -z-10 h-52 w-52 rounded-full bg-[#E8C6BE]/35 blur-3xl"
+          className="absolute -right-14 -top-20 -z-10 h-52 w-52 rounded-full bg-[#F6D8DD]/35 blur-3xl"
         />
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#B76E79] to-[#92505B] text-white shadow-sm">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#C9687A] to-[#A84D5F] text-white shadow-sm">
               <ChefHat className="h-5 w-5" />
             </span>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#92505B]">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#A84D5F]">
                   Kitchen &amp; Bar Operations
                 </p>
                 {lastSyncedAt && (
-                  <span className="font-mono text-[10px] text-[#806C6D]">
+                  <span className="font-mono text-[10px] text-[#4B5563]">
                     Updated{" "}
                     {lastSyncedAt.toLocaleTimeString([], {
                       hour: "2-digit",
@@ -767,21 +980,31 @@ export function KitchenDashboardView() {
                   </span>
                 )}
               </div>
-              <h1 className="mt-0.5 text-lg font-semibold tracking-tight text-[#49363A] sm:text-xl">
+              <h1 className="mt-0.5 text-lg font-semibold tracking-tight text-[#111827] sm:text-xl">
                 Kitchen Order Queue
               </h1>
             </div>
           </div>
 
-          <Button
-            variant="outline"
-            size="sm"
-            isLoading={isRefreshing}
-            leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-            onClick={() => void refresh()}
-          >
-            Sync Now
-          </Button>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <Button
+              variant="primary"
+              size="sm"
+              leftIcon={<QrCode className="h-3.5 w-3.5" />}
+              onClick={() => setQrModalOpen(true)}
+            >
+              Menu QR Code
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              isLoading={isRefreshing}
+              leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+              onClick={() => void refresh()}
+            >
+              Sync Now
+            </Button>
+          </div>
         </div>
       </header>
 
@@ -795,19 +1018,19 @@ export function KitchenDashboardView() {
           onClick={() => switchTab("NEW")}
           className={`flex items-center justify-between rounded-xl border p-3.5 text-left transition cursor-pointer ${
             activeTab === "NEW"
-              ? "border-[#92505B] bg-[#FDF2F4] ring-1 ring-[#92505B]/30"
-              : "border-[#E8C6BE] bg-[#FDF2F4]/80 hover:border-[#92505B]"
+              ? "border-[#A84D5F] bg-[#FDF2F4] ring-1 ring-[#A84D5F]/30"
+              : "border-[#F6D8DD] bg-[#FDF2F4]/80 hover:border-[#A84D5F]"
           }`}
         >
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#92505B]">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#A84D5F]">
               1 · New Incoming
             </p>
-            <p className="mt-1 font-mono text-2xl font-bold text-[#92505B] tabular-nums">
+            <p className="mt-1 font-mono text-2xl font-bold text-[#A84D5F] tabular-nums">
               {counts.newCount}
             </p>
           </div>
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#92505B] text-white">
+          <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#A84D5F] text-white">
             <Flame className="h-4 w-4" />
           </span>
         </button>
@@ -817,19 +1040,19 @@ export function KitchenDashboardView() {
           onClick={() => switchTab("PREPARING")}
           className={`flex items-center justify-between rounded-xl border p-3.5 text-left transition cursor-pointer ${
             activeTab === "PREPARING"
-              ? "border-[#B76E79] bg-[#FFF8F0] ring-1 ring-[#B76E79]/30"
-              : "border-[#E8C6BE] bg-[#FFF8F0]/85 hover:border-[#B76E79]"
+              ? "border-[#C9687A] bg-[#F8FAFC] ring-1 ring-[#C9687A]/30"
+              : "border-[#F6D8DD] bg-[#F8FAFC]/85 hover:border-[#C9687A]"
           }`}
         >
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#92505B]">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#A84D5F]">
               2 · Preparing
             </p>
-            <p className="mt-1 font-mono text-2xl font-bold text-[#92505B] tabular-nums">
+            <p className="mt-1 font-mono text-2xl font-bold text-[#A84D5F] tabular-nums">
               {counts.preparingCount}
             </p>
           </div>
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#D9A0A8] text-white">
+          <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#F0B8C2] text-white">
             <Utensils className="h-4 w-4" />
           </span>
         </button>
@@ -839,19 +1062,19 @@ export function KitchenDashboardView() {
           onClick={() => switchTab("SERVED")}
           className={`flex items-center justify-between rounded-xl border p-3.5 text-left transition cursor-pointer ${
             activeTab === "SERVED"
-              ? "border-[#B76E79] bg-[#F5EBDD] ring-1 ring-[#B76E79]/30"
-              : "border-[#D9A0A8] bg-[#F5EBDD]/75 hover:border-[#B76E79]"
+              ? "border-[#C9687A] bg-[#FDF2F4] ring-1 ring-[#C9687A]/30"
+              : "border-[#F0B8C2] bg-[#FDF2F4]/75 hover:border-[#C9687A]"
           }`}
         >
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#92505B]">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#A84D5F]">
               3 · Served
             </p>
-            <p className="mt-1 font-mono text-2xl font-bold text-[#92505B] tabular-nums">
+            <p className="mt-1 font-mono text-2xl font-bold text-[#A84D5F] tabular-nums">
               {counts.servedCount}
             </p>
           </div>
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#B76E79] text-white">
+          <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#C9687A] text-white">
             <PackageCheck className="h-4 w-4" />
           </span>
         </button>
@@ -861,19 +1084,19 @@ export function KitchenDashboardView() {
           onClick={() => switchTab("COMPLETED")}
           className={`flex items-center justify-between rounded-xl border p-3.5 text-left transition cursor-pointer ${
             activeTab === "COMPLETED"
-              ? "border-[#B76E79] bg-[#FFFCF8] ring-1 ring-[#B76E79]/30"
-              : "border-[#E8D5CF] bg-[#FFFCF8] hover:border-[#B76E79]"
+              ? "border-[#C9687A] bg-white ring-1 ring-[#C9687A]/30"
+              : "border-[#E5E7EB] bg-white hover:border-[#C9687A]"
           }`}
         >
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#806C6D]">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#4B5563]">
               Completed Today
             </p>
-            <p className="mt-1 font-mono text-2xl font-bold text-[#49363A] tabular-nums">
+            <p className="mt-1 font-mono text-2xl font-bold text-[#111827] tabular-nums">
               {counts.completedTodayCount}
             </p>
           </div>
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#B76E79] text-white">
+          <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#C9687A] text-white">
             <CheckCircle2 className="h-4 w-4" />
           </span>
         </button>
@@ -883,7 +1106,7 @@ export function KitchenDashboardView() {
       <div
         role="tablist"
         aria-label="Kitchen order status tabs"
-        className="flex gap-1 overflow-x-auto rounded-xl border border-[#E8D5CF] bg-[#FFFCF8] p-1 shadow-2xs"
+        className="flex gap-1 overflow-x-auto rounded-xl border border-[#E5E7EB] bg-white p-1 shadow-2xs"
       >
         {tabs.map((tab) => {
           const isSelected = activeTab === tab.id;
@@ -896,8 +1119,8 @@ export function KitchenDashboardView() {
               onClick={() => switchTab(tab.id)}
               className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition cursor-pointer sm:px-3.5 ${
                 isSelected
-                  ? "bg-[#B76E79] text-white shadow-2xs"
-                  : "text-[#806C6D] hover:bg-[#F5EBDD] hover:text-[#49363A]"
+                  ? "bg-[#C9687A] text-white shadow-2xs"
+                  : "text-[#4B5563] hover:bg-[#FDF2F4] hover:text-[#111827]"
               }`}
             >
               {tab.icon}
@@ -905,8 +1128,8 @@ export function KitchenDashboardView() {
               <span
                 className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
                   isSelected
-                    ? "bg-white/95 text-[#92505B]"
-                    : "bg-[#F5EBDD] text-[#92505B]"
+                    ? "bg-white/95 text-[#A84D5F]"
+                    : "bg-[#FDF2F4] text-[#A84D5F]"
                 }`}
               >
                 {tab.count}
@@ -1010,27 +1233,27 @@ export function KitchenDashboardView() {
                   placeholder="Short description for members"
                 />
                 <div className="grid gap-3 sm:grid-cols-2 sm:items-end">
-                  <label className="space-y-1.5 text-xs font-medium text-[#49363A]">
+                  <label className="space-y-1.5 text-xs font-medium text-[#111827]">
                     Category
                     <select
                       value={menuCategory}
                       onChange={(event) =>
                         setMenuCategory(event.target.value as MenuCategory)
                       }
-                      className="h-9.5 w-full rounded-lg border border-[#E8D5CF] bg-[#FFF8F0] px-3 text-sm text-[#49363A] outline-none focus:border-[#B76E79] focus:bg-white focus:ring-2 focus:ring-[#B76E79]/20"
+                      className="h-9.5 w-full rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-sm text-[#111827] outline-none focus:border-[#C9687A] focus:bg-white focus:ring-2 focus:ring-[#C9687A]/20"
                     >
                       <option value="FOOD">Food</option>
                       <option value="DRINK">Drink</option>
                     </select>
                   </label>
-                  <div className="flex h-9.5 items-center justify-center rounded-lg border border-[#D9A0A8] bg-[#F5EBDD] px-3 text-xs font-semibold text-[#92505B]">
+                  <div className="flex h-9.5 items-center justify-center rounded-lg border border-[#F0B8C2] bg-[#FDF2F4] px-3 text-xs font-semibold text-[#A84D5F]">
                     Complimentary · Free for Members
                   </div>
                 </div>
 
                 {/* Food Photo Upload */}
                 <div className="space-y-1.5">
-                  <span className="block text-xs font-medium text-[#49363A]">
+                  <span className="block text-xs font-medium text-[#111827]">
                     Food Photo (JPG, PNG, or WebP · max 5 MB)
                   </span>
                   <input
@@ -1043,21 +1266,21 @@ export function KitchenDashboardView() {
                     className="sr-only"
                   />
                   {menuPhotoPreview ? (
-                    <div className="flex items-center gap-3 rounded-xl border border-[#D9A0A8] bg-[#FFF8F0] p-2.5">
+                    <div className="flex items-center gap-3 rounded-xl border border-[#F0B8C2] bg-[#F8FAFC] p-2.5">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={menuPhotoPreview}
                         alt="New dish preview"
-                        className="h-16 w-16 shrink-0 rounded-lg border border-[#E8D5CF] object-cover"
+                        className="h-16 w-16 shrink-0 rounded-lg border border-[#E5E7EB] object-cover"
                       />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-xs font-semibold text-[#49363A]">
+                        <p className="truncate text-xs font-semibold text-[#111827]">
                           {menuPhotoFile?.name}
                         </p>
                         <button
                           type="button"
                           onClick={() => addPhotoInputRef.current?.click()}
-                          className="mt-1 text-[11px] font-semibold text-[#92505B] hover:underline cursor-pointer"
+                          className="mt-1 text-[11px] font-semibold text-[#A84D5F] hover:underline cursor-pointer"
                         >
                           Change photo
                         </button>
@@ -1071,7 +1294,7 @@ export function KitchenDashboardView() {
                             addPhotoInputRef.current.value = "";
                           }
                         }}
-                        className="rounded-lg p-1.5 text-[#806C6D] hover:bg-[#F5EBDD] hover:text-[#49363A] cursor-pointer"
+                        className="rounded-lg p-1.5 text-[#4B5563] hover:bg-[#FDF2F4] hover:text-[#111827] cursor-pointer"
                       >
                         <X className="h-4 w-4" />
                       </button>
@@ -1080,13 +1303,13 @@ export function KitchenDashboardView() {
                     <button
                       type="button"
                       onClick={() => addPhotoInputRef.current?.click()}
-                      className="flex w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#D9A0A8] bg-[#FFF8F0] px-4 py-5 text-center transition hover:border-[#B76E79] hover:bg-[#F5EBDD]/60 cursor-pointer"
+                      className="flex w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#F0B8C2] bg-[#F8FAFC] px-4 py-5 text-center transition hover:border-[#C9687A] hover:bg-[#FDF2F4]/60 cursor-pointer"
                     >
-                      <ImagePlus className="h-5 w-5 text-[#B76E79]" />
-                      <span className="text-xs font-semibold text-[#49363A]">
+                      <ImagePlus className="h-5 w-5 text-[#C9687A]" />
+                      <span className="text-xs font-semibold text-[#111827]">
                         Click to upload dish photo
                       </span>
-                      <span className="text-[11px] text-[#806C6D]">
+                      <span className="text-[11px] text-[#4B5563]">
                         Members see this photo when ordering food
                       </span>
                     </button>
@@ -1113,7 +1336,7 @@ export function KitchenDashboardView() {
                 Add or update dish photos and toggle stock availability. All items are complimentary.
               </CardDescription>
             </CardHeader>
-            <CardContent className="divide-y divide-[#E8D5CF]/60">
+            <CardContent className="divide-y divide-[#E5E7EB]/60">
               {menuItems.map((item) => (
                 <div
                   key={item.id}
@@ -1128,7 +1351,7 @@ export function KitchenDashboardView() {
                     />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <p className="truncate text-sm font-semibold text-[#49363A]">
+                        <p className="truncate text-sm font-semibold text-[#111827]">
                           {item.name}
                         </p>
                         <StatusBadge
@@ -1136,7 +1359,7 @@ export function KitchenDashboardView() {
                           variant={item.is_available ? "success" : "danger"}
                         />
                       </div>
-                      <p className="mt-0.5 truncate text-xs text-[#806C6D]">
+                      <p className="mt-0.5 truncate text-xs text-[#4B5563]">
                         {item.category === "FOOD" ? "Food" : "Drink"} · Free
                         {item.description ? ` · ${item.description}` : ""}
                       </p>
@@ -1144,7 +1367,7 @@ export function KitchenDashboardView() {
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     <label
-                      className={`inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#D9A0A8] bg-[#FFF8F0] px-2.5 text-xs font-medium text-[#92505B] transition hover:bg-[#F5EBDD] cursor-pointer ${
+                      className={`inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#F0B8C2] bg-[#F8FAFC] px-2.5 text-xs font-medium text-[#A84D5F] transition hover:bg-[#FDF2F4] cursor-pointer ${
                         uploadingPhotoId === item.id ? "opacity-60 pointer-events-none" : ""
                       }`}
                     >
@@ -1191,6 +1414,14 @@ export function KitchenDashboardView() {
         updating={inspectedOrder ? updatingOrderId === inspectedOrder.id : false}
         onClose={() => setInspectedOrder(null)}
         onAdvance={(order) => void advanceOrder(order)}
+      />
+
+      <MenuQrCodeModal
+        open={qrModalOpen}
+        onClose={() => setQrModalOpen(false)}
+        allowTablePicker
+        tableOptions={qrTableOptions}
+        title="Club Food & Drinks QR"
       />
     </main>
   );

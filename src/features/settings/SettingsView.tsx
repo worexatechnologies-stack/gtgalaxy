@@ -266,7 +266,7 @@ function SettingsTabsContent({
       />
 
       {/* Tabs */}
-      <div className="border-b border-[#E8D5CF] overflow-x-auto">
+      <div className="border-b border-[#E5E7EB] overflow-x-auto">
         <div className="flex items-center gap-1 min-w-max">
           {tabs.map((tab) => {
             const Icon = tab.icon;
@@ -279,14 +279,14 @@ function SettingsTabsContent({
                 className={cn(
                   "inline-flex items-center gap-2 border-b-2 px-3.5 py-2.5 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap cursor-pointer",
                   isActive
-                    ? "border-[#B76E79] text-[#92505B] font-semibold"
-                    : "border-transparent text-[#806C6D] hover:border-[#E8C6BE] hover:text-[#49363A]"
+                    ? "border-[#C9687A] text-[#A84D5F] font-semibold"
+                    : "border-transparent text-[#4B5563] hover:border-[#F6D8DD] hover:text-[#111827]"
                 )}
               >
                 <Icon
                   className={cn(
                     "h-4 w-4",
-                    isActive ? "text-[#92505B]" : "text-[#A18B8C]"
+                    isActive ? "text-[#A84D5F]" : "text-[#6B7280]"
                   )}
                 />
                 <span>{tab.label}</span>
@@ -366,7 +366,7 @@ function SettingsTabsContent({
                 setProfileForm((p) => ({ ...p, address: e.target.value }))
               }
             />
-            <div className="flex justify-end border-t border-[#E8D5CF] pt-4">
+            <div className="flex justify-end border-t border-[#E5E7EB] pt-4">
               <Button
                 variant="primary"
                 isLoading={isSavingProfile}
@@ -403,17 +403,17 @@ function SettingsTabsContent({
             />
 
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-              <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border border-[#D9A0A8] bg-[#B76E79] text-white overflow-hidden shadow-xs">
+              <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border border-[#F0B8C2] bg-[#C9687A] text-white overflow-hidden shadow-xs">
                 <ClubLogo iconClassName="h-9 w-9" alt="Club Logo" />
               </div>
 
               <div className="space-y-2 text-xs">
-                <p className="font-semibold text-[#49363A]">
+                <p className="font-semibold text-[#111827]">
                   {logoUrl
                     ? "Custom Club Logo Active"
                     : "Default GT Galaxy Logo Active"}
                 </p>
-                <p className="text-[#806C6D]">
+                <p className="text-[#4B5563]">
                   Saved on the server and synced live to Super Admin, Reception,
                   Kitchen, Member Dashboard, and sign-in pages. PNG, JPG, or
                   WebP up to 3 MB.
@@ -489,12 +489,12 @@ function SettingsTabsContent({
             </div>
 
             <div className="space-y-2.5 text-xs">
-              <label className="flex items-center justify-between rounded-xl border border-[#E8D5CF] p-3.5 cursor-pointer">
+              <label className="flex items-center justify-between rounded-xl border border-[#E5E7EB] p-3.5 cursor-pointer">
                 <div>
-                  <p className="font-semibold text-[#49363A]">
+                  <p className="font-semibold text-[#111827]">
                     Lock Seat During Settlement
                   </p>
-                  <p className="text-[#806C6D]">
+                  <p className="text-[#4B5563]">
                     Prevent unseating until Manager, Chip Runner, and Cashier complete settlement.
                   </p>
                 </div>
@@ -507,16 +507,16 @@ function SettingsTabsContent({
                       lockSeatOnSettlement: e.target.checked,
                     }))
                   }
-                  className="h-4 w-4 accent-[#92505B]"
+                  className="h-4 w-4 accent-[#A84D5F]"
                 />
               </label>
 
-              <label className="flex items-center justify-between rounded-xl border border-[#E8D5CF] p-3.5 cursor-pointer">
+              <label className="flex items-center justify-between rounded-xl border border-[#E5E7EB] p-3.5 cursor-pointer">
                 <div>
-                  <p className="font-semibold text-[#49363A]">
+                  <p className="font-semibold text-[#111827]">
                     Auto-Prompt Dealer Session on Seating
                   </p>
-                  <p className="text-[#806C6D]">
+                  <p className="text-[#4B5563]">
                     Highlight newly seated players on the Dealer station queue.
                   </p>
                 </div>
@@ -529,12 +529,12 @@ function SettingsTabsContent({
                       autoStartDealerSession: e.target.checked,
                     }))
                   }
-                  className="h-4 w-4 accent-[#92505B]"
+                  className="h-4 w-4 accent-[#A84D5F]"
                 />
               </label>
             </div>
 
-            <div className="flex justify-end border-t border-[#E8D5CF] pt-4">
+            <div className="flex justify-end border-t border-[#E5E7EB] pt-4">
               <Button
                 variant="primary"
                 leftIcon={<Save className="h-4 w-4" />}
@@ -588,12 +588,12 @@ function SettingsTabsContent({
               />
             </div>
 
-            <label className="flex items-center justify-between rounded-xl border border-[#E8D5CF] p-3.5 text-xs cursor-pointer">
+            <label className="flex items-center justify-between rounded-xl border border-[#E5E7EB] p-3.5 text-xs cursor-pointer">
               <div>
-                <p className="font-semibold text-[#49363A]">
+                <p className="font-semibold text-[#111827]">
                   Prevent Double Seat Allocation
                 </p>
-                <p className="text-[#806C6D]">
+                <p className="text-[#4B5563]">
                   Block seating a player who already holds an active seat on any table.
                 </p>
               </div>
@@ -606,11 +606,11 @@ function SettingsTabsContent({
                     preventDoubleSeating: e.target.checked,
                   }))
                 }
-                className="h-4 w-4 accent-[#92505B]"
+                className="h-4 w-4 accent-[#A84D5F]"
               />
             </label>
 
-            <div className="flex justify-end border-t border-[#E8D5CF] pt-4">
+            <div className="flex justify-end border-t border-[#E5E7EB] pt-4">
               <Button
                 variant="primary"
                 leftIcon={<Save className="h-4 w-4" />}
@@ -642,13 +642,13 @@ function SettingsTabsContent({
                 return (
                   <div
                     key={denom}
-                    className="rounded-xl border border-[#E8D5CF] p-4 space-y-3"
+                    className="rounded-xl border border-[#E5E7EB] p-4 space-y-3"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-mono text-sm font-bold text-[#92505B]">
+                      <span className="font-mono text-sm font-bold text-[#A84D5F]">
                         {formatINR(denom)}
                       </span>
-                      <label className="inline-flex items-center gap-2 text-xs text-[#806C6D] cursor-pointer">
+                      <label className="inline-flex items-center gap-2 text-xs text-[#4B5563] cursor-pointer">
                         <input
                           type="checkbox"
                           checked={cfg.enabled}
@@ -658,7 +658,7 @@ function SettingsTabsContent({
                               enabled: e.target.checked,
                             })
                           }
-                          className="h-4 w-4 accent-[#92505B]"
+                          className="h-4 w-4 accent-[#A84D5F]"
                         />
                         <span>Enabled</span>
                       </label>
@@ -689,7 +689,7 @@ function SettingsTabsContent({
                 );
               })}
             </div>
-            <p className="text-xs text-[#806C6D]">
+            <p className="text-xs text-[#4B5563]">
               Changes to denomination metadata save automatically to localStorage.
             </p>
           </CardContent>
@@ -728,12 +728,12 @@ function SettingsTabsContent({
             </div>
 
             <div className="space-y-2.5 text-xs">
-              <label className="flex items-center justify-between rounded-xl border border-[#E8D5CF] p-3.5 cursor-pointer">
+              <label className="flex items-center justify-between rounded-xl border border-[#E5E7EB] p-3.5 cursor-pointer">
                 <div>
-                  <p className="font-semibold text-[#49363A]">
+                  <p className="font-semibold text-[#111827]">
                     Enable Toast Alerts
                   </p>
-                  <p className="text-[#806C6D]">
+                  <p className="text-[#4B5563]">
                     Show Sonner toast notifications on workflow state transitions.
                   </p>
                 </div>
@@ -746,16 +746,16 @@ function SettingsTabsContent({
                       enableToastAlerts: e.target.checked,
                     }))
                   }
-                  className="h-4 w-4 accent-[#92505B]"
+                  className="h-4 w-4 accent-[#A84D5F]"
                 />
               </label>
 
-              <label className="flex items-center justify-between rounded-xl border border-[#E8D5CF] p-3.5 cursor-pointer">
+              <label className="flex items-center justify-between rounded-xl border border-[#E5E7EB] p-3.5 cursor-pointer">
                 <div>
-                  <p className="font-semibold text-[#49363A]">
+                  <p className="font-semibold text-[#111827]">
                     Require Confirmation Dialogs
                   </p>
-                  <p className="text-[#806C6D]">
+                  <p className="text-[#4B5563]">
                     Prompt for confirmation on Cashier approvals, KYC rejections, and Settlements.
                   </p>
                 </div>
@@ -768,12 +768,12 @@ function SettingsTabsContent({
                       requireConfirmationDialogs: e.target.checked,
                     }))
                   }
-                  className="h-4 w-4 accent-[#92505B]"
+                  className="h-4 w-4 accent-[#A84D5F]"
                 />
               </label>
             </div>
 
-            <div className="flex justify-end border-t border-[#E8D5CF] pt-4">
+            <div className="flex justify-end border-t border-[#E5E7EB] pt-4">
               <Button
                 variant="primary"
                 leftIcon={<Save className="h-4 w-4" />}

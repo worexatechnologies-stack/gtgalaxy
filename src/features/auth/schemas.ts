@@ -4,7 +4,11 @@ export const loginSchema = z.object({
   identifier: z
     .string()
     .trim()
-    .email("Enter a valid email address"),
+    .min(3, "Enter a valid email or login ID")
+    .refine(
+      (value) => /^[^\s@]+@[^\s@]+$/.test(value),
+      "Enter a valid email or login ID"
+    ),
   password: z
     .string()
     .min(3, "Enter your password"),

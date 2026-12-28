@@ -4,7 +4,8 @@ export type UserRole =
   | "DEALER"
   | "CHIP_RUNNER"
   | "CASHIER"
-  | "KITCHEN_STAFF";
+  | "KITCHEN_STAFF"
+  | "LEADERBOARD";
 
 export type AuthRole = UserRole | "PLAYER";
 

@@ -202,7 +202,7 @@ export function TableDetailsView({ tableId }: { tableId: string }) {
       key: "id",
       header: "Request ID",
       render: (r) => (
-        <span className="font-mono text-xs font-semibold text-[#92505B]">
+        <span className="font-mono text-xs font-semibold text-[#A84D5F]">
           {r.id}
         </span>
       ),
@@ -212,10 +212,10 @@ export function TableDetailsView({ tableId }: { tableId: string }) {
       header: "Player & Seat",
       render: (r) => (
         <div>
-          <p className="text-xs font-semibold text-[#49363A]">
+          <p className="text-xs font-semibold text-[#111827]">
             {r.playerName}
           </p>
-          <p className="font-mono text-[11px] text-[#806C6D]">
+          <p className="font-mono text-[11px] text-[#4B5563]">
             {r.playerId} · Seat {r.seatNumber}
           </p>
         </div>
@@ -225,7 +225,7 @@ export function TableDetailsView({ tableId }: { tableId: string }) {
       key: "denomination",
       header: "Denomination",
       render: (r) => (
-        <span className="font-mono text-xs text-[#49363A]">
+        <span className="font-mono text-xs text-[#111827]">
           {r.quantity} × {formatINR(r.denomination)}
         </span>
       ),
@@ -235,7 +235,7 @@ export function TableDetailsView({ tableId }: { tableId: string }) {
       header: "Total Value",
       align: "right",
       render: (r) => (
-        <span className="font-mono text-xs font-semibold text-[#49363A] tabular-nums">
+        <span className="font-mono text-xs font-semibold text-[#111827] tabular-nums">
           {formatINR(r.totalValue)}
         </span>
       ),
@@ -255,7 +255,7 @@ export function TableDetailsView({ tableId }: { tableId: string }) {
       key: "timestamp",
       header: "Time",
       render: (r) => (
-        <span className="font-mono text-xs text-[#806C6D]">{r.timestamp}</span>
+        <span className="font-mono text-xs text-[#4B5563]">{r.timestamp}</span>
       ),
     },
     {
@@ -263,10 +263,10 @@ export function TableDetailsView({ tableId }: { tableId: string }) {
       header: "Player",
       render: (r) => (
         <div>
-          <p className="text-xs font-semibold text-[#49363A]">
+          <p className="text-xs font-semibold text-[#111827]">
             {r.playerName}
           </p>
-          <p className="font-mono text-[11px] text-[#806C6D]">
+          <p className="font-mono text-[11px] text-[#4B5563]">
             {r.playerId} · Seat {r.seatNumber}
           </p>
         </div>
@@ -284,7 +284,7 @@ export function TableDetailsView({ tableId }: { tableId: string }) {
       key: "notes",
       header: "Notes",
       render: (r) => (
-        <span className="text-xs text-[#806C6D]">{r.notes ?? "—"}</span>
+        <span className="text-xs text-[#4B5563]">{r.notes ?? "—"}</span>
       ),
     },
   ];
@@ -409,7 +409,7 @@ export function TableDetailsView({ tableId }: { tableId: string }) {
           <CardContent className="space-y-4">
             {selectedSeat.status === "AVAILABLE" && (
               <div className="space-y-4">
-                <div className="rounded-xl border border-[#D9A0A8] bg-[#F5EBDD]/70 p-4 text-xs text-[#92505B]">
+                <div className="rounded-xl border border-[#F0B8C2] bg-[#FDF2F4]/70 p-4 text-xs text-[#A84D5F]">
                   <p className="font-semibold">Seat Open for Assignment</p>
                   <p className="mt-1">
                     Seat {selectedSeat.seatNumber} is currently available. Place
@@ -447,21 +447,21 @@ export function TableDetailsView({ tableId }: { tableId: string }) {
 
             {selectedSeat.status === "RESERVED" && (
               <div className="space-y-4 text-xs">
-                <div className="rounded-xl border border-[#E8C6BE] bg-[#FDF2F3]/70 p-4 space-y-2">
-                  <p className="font-semibold text-[#49363A]">
+                <div className="rounded-xl border border-[#F6D8DD] bg-[#FEF2F2]/70 p-4 space-y-2">
+                  <p className="font-semibold text-[#111827]">
                     Reserved for {selectedSeat.playerName}
                   </p>
-                  <p className="font-mono text-[#92505B]">
+                  <p className="font-mono text-[#A84D5F]">
                     {selectedSeat.playerId}{" "}
                     {selectedSeat.playerMobile
                       ? `· ${selectedSeat.playerMobile}`
                       : ""}
                   </p>
-                  <p className="text-[#92505B]">
+                  <p className="text-[#A84D5F]">
                     Hold Window: {selectedSeat.reservedUntil ?? "15 mins hold"}
                   </p>
                   {selectedSeat.notes && (
-                    <p className="text-[#92505B]">{selectedSeat.notes}</p>
+                    <p className="text-[#A84D5F]">{selectedSeat.notes}</p>
                   )}
                 </div>
 
@@ -483,13 +483,13 @@ export function TableDetailsView({ tableId }: { tableId: string }) {
             {(selectedSeat.status === "OCCUPIED" ||
               selectedSeat.status === "SETTLEMENT_PENDING") && (
               <div className="space-y-4 text-xs">
-                <div className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/70 p-4 space-y-2.5">
+                <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/70 p-4 space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <p className="text-sm font-semibold text-[#49363A]">
+                      <p className="text-sm font-semibold text-[#111827]">
                         {selectedSeat.playerName}
                       </p>
-                      <p className="font-mono text-xs text-[#806C6D]">
+                      <p className="font-mono text-xs text-[#4B5563]">
                         {selectedSeat.playerId} ·{" "}
                         {selectedSeat.loyaltyTier ?? "Member"} Tier
                       </p>
@@ -505,36 +505,36 @@ export function TableDetailsView({ tableId }: { tableId: string }) {
                   </div>
 
                   {selectedSeat.playerMobile && (
-                    <p className="flex items-center gap-1.5 text-[#806C6D] font-mono">
-                      <Phone className="h-3.5 w-3.5 text-[#A18B8C]" />
+                    <p className="flex items-center gap-1.5 text-[#4B5563] font-mono">
+                      <Phone className="h-3.5 w-3.5 text-[#6B7280]" />
                       {selectedSeat.playerMobile}
                     </p>
                   )}
 
-                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#E8D5CF]">
+                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#E5E7EB]">
                     <div>
-                      <p className="text-[11px] text-[#806C6D]">Seated Since</p>
-                      <p className="font-mono font-semibold text-[#49363A]">
+                      <p className="text-[11px] text-[#4B5563]">Seated Since</p>
+                      <p className="font-mono font-semibold text-[#111827]">
                         {selectedSeat.seatedAt ?? "Active"}
                       </p>
                     </div>
                     <div>
-                      <p className="text-[11px] text-[#806C6D]">
+                      <p className="text-[11px] text-[#4B5563]">
                         Table Buy-In Total
                       </p>
-                      <p className="font-mono font-semibold text-[#49363A]">
+                      <p className="font-mono font-semibold text-[#111827]">
                         {formatCurrency(selectedSeat.buyInAmount ?? 0)}
                       </p>
                     </div>
                   </div>
 
                   {selectedSeat.notes && (
-                    <p className="text-[#806C6D] pt-1">{selectedSeat.notes}</p>
+                    <p className="text-[#4B5563] pt-1">{selectedSeat.notes}</p>
                   )}
                 </div>
 
-                <div className="rounded-lg border border-[#E8C6BE] bg-[#FDF2F3] p-3 text-[11px] text-[#806C6D] flex items-start gap-2">
-                  <Lock className="h-3.5 w-3.5 shrink-0 text-[#92505B] mt-0.5" />
+                <div className="rounded-lg border border-[#F6D8DD] bg-[#FEF2F2] p-3 text-[11px] text-[#4B5563] flex items-start gap-2">
+                  <Lock className="h-3.5 w-3.5 shrink-0 text-[#A84D5F] mt-0.5" />
                   <span>
                     Direct unseating is disabled. To unseat{" "}
                     <strong>{selectedSeat.playerName}</strong>, complete the{" "}
@@ -545,7 +545,7 @@ export function TableDetailsView({ tableId }: { tableId: string }) {
                 <div className="flex flex-col gap-2">
                   <Button
                     variant="primary"
-                    leftIcon={<Coins className="h-4 w-4 text-[#D9A0A8]" />}
+                    leftIcon={<Coins className="h-4 w-4 text-[#F0B8C2]" />}
                     onClick={() => setChipModalOpen(true)}
                   >
                     Create Chip Request
@@ -590,8 +590,8 @@ export function TableDetailsView({ tableId }: { tableId: string }) {
           emptyDescription="Chip requests created for seated players will appear here."
           toolbar={
             <div className="flex items-center gap-2">
-              <Coins className="h-4 w-4 text-[#92505B]" />
-              <h2 className="text-sm font-semibold text-[#49363A]">
+              <Coins className="h-4 w-4 text-[#A84D5F]" />
+              <h2 className="text-sm font-semibold text-[#111827]">
                 Table Chip Requests ({tableChipRequests.length})
               </h2>
             </div>
@@ -606,8 +606,8 @@ export function TableDetailsView({ tableId }: { tableId: string }) {
           emptyDescription="Seat assignments, reservations, and settlements will appear here."
           toolbar={
             <div className="flex items-center gap-2">
-              <History className="h-4 w-4 text-[#92505B]" />
-              <h2 className="text-sm font-semibold text-[#49363A]">
+              <History className="h-4 w-4 text-[#A84D5F]" />
+              <h2 className="text-sm font-semibold text-[#111827]">
                 Table Seating History ({tableHistory.length})
               </h2>
             </div>

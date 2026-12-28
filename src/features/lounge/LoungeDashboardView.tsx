@@ -302,16 +302,16 @@ export function LoungeDashboardView() {
       {successBanner && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#D9A0A8] bg-[#F5EBDD] px-4 py-3 text-xs text-[#92505B]"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F0B8C2] bg-[#FDF2F4] px-4 py-3 text-xs text-[#A84D5F]"
         >
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#B76E79]" />
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#C9687A]" />
             <span className="font-medium">{successBanner}</span>
           </div>
           <button
             type="button"
             onClick={() => setSuccessBanner(null)}
-            className="font-semibold text-[#92505B] hover:underline cursor-pointer"
+            className="font-semibold text-[#A84D5F] hover:underline cursor-pointer"
           >
             Dismiss
           </button>
@@ -394,7 +394,7 @@ export function LoungeDashboardView() {
         />
       ) : filteredEntries.length === 0 ? (
         <EmptyState
-          icon={<Armchair className="h-5 w-5 text-[#92505B]" />}
+          icon={<Armchair className="h-5 w-5 text-[#A84D5F]" />}
           title={
             insideClubEntries.length === 0
               ? "No players currently inside the club"
@@ -441,7 +441,7 @@ export function LoungeDashboardView() {
                 key={entry.id}
                 className={cn(
                   "flex flex-col justify-between transition-shadow duration-150 hover:shadow-sm",
-                  isWaiting && "border-[#E8D5CF]/90"
+                  isWaiting && "border-[#E5E7EB]/90"
                 )}
               >
                 <CardContent className="space-y-4">
@@ -455,10 +455,10 @@ export function LoungeDashboardView() {
                         rounded="xl"
                       />
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-[#49363A]">
+                        <p className="truncate text-sm font-semibold text-[#111827]">
                           {entry.playerName}
                         </p>
-                        <p className="truncate font-mono text-xs text-[#806C6D]">
+                        <p className="truncate font-mono text-xs text-[#4B5563]">
                           {entry.playerId} · {entry.entryType}
                         </p>
                       </div>
@@ -474,28 +474,28 @@ export function LoungeDashboardView() {
                   </div>
 
                   {/* Entry Time & Waiting Duration */}
-                  <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/70 p-3 text-xs">
+                  <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/70 p-3 text-xs">
                     <div>
-                      <p className="text-[11px] text-[#806C6D]">Entry Time</p>
-                      <p className="mt-0.5 font-mono font-medium text-[#49363A]">
+                      <p className="text-[11px] text-[#4B5563]">Entry Time</p>
+                      <p className="mt-0.5 font-mono font-medium text-[#111827]">
                         {entry.entryDateDisplay}
                       </p>
                     </div>
                     <div>
-                      <p className="text-[11px] text-[#806C6D]">
+                      <p className="text-[11px] text-[#4B5563]">
                         {isWaiting ? "Waiting Duration" : "Table Assignment"}
                       </p>
                       {isWaiting ? (
                         <p
                           className={cn(
                             "mt-0.5 font-mono font-semibold",
-                            waitMins >= 20 ? "text-[#92505B]" : "text-[#49363A]"
+                            waitMins >= 20 ? "text-[#A84D5F]" : "text-[#111827]"
                           )}
                         >
                           {waitLabel}
                         </p>
                       ) : (
-                        <p className="mt-0.5 font-semibold text-[#92505B] truncate">
+                        <p className="mt-0.5 font-semibold text-[#A84D5F] truncate">
                           {entry.assignedTableName} · S{entry.assignedSeatNumber}
                         </p>
                       )}
@@ -504,20 +504,20 @@ export function LoungeDashboardView() {
 
                   <div className="space-y-1 text-xs">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[#806C6D]">Preferred Game</span>
-                      <span className="font-medium text-[#49363A] truncate">
+                      <span className="text-[#4B5563]">Preferred Game</span>
+                      <span className="font-medium text-[#111827] truncate">
                         {entry.preferredGame}
                       </span>
                     </div>
                     {entry.notes && (
-                      <p className="text-[11px] text-[#806C6D] line-clamp-1">
+                      <p className="text-[11px] text-[#4B5563] line-clamp-1">
                         Note: {entry.notes}
                       </p>
                     )}
                   </div>
 
                   {/* Action Buttons */}
-                  <div className="flex flex-wrap items-center gap-2 border-t border-[#F5EBDD] pt-3">
+                  <div className="flex flex-wrap items-center gap-2 border-t border-[#FDF2F4] pt-3">
                     <Button
                       variant="outline"
                       size="sm"

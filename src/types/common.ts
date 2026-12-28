@@ -34,7 +34,8 @@ export interface NavItem {
     | "UserCog"
     | "UserCheck"
     | "Settings"
-    | "Coffee";
+    | "Coffee"
+    | "Trophy";
   section:
     | "Overview"
     | "Front Desk & Floor"

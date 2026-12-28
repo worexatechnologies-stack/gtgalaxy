@@ -9,7 +9,9 @@ export type ChairVisualState =
   | "HOVERED"
   | "SELECTED"
   | "MINE"
+  | "MINE_PENDING"
   | "BOOKED"
+  | "BOOKED_PENDING"
   | "RESERVED"
   | "HELD_BY_ME"
   | "UNAVAILABLE"
@@ -24,6 +26,7 @@ export type FloorChair = {
   holdExpiresAt?: string | null;
   heldByMe?: boolean;
   bookedByMe?: boolean;
+  bookedCheckedIn?: boolean;
   bookedByUserId?: string | null;
   bookedByName?: string | null;
   bookedByPhotoUrl?: string | null;
@@ -40,6 +43,7 @@ export type FloorTable = {
   seats: number;
   active: boolean;
   seatPrice?: number;
+  waitlistCount?: number;
   chairs: FloorChair[];
 };
 
@@ -73,13 +77,15 @@ export type MemberProfileModalData = {
 };
 
 export const CHAIR_STATUS_LABELS: Record<ChairVisualState, string> = {
-  AVAILABLE: "Available",
-  HOVERED: "Available",
+  AVAILABLE: "Empty",
+  HOVERED: "Empty",
   SELECTED: "Selected",
-  MINE: "Your Seat",
-  BOOKED: "Booked",
+  MINE: "Your Seat · Checked-In",
+  MINE_PENDING: "Your Seat · Not Checked-In",
+  BOOKED: "Checked-In",
+  BOOKED_PENDING: "Booked · Not Checked-In",
   RESERVED: "Held",
   HELD_BY_ME: "Held by You",
   UNAVAILABLE: "Unavailable",
-  LOCKED: "Unavailable",
+  LOCKED: "Empty",
 };

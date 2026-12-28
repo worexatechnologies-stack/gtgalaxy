@@ -13,6 +13,7 @@ import {
   Settings,
   ShieldCheck,
   Spade,
+  Trophy,
   UserCog,
   UserCheck,
   Users,
@@ -40,6 +41,7 @@ const iconMap: Record<
   UserCheck,
   Settings,
   Coffee,
+  Trophy,
 };
 
 export function NavIcon({

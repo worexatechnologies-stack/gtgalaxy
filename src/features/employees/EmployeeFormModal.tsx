@@ -10,11 +10,27 @@ export interface StaffAccountRecord {
   fullName: string;
   email: string;
   phone: string;
-  role: "SUPER_ADMIN" | "RECEPTIONIST" | "KITCHEN_STAFF";
+  role: "SUPER_ADMIN" | "RECEPTIONIST" | "KITCHEN_STAFF" | "LEADERBOARD" | "DEALER";
   employeeId: string;
   shift: string;
   createdAt: string;
   updatedAt: string;
+}
+
+type ManagedRole = "RECEPTIONIST" | "KITCHEN_STAFF" | "LEADERBOARD" | "DEALER";
+
+function defaultShiftForRole(role: ManagedRole) {
+  if (role === "KITCHEN_STAFF") return "Kitchen Service";
+  if (role === "LEADERBOARD") return "Rankings";
+  if (role === "DEALER") return "Table Games";
+  return "Front Desk & Check-In";
+}
+
+function roleLabelFor(role: ManagedRole) {
+  if (role === "KITCHEN_STAFF") return "Kitchen";
+  if (role === "LEADERBOARD") return "Leaderboard";
+  if (role === "DEALER") return "Dealer";
+  return "Reception";
 }
 
 function StaffAccountFormBody({
@@ -27,9 +43,15 @@ function StaffAccountFormBody({
   onSaved: () => void;
 }) {
   const isEditing = Boolean(editingEmployee);
-  const [role, setRole] = React.useState<"RECEPTIONIST" | "KITCHEN_STAFF">(
-    editingEmployee?.role === "KITCHEN_STAFF" ? "KITCHEN_STAFF" : "RECEPTIONIST"
-  );
+  const initialRole: ManagedRole =
+    editingEmployee?.role === "KITCHEN_STAFF"
+      ? "KITCHEN_STAFF"
+      : editingEmployee?.role === "LEADERBOARD"
+        ? "LEADERBOARD"
+        : editingEmployee?.role === "DEALER"
+          ? "DEALER"
+          : "RECEPTIONIST";
+  const [role, setRole] = React.useState<ManagedRole>(initialRole);
   const [fullName, setFullName] = React.useState(
     editingEmployee?.fullName ?? ""
   );
@@ -38,20 +60,15 @@ function StaffAccountFormBody({
   const [showPassword, setShowPassword] = React.useState(false);
   const [phone, setPhone] = React.useState(editingEmployee?.phone ?? "");
   const [shift, setShift] = React.useState(
-    editingEmployee?.shift ??
-      (editingEmployee?.role === "KITCHEN_STAFF"
-        ? "Kitchen Service"
-        : "Front Desk & Check-In")
+    editingEmployee?.shift ?? defaultShiftForRole(initialRole)
   );
   const [error, setError] = React.useState("");
   const [busy, setBusy] = React.useState(false);
 
-  const handleRoleChange = (next: "RECEPTIONIST" | "KITCHEN_STAFF") => {
+  const handleRoleChange = (next: ManagedRole) => {
     setRole(next);
     if (!isEditing) {
-      setShift(
-        next === "KITCHEN_STAFF" ? "Kitchen Service" : "Front Desk & Check-In"
-      );
+      setShift(defaultShiftForRole(next));
     }
   };
 
@@ -66,8 +83,8 @@ function StaffAccountFormBody({
       setError("Enter a full name (at least 2 characters).");
       return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setError("Enter a valid login email address.");
+    if (!/^[^\s@]+@[^\s@]+$/.test(cleanEmail)) {
+      setError("Enter a valid login email or ID.");
       return;
     }
     if (!isEditing && password.length < 4) {
@@ -108,7 +125,7 @@ function StaffAccountFormBody({
       toast.success(
         isEditing
           ? `Updated ${cleanEmail}${password ? " and reset password" : ""}.`
-          : `Created ${role === "RECEPTIONIST" ? "Reception" : "Kitchen"} login: ${cleanEmail}.`
+          : `Created ${roleLabelFor(role)} login: ${cleanEmail}.`
       );
       onSaved();
       onClose();
@@ -126,7 +143,7 @@ function StaffAccountFormBody({
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-[#E8C6BE] bg-[#FDF2F3] px-3 py-2 text-xs text-[#92505B]"
+          className="rounded-xl border border-[#F6D8DD] bg-[#FEF2F2] px-3 py-2 text-xs text-[#A84D5F]"
         >
           {error}
         </div>
@@ -137,19 +154,25 @@ function StaffAccountFormBody({
           label="Role"
           required
           value={role}
-          onChange={(e) =>
-            handleRoleChange(e.target.value as "RECEPTIONIST" | "KITCHEN_STAFF")
-          }
+          onChange={(e) => handleRoleChange(e.target.value as ManagedRole)}
           options={[
             { value: "RECEPTIONIST", label: "Reception" },
             { value: "KITCHEN_STAFF", label: "Kitchen Staff" },
+            { value: "DEALER", label: "Dealer" },
+            { value: "LEADERBOARD", label: "Leaderboard" },
           ]}
         />
         <Input
           label="Full Name"
           required
           placeholder={
-            role === "RECEPTIONIST" ? "e.g. Front Desk" : "e.g. Main Kitchen"
+            role === "RECEPTIONIST"
+              ? "e.g. Front Desk"
+              : role === "LEADERBOARD"
+                ? "e.g. Leaderboard Display"
+                : role === "DEALER"
+                  ? "e.g. Club Dealer"
+                  : "e.g. Main Kitchen"
           }
           value={fullName}
           onChange={(e) => setFullName(e.target.value)}
@@ -157,14 +180,18 @@ function StaffAccountFormBody({
       </div>
 
       <Input
-        label="Login Email"
-        type="email"
+        label="Login Email / ID"
+        type="text"
         required
         autoComplete="off"
         placeholder={
           role === "RECEPTIONIST"
-            ? "e.g. reception@club.com"
-            : "e.g. kitchen@club.com"
+            ? "e.g. reception@gtgalaxy.com"
+            : role === "LEADERBOARD"
+              ? "e.g. gtgalaxy@leaderboard"
+              : role === "DEALER"
+                ? "e.g. gtgalaxy@dealer"
+                : "e.g. kitchen@gtgalaxy.com"
         }
         value={email}
         onChange={(e) => setEmail(e.target.value)}
@@ -187,7 +214,7 @@ function StaffAccountFormBody({
             type="button"
             onClick={() => setShowPassword((prev) => !prev)}
             aria-label={showPassword ? "Hide password" : "Show password"}
-            className="cursor-pointer rounded p-1 text-[#806C6D] hover:text-[#92505B]"
+            className="cursor-pointer rounded p-1 text-[#4B5563] hover:text-[#A84D5F]"
           >
             {showPassword ? (
               <EyeOff className="h-4 w-4" />
@@ -214,7 +241,7 @@ function StaffAccountFormBody({
         />
       </div>
 
-      <div className="flex items-center justify-end gap-2 border-t border-[#E8D5CF] pt-4">
+      <div className="flex items-center justify-end gap-2 border-t border-[#E5E7EB] pt-4">
         <Button variant="outline" onClick={onClose} disabled={busy}>
           Cancel
         </Button>
@@ -244,12 +271,12 @@ export function EmployeeFormModal({
       title={
         editingEmployee
           ? `Edit Staff · ${editingEmployee.fullName}`
-          : "Create Reception / Kitchen Login"
+          : "Create Staff Login"
       }
       description={
         editingEmployee
           ? "Update email, role, shift, or set a new password."
-          : "Set an email and password so this Reception or Kitchen staff member can sign in at /login."
+          : "Set a login email and password for Reception, Kitchen, or Leaderboard access at /login."
       }
       size="md"
     >

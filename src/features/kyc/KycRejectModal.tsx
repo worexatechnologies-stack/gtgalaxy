@@ -102,7 +102,7 @@ export function KycRejectModal({
         className="space-y-4"
         noValidate
       >
-        <div className="flex items-start gap-3 rounded-lg border border-[#E8C6BE] bg-[#FDF2F3]/80 p-3 text-xs text-[#92505B]">
+        <div className="flex items-start gap-3 rounded-lg border border-[#F6D8DD] bg-[#FEF2F2]/80 p-3 text-xs text-[#A84D5F]">
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
           <p>
             Rejecting this verification will record the reason in the player&apos;s

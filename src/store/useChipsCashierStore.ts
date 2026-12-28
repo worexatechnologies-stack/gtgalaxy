@@ -1,7 +1,6 @@
 "use client";
 
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
 import type {
   ChipDenomination,
   ChipInventoryItem,
@@ -90,12 +89,10 @@ function generateNextTxId(transactions: ChipWorkflowTransaction[]): string {
   return `CTX-${maxNum + 1}`;
 }
 
-export const useChipsCashierStore = create<ChipsCashierState>()(
-  persist(
-    (set, get) => ({
+export const useChipsCashierStore = create<ChipsCashierState>()((set, get) => ({
       inventory: INITIAL_CHIP_INVENTORY,
       transactions: INITIAL_CHIP_TRANSACTIONS,
-      hasHydrated: false,
+      hasHydrated: true,
       setHasHydrated: (hydrated) => set({ hasHydrated: hydrated }),
 
       createChipRequest: (input) => {
@@ -441,21 +438,4 @@ export const useChipsCashierStore = create<ChipsCashierState>()(
           inventory: INITIAL_CHIP_INVENTORY,
           transactions: INITIAL_CHIP_TRANSACTIONS,
         }),
-    }),
-    {
-      name: "poker-club-chips-cashier-storage",
-      version: 2,
-      migrate: () => ({
-        inventory: INITIAL_CHIP_INVENTORY,
-        transactions: [],
-      }),
-      partialize: (state) => ({
-        inventory: state.inventory,
-        transactions: state.transactions,
-      }),
-      onRehydrateStorage: () => (state) => {
-        state?.setHasHydrated(true);
-      },
-    }
-  )
-);
+    }));

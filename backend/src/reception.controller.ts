@@ -17,6 +17,8 @@ import { PrismaService } from "./prisma.service";
 import { QueueService } from "./queue.service";
 import { RealtimeService } from "./realtime.service";
 import { AuthRequest, cleanPhone, protectAttendanceMutation, Roles, RolesGuard, SessionGuard } from "./security";
+import { promoteNextWaitlistForChair, type WaitlistPromotionResult } from "./waitlist";
+import { indiaWeekBounds, indiaWeekStartKey, playingSeconds } from "./attendance";
 
 const RECEPTION_CACHE_KEY = "reception:bookings";
 
@@ -128,7 +130,7 @@ export class ReceptionController {
         mobileNumber: u.phone ? `+91 ${u.phone}` : "",
         email: app?.email || u.email || "",
         dateOfBirth: "",
-        address: app?.address || "",
+        address: canViewDocuments ? app?.address || "" : "",
         profilePhotoUrl: u.profilePhotoUrl ?? null,
         kycStatus,
         playerStatus,
@@ -326,6 +328,7 @@ export class ReceptionController {
         bookings: data.bookings.map((b) => ({
           ...b,
           panNumber: "",
+          address: "",
           documents: [],
         })),
       };
@@ -440,6 +443,70 @@ export class ReceptionController {
         }),
       ]);
 
+    const now = new Date();
+    const weekBounds = indiaWeekBounds(indiaWeekStartKey(now), now);
+    const activeUserIds = Array.from(
+      new Set([
+        ...seatBookings.map((b) => b.userId),
+        ...legacyRequests.map((r) => r.userId),
+      ])
+    );
+
+    const [weekSeatSessions, weekLegacySessions] = activeUserIds.length
+      ? await Promise.all([
+          this.prisma.seatBooking.findMany({
+            where: {
+              userId: { in: activeUserIds },
+              checkedInAt: { lt: weekBounds.end },
+              checkedOutAt: { not: null, gt: weekBounds.start },
+            },
+            select: {
+              id: true,
+              userId: true,
+              checkedInAt: true,
+              checkedOutAt: true,
+              breaks: { select: { startedAt: true, endedAt: true } },
+            },
+          }),
+          this.prisma.tableRequest.findMany({
+            where: {
+              userId: { in: activeUserIds },
+              checkedInAt: { lt: weekBounds.end },
+              checkedOutAt: { not: null, gt: weekBounds.start },
+            },
+            select: {
+              id: true,
+              userId: true,
+              checkedInAt: true,
+              checkedOutAt: true,
+              breaks: { select: { startedAt: true, endedAt: true } },
+            },
+          }),
+        ])
+      : [[], []];
+
+    const completedSessionsByUser = new Map<
+      string,
+      Array<{ id: string; seconds: number }>
+    >();
+    for (const s of [...weekSeatSessions, ...weekLegacySessions]) {
+      const secs = playingSeconds(
+        s.checkedInAt,
+        s.checkedOutAt,
+        s.breaks,
+        now,
+        weekBounds
+      );
+      const list = completedSessionsByUser.get(s.userId) ?? [];
+      list.push({ id: s.id, seconds: secs });
+      completedSessionsByUser.set(s.userId, list);
+    }
+
+    const priorWeekSecondsFor = (userId: string, excludeId: string) =>
+      (completedSessionsByUser.get(userId) ?? [])
+        .filter((s) => s.id !== excludeId)
+        .reduce((sum, s) => sum + s.seconds, 0);
+
     const ordersById = new Map(recentOrders.map((o) => [o.id, o]));
     const ordersByUser = new Map<string, typeof recentOrders>();
     for (const order of recentOrders) {
@@ -494,6 +561,8 @@ export class ReceptionController {
         checkedInByName: b.checkInActor?.fullName ?? null,
         checkedOutAt: b.checkedOutAt?.toISOString() ?? null,
         checkedOutByName: b.checkOutActor?.fullName ?? null,
+        priorWeekPlayingSeconds: priorWeekSecondsFor(b.userId, b.id),
+        weekStartsAt: weekBounds.start.toISOString(),
         breaks: b.breaks.map((pause) => ({
           id: pause.id,
           startedAt: pause.startedAt.toISOString(),
@@ -553,6 +622,8 @@ export class ReceptionController {
         checkedInByName: req.checkInActor?.fullName ?? null,
         checkedOutAt: req.checkedOutAt?.toISOString() ?? null,
         checkedOutByName: req.checkOutActor?.fullName ?? null,
+        priorWeekPlayingSeconds: priorWeekSecondsFor(req.userId, req.id),
+        weekStartsAt: weekBounds.start.toISOString(),
         breaks: req.breaks.map((pause) => ({
           id: pause.id,
           startedAt: pause.startedAt.toISOString(),
@@ -651,15 +722,46 @@ export class ReceptionController {
           `This guest was already checked in at ${seatBooking.checkedInAt.toLocaleTimeString()}.`
         );
       }
-      const updated = await this.prisma.seatBooking.updateMany({
-        where: { id, checkedInAt: null, checkedOutAt: null },
-        data: { checkedInAt: now, checkedInBy: request.user.id },
+
+      await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${seatBooking.userId}::uuid FOR UPDATE`;
+
+        const [activeSeatSession, activeLegacySession] = await Promise.all([
+          tx.seatBooking.findFirst({
+            where: {
+              userId: seatBooking.userId,
+              checkedInAt: { not: null },
+              checkedOutAt: null,
+              id: { not: id },
+            },
+            select: { id: true, tableLabel: true },
+          }),
+          tx.tableRequest.findFirst({
+            where: {
+              userId: seatBooking.userId,
+              status: "APPROVED",
+              checkedInAt: { not: null },
+              checkedOutAt: null,
+            },
+            select: { id: true, tableLabel: true },
+          }),
+        ]);
+        if (activeSeatSession || activeLegacySession) {
+          throw new ConflictException(
+            "This member is already checked in and playing. Check them out before starting a new session."
+          );
+        }
+
+        const updated = await tx.seatBooking.updateMany({
+          where: { id, checkedInAt: null, checkedOutAt: null },
+          data: { checkedInAt: now, checkedInBy: request.user.id },
+        });
+        if (!updated.count) {
+          throw new ConflictException(
+            "Another receptionist already checked in this guest."
+          );
+        }
       });
-      if (!updated.count) {
-        throw new ConflictException(
-          "Another receptionist already checked in this guest."
-        );
-      }
 
       await this.cache.del(RECEPTION_CACHE_KEY, "floor:plan");
       this.realtime.publish("checkin.updated");
@@ -706,15 +808,46 @@ export class ReceptionController {
         `This guest was already checked in at ${legacy.checkedInAt.toLocaleTimeString()}.`
       );
     }
-    const updatedLegacy = await this.prisma.tableRequest.updateMany({
-      where: { id, status: "APPROVED", checkedInAt: null, checkedOutAt: null },
-      data: { checkedInAt: now, checkedInBy: request.user.id },
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${legacy.userId}::uuid FOR UPDATE`;
+
+      const [activeSeatSession, activeLegacySession] = await Promise.all([
+        tx.seatBooking.findFirst({
+          where: {
+            userId: legacy.userId,
+            checkedInAt: { not: null },
+            checkedOutAt: null,
+          },
+          select: { id: true, tableLabel: true },
+        }),
+        tx.tableRequest.findFirst({
+          where: {
+            userId: legacy.userId,
+            status: "APPROVED",
+            checkedInAt: { not: null },
+            checkedOutAt: null,
+            id: { not: id },
+          },
+          select: { id: true, tableLabel: true },
+        }),
+      ]);
+      if (activeSeatSession || activeLegacySession) {
+        throw new ConflictException(
+          "This member is already checked in and playing. Check them out before starting a new session."
+        );
+      }
+
+      const updatedLegacy = await tx.tableRequest.updateMany({
+        where: { id, status: "APPROVED", checkedInAt: null, checkedOutAt: null },
+        data: { checkedInAt: now, checkedInBy: request.user.id },
+      });
+      if (!updatedLegacy.count) {
+        throw new ConflictException(
+          "Another receptionist already checked in this guest."
+        );
+      }
     });
-    if (!updatedLegacy.count) {
-      throw new ConflictException(
-        "Another receptionist already checked in this guest."
-      );
-    }
 
     await this.cache.del(RECEPTION_CACHE_KEY);
     this.realtime.publish("checkin.updated");
@@ -789,10 +922,28 @@ export class ReceptionController {
           },
         });
 
+        const activeChairs = seatBooking.chairs.filter((c) => c.activeKey !== null);
+        const chairsToPromote = activeChairs.length ? activeChairs : seatBooking.chairs;
+
         await tx.seatBookingChair.updateMany({
           where: { bookingId: id, activeKey: { not: null } },
           data: { activeKey: null },
         });
+
+        const promoted: WaitlistPromotionResult[] = [];
+        for (const chair of chairsToPromote) {
+          const next = await promoteNextWaitlistForChair(tx, {
+            tableId: seatBooking.tableId,
+            chairId: chair.chairId,
+            chairLabel: chair.chairLabel,
+            zone: seatBooking.zone,
+            tableLabel: seatBooking.tableLabel,
+            actorId: request.user.id,
+            actorName: request.user.fullName || "Receptionist",
+            now,
+          });
+          if (next) promoted.push(next);
+        }
 
         const chairLabels = seatBooking.chairs.map((c) => c.chairLabel);
         return {
@@ -804,6 +955,7 @@ export class ReceptionController {
             ? `${seatBooking.zone} · ${seatBooking.tableLabel} (${chairLabels.join(", ")})`
             : `${seatBooking.zone} · ${seatBooking.tableLabel}`,
           chairs: chairLabels,
+          promotedWaitlist: promoted,
         };
       }
 
@@ -852,6 +1004,7 @@ export class ReceptionController {
         memberName: legacy.user.fullName || "Club Member",
         tableLabel: legacy.tableLabel,
         chairs: [] as string[],
+        promotedWaitlist: [] as WaitlistPromotionResult[],
       };
     });
 
@@ -866,6 +1019,7 @@ export class ReceptionController {
     this.realtime.publish("attendance.updated");
     this.realtime.publish("booking.updated");
     this.realtime.publish("seat.updated");
+    this.realtime.publish("waitlist.updated");
     this.realtime.publish("table.requests.updated");
     this.realtime.publish("club.tables.updated");
 
@@ -884,6 +1038,7 @@ export class ReceptionController {
       checkedOutAt: now.toISOString(),
       checkedOutByName: request.user.fullName || "Receptionist",
       releasedChairs: outcome.chairs,
+      promotedWaitlist: outcome.promotedWaitlist,
     };
   }
 }

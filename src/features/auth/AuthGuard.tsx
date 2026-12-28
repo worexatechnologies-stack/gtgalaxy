@@ -14,12 +14,18 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   const hasHydrated = useAuthStore((state) => state.hasHydrated);
   const initializeSession = useAuthStore((state) => state.initializeSession);
   const lastBlockedPath = React.useRef<string | null>(null);
-  const publicPath = pathname === "/" || pathname === "/login" || pathname === "/member-login" || pathname === "/reset-password";
+  const publicPath =
+    pathname === "/" ||
+    pathname === "/login" ||
+    pathname === "/member-login" ||
+    pathname === "/reset-password" ||
+    pathname === "/menu";
+  const isMenuPath = pathname === "/menu";
   const memberPath = pathname === "/member-kyc" || pathname === "/member-dashboard";
 
   React.useEffect(() => { void initializeSession(); }, [initializeSession]);
   React.useEffect(() => {
-    if (!hasHydrated || pathname === "/") return;
+    if (!hasHydrated || pathname === "/" || isMenuPath) return;
     if (!user) {
       if (!publicPath) router.replace(memberPath ? "/member-login" : "/login");
       return;
@@ -38,9 +44,9 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
       if (lastBlockedPath.current !== pathname) { lastBlockedPath.current = pathname; toast.error(`Access restricted: ${user.roleLabel} cannot open this page.`); }
       router.replace(getDefaultRouteForRole(user.role));
     }
-  }, [hasHydrated, memberPath, pathname, publicPath, router, user]);
+  }, [hasHydrated, isMenuPath, memberPath, pathname, publicPath, router, user]);
 
-  if (pathname === "/") return <>{children}</>;
+  if (pathname === "/" || isMenuPath) return <>{children}</>;
   if (!hasHydrated) return <LoadingState title="Opening GT Galaxy" description="Checking your account session..." className="m-8" />;
   if (publicPath && (!user || pathname === "/reset-password")) return <>{children}</>;
   if (!user) return <LoadingState title="Opening sign in" description="Redirecting to your sign-in page..." className="m-8" />;

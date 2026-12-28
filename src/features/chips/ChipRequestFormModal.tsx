@@ -268,12 +268,12 @@ function ChipRequestFormBody({
       </div>
 
       {/* Live Total Value Summary Box */}
-      <div className="flex items-center justify-between rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/70 px-4 py-3">
-        <div className="flex items-center gap-2.5 text-xs text-[#49363A]">
-          <Coins className="h-4.5 w-4.5 text-[#92505B]" />
+      <div className="flex items-center justify-between rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/70 px-4 py-3">
+        <div className="flex items-center gap-2.5 text-xs text-[#111827]">
+          <Coins className="h-4.5 w-4.5 text-[#A84D5F]" />
           <span>Calculated Total Chip Value</span>
         </div>
-        <span className="font-mono text-lg font-bold text-[#92505B] tabular-nums">
+        <span className="font-mono text-lg font-bold text-[#A84D5F] tabular-nums">
           {formatINR(totalValue)}
         </span>
       </div>
@@ -284,7 +284,7 @@ function ChipRequestFormBody({
         {...register("notes")}
       />
 
-      <div className="flex items-center justify-end gap-2.5 border-t border-[#E8D5CF] pt-4">
+      <div className="flex items-center justify-end gap-2.5 border-t border-[#E5E7EB] pt-4">
         <Button variant="outline" onClick={onClose} disabled={isSubmitting}>
           Cancel
         </Button>

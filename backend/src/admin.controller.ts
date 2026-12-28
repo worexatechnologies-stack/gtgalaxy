@@ -53,7 +53,7 @@ function hasValidImageMagic(buffer: Buffer, mimeType: string) {
   }
   return false;
 }
-const MANAGED_STAFF_ROLES = ["RECEPTIONIST", "KITCHEN_STAFF"] as const;
+const MANAGED_STAFF_ROLES = ["RECEPTIONIST", "KITCHEN_STAFF", "LEADERBOARD", "DEALER"] as const;
 type ManagedStaffRole = (typeof MANAGED_STAFF_ROLES)[number];
 
 const STAFF_SELECT = {
@@ -69,7 +69,7 @@ const STAFF_SELECT = {
 } as const;
 
 function isValidEmail(email: string) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  return /^[^\s@]+@[^\s@]+$/.test(email);
 }
 
 @Controller("api/admin")
@@ -97,7 +97,7 @@ export class AdminController {
   async listStaff() {
     const rows = await this.prisma.user.findMany({
       where: {
-        role: { in: ["SUPER_ADMIN", "RECEPTIONIST", "KITCHEN_STAFF"] },
+        role: { in: ["SUPER_ADMIN", "RECEPTIONIST", "KITCHEN_STAFF", "LEADERBOARD", "DEALER"] },
       },
       select: STAFF_SELECT,
       orderBy: [{ role: "asc" }, { createdAt: "desc" }],
@@ -136,19 +136,25 @@ export class AdminController {
     const phone = body.phone?.trim().replace(/\D/g, "").slice(-10) || null;
     const shift =
       body.shift?.trim() ||
-      (role === "RECEPTIONIST" ? "Front Desk & Check-In" : "Kitchen Service");
+      (role === "RECEPTIONIST"
+        ? "Front Desk & Check-In"
+        : role === "LEADERBOARD"
+          ? "Rankings"
+          : role === "DEALER"
+            ? "Table Games"
+            : "Kitchen Service");
 
     if (fullName.length < 2) {
       throw new BadRequestException("Enter a full name (at least 2 characters).");
     }
     if (!isValidEmail(email)) {
-      throw new BadRequestException("Enter a valid email address.");
+      throw new BadRequestException("Enter a valid login email or ID.");
     }
     if (password.length < 4 || password.length > 128) {
       throw new BadRequestException("Password must be between 4 and 128 characters.");
     }
     if (!MANAGED_STAFF_ROLES.includes(role)) {
-      throw new BadRequestException("Role must be Receptionist or Kitchen Staff.");
+      throw new BadRequestException("Role must be Receptionist, Kitchen Staff, Leaderboard, or Dealer.");
     }
 
     const existingEmail = await this.prisma.user.findUnique({ where: { email } });
@@ -163,7 +169,15 @@ export class AdminController {
     }
 
     const count = await this.prisma.user.count({ where: { role } });
-    const employeeId = `${role === "RECEPTIONIST" ? "REC" : "KIT"}-${String(count + 1).padStart(3, "0")}`;
+    const prefix =
+      role === "RECEPTIONIST"
+        ? "REC"
+        : role === "LEADERBOARD"
+          ? "LB"
+          : role === "DEALER"
+            ? "DLR"
+            : "KIT";
+    const employeeId = `${prefix}-${String(count + 1).padStart(3, "0")}`;
     const passwordHash = await hashPassword(password);
 
     const created = await this.prisma.user.create({
@@ -233,7 +247,7 @@ export class AdminController {
     if (body.email !== undefined) {
       const email = body.email.trim().toLowerCase();
       if (!isValidEmail(email)) {
-        throw new BadRequestException("Enter a valid email address.");
+        throw new BadRequestException("Enter a valid login email or ID.");
       }
       if (email !== existing.email) {
         const conflict = await this.prisma.user.findUnique({ where: { email } });
@@ -247,7 +261,7 @@ export class AdminController {
     if (body.role !== undefined) {
       const role = body.role.trim().toUpperCase() as ManagedStaffRole;
       if (!MANAGED_STAFF_ROLES.includes(role)) {
-        throw new BadRequestException("Role must be Receptionist or Kitchen Staff.");
+        throw new BadRequestException("Role must be Receptionist, Kitchen Staff, or Leaderboard.");
       }
       data.role = role;
     }

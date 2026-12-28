@@ -13,6 +13,7 @@ import { PublicController } from "./public.controller";
 import { ReceptionController } from "./reception.controller";
 import { BookingsController } from "./bookings.controller";
 import { AttendanceController } from "./attendance.controller";
+import { TokensController } from "./tokens.controller";
 import { RolesGuard, SessionGuard } from "./security";
 import { RealtimeService } from "./realtime.service";
 import { CacheService } from "./cache.service";
@@ -28,7 +29,7 @@ function sessionSecret() {
 
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true, envFilePath: [".env"] }), JwtModule.register({ global: true, secret: sessionSecret(), signOptions: { algorithm: "HS256" } })],
-  controllers: [AuthController, MemberController, AdminController, TablesController, OrdersController, HealthController, PublicController, ReceptionController, BookingsController, AttendanceController],
+  controllers: [AuthController, MemberController, AdminController, TablesController, OrdersController, HealthController, PublicController, ReceptionController, BookingsController, AttendanceController, TokensController],
   providers: [PrismaService, AuthService, SessionGuard, RolesGuard, RealtimeService, CacheService, QueueService, SeatHoldService],
 })
 export class AppModule {}

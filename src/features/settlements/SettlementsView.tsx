@@ -104,10 +104,10 @@ export function SettlementsView() {
       header: "Player",
       render: (r) => (
         <div>
-          <p className="text-xs font-semibold text-[#49363A]">
+          <p className="text-xs font-semibold text-[#111827]">
             {r.playerName}
           </p>
-          <p className="font-mono text-[11px] text-[#806C6D]">
+          <p className="font-mono text-[11px] text-[#4B5563]">
             {r.playerId} · {r.id}
           </p>
         </div>
@@ -118,10 +118,10 @@ export function SettlementsView() {
       header: "Table & Seat",
       render: (r) => (
         <div>
-          <p className="text-xs font-medium text-[#49363A]">
+          <p className="text-xs font-medium text-[#111827]">
             Table #{r.tableNumber} · Seat {r.seatNumber}
           </p>
-          <p className="text-[11px] text-[#806C6D]">{r.tableName}</p>
+          <p className="text-[11px] text-[#4B5563]">{r.tableName}</p>
         </div>
       ),
     },
@@ -131,10 +131,10 @@ export function SettlementsView() {
       align: "right",
       render: (r) => (
         <div className="text-right tabular-nums">
-          <p className="font-mono text-xs font-medium text-[#49363A]">
+          <p className="font-mono text-xs font-medium text-[#111827]">
             {formatINR(r.originalChipIssuance)}
           </p>
-          <p className="font-mono text-[11px] text-[#806C6D]">
+          <p className="font-mono text-[11px] text-[#4B5563]">
             +{formatINR(r.additionalChipTransactionsTotal)} ({r.additionalChipTransactionsCount})
           </p>
         </div>
@@ -145,7 +145,7 @@ export function SettlementsView() {
       header: "Returned Count",
       align: "center",
       render: (r) => (
-        <span className="font-mono text-xs font-semibold text-[#49363A] tabular-nums">
+        <span className="font-mono text-xs font-semibold text-[#111827] tabular-nums">
           {r.returnedChipCountTotal} chips
         </span>
       ),
@@ -187,7 +187,7 @@ export function SettlementsView() {
       header: "Final Value",
       align: "right",
       render: (r) => (
-        <span className="font-mono text-xs font-bold text-[#92505B] tabular-nums">
+        <span className="font-mono text-xs font-bold text-[#A84D5F] tabular-nums">
           {formatINR(r.finalChipValue)}
         </span>
       ),
@@ -306,8 +306,8 @@ export function SettlementsView() {
           className={cn(
             "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
             statusFilter === "ALL"
-              ? "border-[#92505B] bg-[#92505B] text-white"
-              : "border-[#E8C6BE] bg-[#FDF2F3] text-[#806C6D] hover:bg-[#F5EBDD]"
+              ? "border-[#A84D5F] bg-[#A84D5F] text-white"
+              : "border-[#F6D8DD] bg-[#FEF2F2] text-[#4B5563] hover:bg-[#FDF2F4]"
           )}
         >
           <span>All</span>
@@ -329,8 +329,8 @@ export function SettlementsView() {
               className={cn(
                 "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
                 isActive
-                  ? "border-[#92505B] bg-[#92505B] text-white"
-                  : "border-[#E8C6BE] bg-[#FDF2F3] text-[#806C6D] hover:bg-[#F5EBDD]"
+                  ? "border-[#A84D5F] bg-[#A84D5F] text-white"
+                  : "border-[#F6D8DD] bg-[#FEF2F2] text-[#4B5563] hover:bg-[#FDF2F4]"
               )}
             >
               <span>{meta.label}</span>
@@ -364,10 +364,10 @@ export function SettlementsView() {
         toolbar={
           <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="text-sm font-semibold text-[#49363A]">
+              <h2 className="text-sm font-semibold text-[#111827]">
                 Settlement Queue & Ledger ({filtered.length})
               </h2>
-              <p className="text-xs text-[#806C6D]">
+              <p className="text-xs text-[#4B5563]">
                 Click Process on any settlement to advance verification, approval,
                 handover, and automatic unseating
               </p>

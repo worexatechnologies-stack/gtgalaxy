@@ -44,8 +44,8 @@ export function ResetPasswordView() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#FFF8F0] px-4 py-8">
-      <section className="w-full max-w-md rounded-2xl border border-[#E8D5CF] bg-[#FFFCF8] p-6 shadow-[0_14px_34px_-10px_rgba(146,80,91,0.14)] sm:p-8">
+    <div className="flex min-h-screen items-center justify-center bg-white px-4 py-8">
+      <section className="w-full max-w-md rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-[0_14px_34px_-10px_rgba(15,23,42,0.14)] sm:p-8">
         <Link href="/login?tab=staff" className="mb-6 inline-flex">
           <Button
             variant="outline"
@@ -55,20 +55,20 @@ export function ResetPasswordView() {
             Staff Sign In
           </Button>
         </Link>
-        <div className="mb-6 flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl border border-[#D9A0A8] bg-[#B76E79] text-white">
+        <div className="mb-6 flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl border border-[#F0B8C2] bg-[#C9687A] text-white">
           <ClubLogo iconClassName="h-5 w-5" />
         </div>
-        <h1 className="text-xl font-semibold text-[#49363A]">
+        <h1 className="text-xl font-semibold text-[#111827]">
           Choose a new password
         </h1>
-        <p className="mt-1 text-sm text-[#806C6D]">
+        <p className="mt-1 text-sm text-[#4B5563]">
           Use at least 8 characters for your staff account.
         </p>
 
         {error && (
           <p
             role="alert"
-            className="mt-4 rounded-lg border border-[#E8C6BE] bg-[#FDF2F3] px-3 py-2 text-xs text-[#92505B]"
+            className="mt-4 rounded-lg border border-[#F6D8DD] bg-[#FEF2F2] px-3 py-2 text-xs text-[#A84D5F]"
           >
             {error}
           </p>

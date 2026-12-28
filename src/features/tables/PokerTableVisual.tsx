@@ -72,7 +72,7 @@ export function PokerTableVisual({
           "flex flex-col items-center justify-center rounded-xl border px-2.5 py-2 text-center shadow-sm transition-all cursor-pointer",
           compact ? "w-full" : "w-32",
           meta.nodeClasses,
-          isSelected && "ring-2 ring-[#B76E79] ring-offset-2"
+          isSelected && "ring-2 ring-[#C9687A] ring-offset-2"
         )}
       >
         <div className="flex w-full items-center justify-between gap-1 text-[10px] font-semibold">
@@ -80,8 +80,8 @@ export function PokerTableVisual({
             className={cn(
               "rounded px-1.5 py-0.5 font-mono",
               status === "OCCUPIED"
-                ? "bg-[#92505B] text-[#D9A0A8]"
-                : "bg-[#F5EBDD] text-[#49363A]"
+                ? "bg-[#A84D5F] text-[#F0B8C2]"
+                : "bg-[#FDF2F4] text-[#111827]"
             )}
           >
             S{seatNum}
@@ -89,10 +89,10 @@ export function PokerTableVisual({
           <span
             className={cn(
               "h-2 w-2 rounded-full shrink-0",
-              status === "AVAILABLE" && "bg-[#B76E79]",
-              status === "RESERVED" && "bg-[#B76E79]",
-              status === "OCCUPIED" && "bg-[#D9A0A8]",
-              status === "SETTLEMENT_PENDING" && "bg-[#B76E79]"
+              status === "AVAILABLE" && "bg-[#C9687A]",
+              status === "RESERVED" && "bg-[#C9687A]",
+              status === "OCCUPIED" && "bg-[#F0B8C2]",
+              status === "SETTLEMENT_PENDING" && "bg-[#C9687A]"
             )}
           />
         </div>
@@ -100,7 +100,7 @@ export function PokerTableVisual({
         <p
           className={cn(
             "mt-1 w-full truncate text-xs font-semibold",
-            status === "OCCUPIED" ? "text-white" : "text-[#49363A]"
+            status === "OCCUPIED" ? "text-white" : "text-[#111827]"
           )}
         >
           {seat?.playerName ?? "Open Seat"}
@@ -109,7 +109,7 @@ export function PokerTableVisual({
         <p
           className={cn(
             "w-full truncate text-[10px]",
-            status === "OCCUPIED" ? "text-[#E8C6BE]" : "text-[#806C6D]"
+            status === "OCCUPIED" ? "text-[#F6D8DD]" : "text-[#4B5563]"
           )}
         >
           {seat?.playerId ? `${seat.playerId}` : meta.label}
@@ -123,32 +123,32 @@ export function PokerTableVisual({
       {/* Desktop / Tablet Oval Poker Table Layout */}
       <div className="hidden md:block relative mx-auto h-[460px] w-full max-w-[780px] select-none">
         {/* Outer Table Rail */}
-        <div className="absolute inset-x-12 inset-y-12 rounded-[999px] border-8 border-[#92505B] bg-[#92505B] shadow-lg ring-2 ring-[#B76E79]/40">
+        <div className="absolute inset-x-12 inset-y-12 rounded-[999px] border-8 border-[#A84D5F] bg-[#A84D5F] shadow-lg ring-2 ring-[#C9687A]/40">
           {/* Inner Betting Line */}
-          <div className="absolute inset-5 rounded-[999px] border border-[#D9A0A8]/35" />
+          <div className="absolute inset-5 rounded-[999px] border border-[#F0B8C2]/35" />
 
           {/* Center Felt Summary */}
           <div className="absolute inset-0 flex flex-col items-center justify-center px-10 text-center">
-            <span className="rounded-full border border-[#D9A0A8]/40 bg-[#49363A]/50 px-3 py-0.5 font-mono text-[11px] font-semibold text-[#D9A0A8]">
+            <span className="rounded-full border border-[#F0B8C2]/40 bg-[#111827]/50 px-3 py-0.5 font-mono text-[11px] font-semibold text-[#F0B8C2]">
               Table #{table.tableNumber} · {table.pitArea}
             </span>
             <h3 className="mt-2 text-lg font-semibold tracking-tight text-white">
               {table.tableName}
             </h3>
-            <p className="text-xs text-[#E8C6BE]/85">
+            <p className="text-xs text-[#F6D8DD]/85">
               {table.gameType} ·{" "}
               <span className="font-mono font-semibold text-white">
                 {table.stakes}
               </span>
             </p>
-            <div className="mt-3 flex items-center gap-3 rounded-lg border border-white/15 bg-[#49363A]/45 px-3.5 py-1.5 text-[11px] text-[#E8D5CF] tabular-nums">
+            <div className="mt-3 flex items-center gap-3 rounded-lg border border-white/15 bg-[#111827]/45 px-3.5 py-1.5 text-[11px] text-[#E5E7EB] tabular-nums">
               <span>
                 Occupied: <strong className="text-white">{occupiedCount}</strong>
               </span>
               <span className="text-white/30">|</span>
               <span>
                 Available:{" "}
-                <strong className="text-[#D9A0A8]">{availableCount}</strong>
+                <strong className="text-[#F0B8C2]">{availableCount}</strong>
               </span>
               <span className="text-white/30">|</span>
               <span>
@@ -161,11 +161,11 @@ export function PokerTableVisual({
         {/* Dealer Position (Top Center) */}
         <div
           style={{ left: "50%", top: "6%" }}
-          className="absolute -translate-x-1/2 -translate-y-1/2 z-10 flex items-center gap-2 rounded-xl border border-[#D9A0A8] bg-[#49363A] px-3.5 py-2 text-white shadow-md"
+          className="absolute -translate-x-1/2 -translate-y-1/2 z-10 flex items-center gap-2 rounded-xl border border-[#F0B8C2] bg-[#111827] px-3.5 py-2 text-white shadow-md"
         >
-          <Spade className="h-4 w-4 text-[#D9A0A8] shrink-0" />
+          <Spade className="h-4 w-4 text-[#F0B8C2] shrink-0" />
           <div className="leading-tight">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-[#D9A0A8]">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-[#F0B8C2]">
               Dealer
             </p>
             <p className="text-xs font-medium whitespace-nowrap">
@@ -191,19 +191,19 @@ export function PokerTableVisual({
 
       {/* Mobile Compact Felt Header + Seat Grid */}
       <div className="md:hidden space-y-3">
-        <div className="rounded-xl border border-[#92505B] bg-[#92505B] p-4 text-white">
+        <div className="rounded-xl border border-[#A84D5F] bg-[#A84D5F] p-4 text-white">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <p className="font-mono text-[11px] font-semibold text-[#D9A0A8]">
+              <p className="font-mono text-[11px] font-semibold text-[#F0B8C2]">
                 Table #{table.tableNumber} · {table.pitArea}
               </p>
               <p className="text-sm font-semibold">{table.tableName}</p>
             </div>
-            <span className="rounded-lg bg-[#49363A]/60 px-2.5 py-1 text-xs font-mono">
+            <span className="rounded-lg bg-[#111827]/60 px-2.5 py-1 text-xs font-mono">
               {table.stakes}
             </span>
           </div>
-          <p className="mt-2 text-xs text-[#E8C6BE]/80">
+          <p className="mt-2 text-xs text-[#F6D8DD]/80">
             Dealer: {table.dealerName} · {occupiedCount}/{table.maxSeats} occupied
           </p>
         </div>
@@ -214,7 +214,7 @@ export function PokerTableVisual({
       </div>
 
       {/* Seat Status Legend */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/70 px-4 py-2.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/70 px-4 py-2.5 text-xs">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-1.5">
             <StatusBadge
@@ -242,7 +242,7 @@ export function PokerTableVisual({
           </div>
         </div>
 
-        <span className="flex items-center gap-1 text-[11px] text-[#806C6D]">
+        <span className="flex items-center gap-1 text-[11px] text-[#4B5563]">
           <User className="h-3.5 w-3.5" />
           Click any seat to inspect or manage
         </span>

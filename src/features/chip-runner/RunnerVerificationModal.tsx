@@ -102,28 +102,28 @@ function RunnerVerificationBody({
     <div className="space-y-5 text-xs">
       {/* Player & Table Details */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/70 p-3.5 space-y-1">
-          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#806C6D]">
-            <User className="h-3.5 w-3.5 text-[#92505B]" /> Player Details
+        <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/70 p-3.5 space-y-1">
+          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#4B5563]">
+            <User className="h-3.5 w-3.5 text-[#A84D5F]" /> Player Details
           </p>
-          <p className="text-sm font-semibold text-[#49363A]">
+          <p className="text-sm font-semibold text-[#111827]">
             {transaction.playerName}
           </p>
-          <p className="font-mono text-[#806C6D]">
+          <p className="font-mono text-[#4B5563]">
             {transaction.playerId}
             {transaction.playerMobile ? ` · ${transaction.playerMobile}` : ""}
           </p>
         </div>
 
-        <div className="rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/70 p-3.5 space-y-1">
-          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#806C6D]">
-            <Grid2x2 className="h-3.5 w-3.5 text-[#92505B]" /> Destination Table &
+        <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/70 p-3.5 space-y-1">
+          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#4B5563]">
+            <Grid2x2 className="h-3.5 w-3.5 text-[#A84D5F]" /> Destination Table &
             Seat
           </p>
-          <p className="text-sm font-semibold text-[#49363A]">
+          <p className="text-sm font-semibold text-[#111827]">
             Table #{transaction.tableNumber} · {transaction.tableName}
           </p>
-          <p className="text-[#806C6D]">
+          <p className="text-[#4B5563]">
             Seat {transaction.seatNumber} · Payment Verified:{" "}
             <span className="font-mono font-medium">
               {transaction.paymentMethod} ({transaction.paymentReference})
@@ -133,22 +133,22 @@ function RunnerVerificationBody({
       </div>
 
       {/* Manager Recorded Chip Count */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/70 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/70 px-4 py-3">
         <div className="flex items-center gap-2.5">
-          <Coins className="h-5 w-5 text-[#92505B]" />
+          <Coins className="h-5 w-5 text-[#A84D5F]" />
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#806C6D]">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#4B5563]">
               Manager&apos;s Recorded Chip Count
             </p>
-            <p className="font-mono text-sm font-semibold text-[#49363A]">
+            <p className="font-mono text-sm font-semibold text-[#111827]">
               {transaction.quantity} × {formatINR(transaction.denomination)}
             </p>
           </div>
         </div>
 
         <div className="text-right">
-          <p className="text-[11px] text-[#806C6D]">Expected Total</p>
-          <p className="font-mono text-lg font-bold text-[#92505B] tabular-nums">
+          <p className="text-[11px] text-[#4B5563]">Expected Total</p>
+          <p className="font-mono text-lg font-bold text-[#A84D5F] tabular-nums">
             {formatINR(transaction.totalValue)}
           </p>
         </div>
@@ -157,7 +157,7 @@ function RunnerVerificationBody({
       {/* Independent Denomination-Wise Count Form */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#806C6D]">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#4B5563]">
             Enter Independent Denomination-Wise Count
           </p>
           <button
@@ -172,7 +172,7 @@ function RunnerVerificationBody({
                   transaction.denomination === 5000 ? transaction.quantity : 0,
               })
             }
-            className="text-[11px] font-medium text-[#92505B] hover:underline cursor-pointer"
+            className="text-[11px] font-medium text-[#A84D5F] hover:underline cursor-pointer"
           >
             Match Expected Count
           </button>
@@ -182,10 +182,10 @@ function RunnerVerificationBody({
           {CHIP_DENOMINATIONS.map((denom) => (
             <div
               key={denom}
-              className="rounded-xl border border-[#E8C6BE] bg-[#FDF2F3] p-3 space-y-2"
+              className="rounded-xl border border-[#F6D8DD] bg-[#FEF2F2] p-3 space-y-2"
             >
               <div className="flex items-center justify-between">
-                <span className="font-mono text-xs font-bold text-[#92505B]">
+                <span className="font-mono text-xs font-bold text-[#A84D5F]">
                   {formatINR(denom)}
                 </span>
                 {transaction.denomination === denom && (
@@ -200,7 +200,7 @@ function RunnerVerificationBody({
                 onChange={(e) => updateCount(denom, e.target.value)}
                 className="font-mono"
               />
-              <p className="font-mono text-[11px] text-[#806C6D] text-right tabular-nums">
+              <p className="font-mono text-[11px] text-[#4B5563] text-right tabular-nums">
                 {formatINR(counts[denom] * denom)}
               </p>
             </div>
@@ -213,16 +213,16 @@ function RunnerVerificationBody({
         className={cn(
           "flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3",
           variance === 0 && runnerTotal > 0
-            ? "border-[#D9A0A8] bg-[#F5EBDD]"
-            : "border-[#D9A0A8] bg-[#F5EBDD]"
+            ? "border-[#F0B8C2] bg-[#FDF2F4]"
+            : "border-[#F0B8C2] bg-[#FDF2F4]"
         )}
       >
         <div>
-          <p className="font-semibold text-[#49363A]">
+          <p className="font-semibold text-[#111827]">
             Runner Counted Total:{" "}
             <span className="font-mono">{formatINR(runnerTotal)}</span>
           </p>
-          <p className="text-[11px] text-[#806C6D]">
+          <p className="text-[11px] text-[#4B5563]">
             {variance === 0
               ? countsMatchExactDenom
                 ? "Matches Manager's recorded denomination and total value."
@@ -253,7 +253,7 @@ function RunnerVerificationBody({
         }
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E8D5CF] pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5E7EB] pt-4">
         <Button variant="outline" onClick={onClose}>
           Cancel
         </Button>
@@ -278,7 +278,7 @@ function RunnerVerificationBody({
           <Button
             variant="primary"
             disabled={variance !== 0 || runnerTotal <= 0}
-            leftIcon={<CheckCircle2 className="h-4 w-4 text-[#B76E79]" />}
+            leftIcon={<CheckCircle2 className="h-4 w-4 text-[#C9687A]" />}
             onClick={() => setConfirmMode("VERIFY")}
           >
             Confirm Verification
@@ -306,8 +306,8 @@ function RunnerVerificationBody({
         confirmLabel="Report Discrepancy"
       />
 
-      <div className="flex items-center gap-2 text-[11px] text-[#806C6D]">
-        <ShieldAlert className="h-3.5 w-3.5 text-[#92505B] shrink-0" />
+      <div className="flex items-center gap-2 text-[11px] text-[#4B5563]">
+        <ShieldAlert className="h-3.5 w-3.5 text-[#A84D5F] shrink-0" />
         <span>
           Chip Runner verification logs physical chip counts only and cannot
           approve or modify Cashier payment approvals.

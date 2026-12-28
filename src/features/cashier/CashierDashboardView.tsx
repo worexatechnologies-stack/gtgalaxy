@@ -43,6 +43,7 @@ import { useAuthStore, useChipsCashierStore } from "@/store";
 import type { ChipWorkflowTransaction } from "@/types";
 import { cn, formatINR } from "@/utils";
 import { CashierVerificationModal } from "./CashierVerificationModal";
+import { CashierTokensSection } from "@/features/tokens/CashierTokensSection";
 
 type CashierTabId =
   | "pending"
@@ -153,10 +154,10 @@ export function CashierDashboardView() {
       header: "Request ID",
       render: (r) => (
         <div>
-          <p className="font-mono text-xs font-semibold text-[#92505B]">
+          <p className="font-mono text-xs font-semibold text-[#A84D5F]">
             {r.id}
           </p>
-          <p className="font-mono text-[11px] text-[#A18B8C]">
+          <p className="font-mono text-[11px] text-[#6B7280]">
             {r.requestedAt}
           </p>
         </div>
@@ -167,11 +168,11 @@ export function CashierDashboardView() {
       header: "Player & Table",
       render: (r) => (
         <div>
-          <p className="text-xs font-semibold text-[#49363A]">
+          <p className="text-xs font-semibold text-[#111827]">
             {r.playerName}{" "}
-            <span className="font-mono text-[#806C6D]">({r.playerId})</span>
+            <span className="font-mono text-[#4B5563]">({r.playerId})</span>
           </p>
-          <p className="text-[11px] text-[#806C6D]">
+          <p className="text-[11px] text-[#4B5563]">
             Table #{r.tableNumber} · {r.tableName} · Seat {r.seatNumber}
           </p>
         </div>
@@ -183,10 +184,10 @@ export function CashierDashboardView() {
       align: "right",
       render: (r) => (
         <div className="text-right">
-          <p className="font-mono text-xs font-bold text-[#49363A] tabular-nums">
+          <p className="font-mono text-xs font-bold text-[#111827] tabular-nums">
             {formatINR(r.totalValue)}
           </p>
-          <p className="font-mono text-[11px] text-[#806C6D] tabular-nums">
+          <p className="font-mono text-[11px] text-[#4B5563] tabular-nums">
             {r.quantity} × {formatINR(r.denomination)}
           </p>
         </div>
@@ -203,12 +204,12 @@ export function CashierDashboardView() {
               variant={r.paymentMethod === "UPI" ? "info" : "success"}
               dot={false}
             />
-            <p className="mt-1 font-mono text-[11px] text-[#806C6D]">
+            <p className="mt-1 font-mono text-[11px] text-[#4B5563]">
               {r.paymentReference}
             </p>
           </div>
         ) : (
-          <span className="text-xs text-[#A18B8C]">Not recorded</span>
+          <span className="text-xs text-[#6B7280]">Not recorded</span>
         ),
     },
     {
@@ -239,7 +240,7 @@ export function CashierDashboardView() {
             <Button
               variant="primary"
               size="sm"
-              leftIcon={<CheckCircle2 className="h-3.5 w-3.5 text-[#B76E79]" />}
+              leftIcon={<CheckCircle2 className="h-3.5 w-3.5 text-[#C9687A]" />}
               onClick={() => setReceiptTarget(r)}
             >
               Confirm Receipt
@@ -316,6 +317,9 @@ export function CashierDashboardView() {
         }
       />
 
+      {/* Live Physical Chip Token Monitoring & Reconciliation */}
+      <CashierTokensSection />
+
       {/* KPI Summary Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <SummaryCard
@@ -349,7 +353,7 @@ export function CashierDashboardView() {
       </div>
 
       {/* 5-Section Navigation Bar */}
-      <div className="border-b border-[#E8D5CF] overflow-x-auto">
+      <div className="border-b border-[#E5E7EB] overflow-x-auto">
         <div className="flex items-center gap-1 min-w-max">
           {tabs.map((tab) => {
             const Icon = tab.icon;
@@ -362,14 +366,14 @@ export function CashierDashboardView() {
                 className={cn(
                   "inline-flex items-center gap-2 border-b-2 px-3.5 py-2.5 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap cursor-pointer",
                   isActive
-                    ? "border-[#B76E79] text-[#92505B] font-semibold"
-                    : "border-transparent text-[#806C6D] hover:border-[#E8C6BE] hover:text-[#49363A]"
+                    ? "border-[#C9687A] text-[#A84D5F] font-semibold"
+                    : "border-transparent text-[#4B5563] hover:border-[#F6D8DD] hover:text-[#111827]"
                 )}
               >
                 <Icon
                   className={cn(
                     "h-4 w-4",
-                    isActive ? "text-[#92505B]" : "text-[#A18B8C]"
+                    isActive ? "text-[#A84D5F]" : "text-[#6B7280]"
                   )}
                 />
                 <span>{tab.label}</span>
@@ -378,8 +382,8 @@ export function CashierDashboardView() {
                     className={cn(
                       "rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums",
                       isActive
-                        ? "bg-[#92505B] text-white"
-                        : "bg-[#F5EBDD] text-[#806C6D]"
+                        ? "bg-[#A84D5F] text-white"
+                        : "bg-[#FDF2F4] text-[#4B5563]"
                     )}
                   >
                     {tab.count}
@@ -407,7 +411,7 @@ export function CashierDashboardView() {
         <div className="space-y-4">
           {buckets.pending.length === 0 ? (
             <EmptyState
-              icon={<CreditCard className="h-5 w-5 text-[#92505B]" />}
+              icon={<CreditCard className="h-5 w-5 text-[#A84D5F]" />}
               title="All payments verified"
               description="There are no unverified chip requests awaiting Cash or UPI payment confirmation."
             />
@@ -428,24 +432,24 @@ export function CashierDashboardView() {
                     <StatusBadge label="Awaiting Payment" variant="warning" />
                   </CardHeader>
                   <CardContent className="space-y-4 text-xs">
-                    <div className="flex items-center justify-between rounded-xl border border-[#E8D5CF] bg-[#FFF8F0]/70 px-4 py-3">
+                    <div className="flex items-center justify-between rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]/70 px-4 py-3">
                       <div>
-                        <p className="text-[#806C6D]">Requested Chips</p>
-                        <p className="font-mono font-semibold text-[#49363A]">
+                        <p className="text-[#4B5563]">Requested Chips</p>
+                        <p className="font-mono font-semibold text-[#111827]">
                           {tx.quantity} × {formatINR(tx.denomination)}
                         </p>
                       </div>
-                      <p className="font-mono text-lg font-bold text-[#92505B] tabular-nums">
+                      <p className="font-mono text-lg font-bold text-[#A84D5F] tabular-nums">
                         {formatINR(tx.totalValue)}
                       </p>
                     </div>
 
-                    <div className="flex items-center justify-between text-[#806C6D]">
+                    <div className="flex items-center justify-between text-[#4B5563]">
                       <span>Requested by {tx.requestedBy}</span>
                       <span className="font-mono">{tx.requestedAt}</span>
                     </div>
 
-                    <div className="flex items-center justify-end gap-2 border-t border-[#F5EBDD] pt-3">
+                    <div className="flex items-center justify-end gap-2 border-t border-[#FDF2F4] pt-3">
                       <Button
                         variant="outline"
                         size="sm"
@@ -491,10 +495,10 @@ export function CashierDashboardView() {
           emptyDescription="Approved requests move through Manager Receipt Confirmation and Player Handover here."
           toolbar={
             <div>
-              <h2 className="text-sm font-semibold text-[#49363A]">
+              <h2 className="text-sm font-semibold text-[#111827]">
                 Active Chip Handover Pipeline
               </h2>
-              <p className="text-xs text-[#806C6D]">
+              <p className="text-xs text-[#4B5563]">
                 Step 7: Confirm Manager Receipt → Step 8: Confirm Player Handover → Step 9: Completed
               </p>
             </div>
@@ -513,10 +517,10 @@ export function CashierDashboardView() {
           toolbar={
             <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h2 className="text-sm font-semibold text-[#49363A]">
+                <h2 className="text-sm font-semibold text-[#111827]">
                   Complete Transaction Audit History ({historyList.length})
                 </h2>
-                <p className="text-xs text-[#806C6D]">
+                <p className="text-xs text-[#4B5563]">
                   Immutable demo ledger of all chip requests, approvals, rejections, and handovers
                 </p>
               </div>

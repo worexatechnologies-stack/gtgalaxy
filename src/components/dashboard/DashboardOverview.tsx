@@ -160,7 +160,7 @@ export function DashboardOverview() {
       render: (row) => (
         <Link
           href={`/tables/${row.id}`}
-          className="font-medium text-[#92505B] hover:text-[#B76E79] hover:underline"
+          className="font-medium text-[#A84D5F] hover:text-[#C9687A] hover:underline"
         >
           Table #{row.tableNumber} · {row.tableName}
         </Link>
@@ -170,7 +170,7 @@ export function DashboardOverview() {
       key: "gameType",
       header: "Game & Stakes",
       render: (row) => (
-        <span className="text-xs text-[#49363A]">
+        <span className="text-xs text-[#111827]">
           {row.gameType} · <span className="font-mono">{row.stakes}</span>
         </span>
       ),
@@ -184,7 +184,7 @@ export function DashboardOverview() {
         return (
           <span className="font-mono text-xs font-semibold tabular-nums">
             {st.occupiedCount} / {row.maxSeats}{" "}
-            <span className="text-[#B76E79]">({st.availableCount} open)</span>
+            <span className="text-[#C9687A]">({st.availableCount} open)</span>
           </span>
         );
       },
@@ -193,7 +193,7 @@ export function DashboardOverview() {
       key: "dealerName",
       header: "Dealer",
       render: (row) => (
-        <span className="text-xs text-[#49363A]">{row.dealerName}</span>
+        <span className="text-xs text-[#111827]">{row.dealerName}</span>
       ),
     },
     {
@@ -317,27 +317,27 @@ export function DashboardOverview() {
             <div className="h-64 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={tableChartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E8D5CF" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
                   <XAxis
                     dataKey="name"
-                    tick={{ fontSize: 11, fill: "#806C6D" }}
+                    tick={{ fontSize: 11, fill: "#4B5563" }}
                   />
-                  <YAxis tick={{ fontSize: 11, fill: "#806C6D" }} />
+                  <YAxis tick={{ fontSize: 11, fill: "#4B5563" }} />
                   <Tooltip
                     contentStyle={{
                       borderRadius: "10px",
-                      borderColor: "#E8D5CF",
+                      borderColor: "#E5E7EB",
                       fontSize: "12px",
                     }}
                   />
                   <Bar
                     dataKey="Occupied"
-                    fill="#92505B"
+                    fill="#A84D5F"
                     radius={[6, 6, 0, 0]}
                   />
                   <Bar
                     dataKey="Available"
-                    fill="#B76E79"
+                    fill="#C9687A"
                     radius={[6, 6, 0, 0]}
                   />
                 </BarChart>
@@ -354,30 +354,30 @@ export function DashboardOverview() {
                 Real-time Chip, Cashier, and Settlement totals
               </CardDescription>
             </div>
-            <ShieldCheck className="h-5 w-5 text-[#B76E79] hidden sm:block" />
+            <ShieldCheck className="h-5 w-5 text-[#C9687A] hidden sm:block" />
           </CardHeader>
           <CardContent className="space-y-3 text-xs">
-            <div className="flex items-center justify-between rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] px-4 py-3">
-              <span className="text-[#806C6D]">Vault Chip Value</span>
-              <span className="font-mono text-sm font-bold text-[#49363A]">
+            <div className="flex items-center justify-between rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3">
+              <span className="text-[#4B5563]">Vault Chip Value</span>
+              <span className="font-mono text-sm font-bold text-[#111827]">
                 {formatINR(analytics.vaultTotalValue)}
               </span>
             </div>
-            <div className="flex items-center justify-between rounded-xl border border-[#E8D5CF] bg-[#FFF8F0] px-4 py-3">
-              <span className="text-[#806C6D]">Completed Chip Handovers</span>
-              <span className="font-mono text-sm font-bold text-[#92505B]">
+            <div className="flex items-center justify-between rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3">
+              <span className="text-[#4B5563]">Completed Chip Handovers</span>
+              <span className="font-mono text-sm font-bold text-[#A84D5F]">
                 {formatINR(analytics.completedChipVolume)}
               </span>
             </div>
-            <div className="flex items-center justify-between rounded-xl border border-[#E8C6BE] bg-[#F5EBDD]/60 px-4 py-3">
-              <span className="text-[#806C6D]">Pending Chip Pipeline</span>
-              <span className="font-mono text-sm font-bold text-[#92505B]">
+            <div className="flex items-center justify-between rounded-xl border border-[#F6D8DD] bg-[#FDF2F4]/60 px-4 py-3">
+              <span className="text-[#4B5563]">Pending Chip Pipeline</span>
+              <span className="font-mono text-sm font-bold text-[#A84D5F]">
                 {formatINR(analytics.pendingChipVolume)}
               </span>
             </div>
-            <div className="flex items-center justify-between rounded-xl border border-[#D9A0A8] bg-[#F5EBDD] px-4 py-3">
-              <span className="text-[#49363A]">Completed Settlements Payout</span>
-              <span className="font-mono text-sm font-bold text-[#92505B]">
+            <div className="flex items-center justify-between rounded-xl border border-[#F0B8C2] bg-[#FDF2F4] px-4 py-3">
+              <span className="text-[#111827]">Completed Settlements Payout</span>
+              <span className="font-mono text-sm font-bold text-[#A84D5F]">
                 {formatINR(analytics.settledCashOutVolume)}
               </span>
             </div>
@@ -413,10 +413,10 @@ export function DashboardOverview() {
             toolbar={
               <div className="flex w-full items-center justify-between">
                 <div>
-                  <h2 className="text-sm font-semibold text-[#49363A]">
+                  <h2 className="text-sm font-semibold text-[#111827]">
                     Active Tables Overview
                   </h2>
-                  <p className="text-xs text-[#806C6D]">
+                  <p className="text-xs text-[#4B5563]">
                     Click any table to open its visual seat map
                   </p>
                 </div>
@@ -434,7 +434,7 @@ export function DashboardOverview() {
           <CardHeader className="sm:flex-row sm:items-center sm:justify-between">
             <div>
               <CardTitle className="flex items-center gap-2">
-                <Bell className="h-4 w-4 text-[#B76E79]" />
+                <Bell className="h-4 w-4 text-[#C9687A]" />
                 Recent Alerts
               </CardTitle>
               <CardDescription>Latest club event stream</CardDescription>
@@ -446,22 +446,22 @@ export function DashboardOverview() {
             </Link>
           </CardHeader>
           <CardContent className="p-0">
-            <ul className="divide-y divide-[#F5EBDD]">
+            <ul className="divide-y divide-[#FDF2F4]">
               {notifications.slice(0, 5).map((n) => (
                 <li key={n.id}>
                   <Link
                     href={n.href}
-                    className="block px-5 py-3 hover:bg-[#FFF8F0] transition-colors"
+                    className="block px-5 py-3 hover:bg-[#F8FAFC] transition-colors"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <p className="truncate text-xs font-semibold text-[#49363A]">
+                      <p className="truncate text-xs font-semibold text-[#111827]">
                         {n.title}
                       </p>
-                      <span className="font-mono text-[10px] text-[#A18B8C] shrink-0">
+                      <span className="font-mono text-[10px] text-[#6B7280] shrink-0">
                         {n.timestamp}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-xs text-[#806C6D] line-clamp-2">
+                    <p className="mt-0.5 text-xs text-[#4B5563] line-clamp-2">
                       {n.message}
                     </p>
                   </Link>

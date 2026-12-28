@@ -50,25 +50,25 @@ export function NotificationMenu() {
         onClick={() => setOpen((prev) => !prev)}
         aria-label="Open notifications"
         aria-expanded={open}
-        className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-[#E8D5CF] bg-[#FFF8F0] text-[#92505B] transition-colors hover:bg-[#F5EBDD] hover:text-[#49363A] cursor-pointer"
+        className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] text-[#A84D5F] transition-colors hover:bg-[#FDF2F4] hover:text-[#111827] cursor-pointer"
       >
         <Bell className="h-4 w-4" />
         {unreadCount > 0 && (
-          <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#B76E79] px-1 text-[10px] font-bold text-white tabular-nums">
+          <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#C9687A] px-1 text-[10px] font-bold text-white tabular-nums">
             {unreadCount > 99 ? "99+" : unreadCount}
           </span>
         )}
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full z-40 mt-2 w-80 sm:w-96 overflow-hidden rounded-xl border border-[#E8D5CF] bg-[#FFFCF8] shadow-[0_14px_34px_-10px_rgba(146,80,91,0.18)]">
-          <div className="flex items-center justify-between border-b border-[#E8D5CF] bg-[#FFF8F0] px-4 py-3">
+        <div className="absolute right-0 top-full z-40 mt-2 w-80 sm:w-96 overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-[0_14px_34px_-10px_rgba(15,23,42,0.18)]">
+          <div className="flex items-center justify-between border-b border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3">
             <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold text-[#49363A]">
+              <span className="text-sm font-semibold text-[#111827]">
                 Notifications
               </span>
               {unreadCount > 0 && (
-                <span className="rounded-full border border-[#E8C6BE] bg-[#F5EBDD] px-2 py-0.5 text-[11px] font-semibold text-[#92505B]">
+                <span className="rounded-full border border-[#F6D8DD] bg-[#FDF2F4] px-2 py-0.5 text-[11px] font-semibold text-[#A84D5F]">
                   {unreadCount} unread
                 </span>
               )}
@@ -78,7 +78,7 @@ export function NotificationMenu() {
               <button
                 type="button"
                 onClick={() => setOnlyUnread((prev) => !prev)}
-                className="text-[11px] font-medium text-[#806C6D] hover:text-[#49363A] cursor-pointer"
+                className="text-[11px] font-medium text-[#4B5563] hover:text-[#111827] cursor-pointer"
               >
                 {onlyUnread ? "Show all" : "Unread only"}
               </button>
@@ -86,7 +86,7 @@ export function NotificationMenu() {
                 <button
                   type="button"
                   onClick={markAllAsRead}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-[#92505B] hover:text-[#B76E79] cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#A84D5F] hover:text-[#C9687A] cursor-pointer"
                 >
                   <CheckCheck className="h-3.5 w-3.5" />
                   Read all
@@ -96,13 +96,13 @@ export function NotificationMenu() {
           </div>
 
           {visibleItems.length === 0 ? (
-            <div className="px-4 py-8 text-center text-xs text-[#806C6D]">
+            <div className="px-4 py-8 text-center text-xs text-[#4B5563]">
               {onlyUnread
                 ? "All notifications have been read."
                 : "No notifications recorded yet."}
             </div>
           ) : (
-            <ul className="max-h-80 divide-y divide-[#E8D5CF]/60 overflow-y-auto">
+            <ul className="max-h-80 divide-y divide-[#E5E7EB]/60 overflow-y-auto">
               {visibleItems.map((item) => {
                 const allowed = user
                   ? canAccessRoute(user.role, item.href)
@@ -118,24 +118,24 @@ export function NotificationMenu() {
                           setOpen(false);
                         }}
                         className={cn(
-                          "block px-4 py-3 transition-colors hover:bg-[#F5EBDD]/45",
-                          item.unread && "bg-[#FFF8F0]"
+                          "block px-4 py-3 transition-colors hover:bg-[#FDF2F4]/45",
+                          item.unread && "bg-[#F8FAFC]"
                         )}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-1.5 min-w-0">
                             {item.unread && (
-                              <span className="h-1.5 w-1.5 rounded-full bg-[#B76E79] shrink-0" />
+                              <span className="h-1.5 w-1.5 rounded-full bg-[#C9687A] shrink-0" />
                             )}
-                            <p className="truncate text-xs font-semibold text-[#49363A]">
+                            <p className="truncate text-xs font-semibold text-[#111827]">
                               {item.title}
                             </p>
                           </div>
-                          <span className="shrink-0 font-mono text-[10px] text-[#A18B8C]">
+                          <span className="shrink-0 font-mono text-[10px] text-[#6B7280]">
                             {item.timestamp}
                           </span>
                         </div>
-                        <p className="mt-1 text-xs text-[#806C6D] line-clamp-2">
+                        <p className="mt-1 text-xs text-[#4B5563] line-clamp-2">
                           {item.message}
                         </p>
                       </Link>
@@ -149,24 +149,24 @@ export function NotificationMenu() {
                       type="button"
                       onClick={() => markAsRead(item.id)}
                       className={cn(
-                        "block w-full px-4 py-3 text-left transition-colors hover:bg-[#F5EBDD]/45 cursor-pointer",
-                        item.unread && "bg-[#FFF8F0]"
+                        "block w-full px-4 py-3 text-left transition-colors hover:bg-[#FDF2F4]/45 cursor-pointer",
+                        item.unread && "bg-[#F8FAFC]"
                       )}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-1.5 min-w-0">
                           {item.unread && (
-                            <span className="h-1.5 w-1.5 rounded-full bg-[#B76E79] shrink-0" />
+                            <span className="h-1.5 w-1.5 rounded-full bg-[#C9687A] shrink-0" />
                           )}
-                          <p className="truncate text-xs font-semibold text-[#49363A]">
+                          <p className="truncate text-xs font-semibold text-[#111827]">
                             {item.title}
                           </p>
                         </div>
-                        <span className="shrink-0 font-mono text-[10px] text-[#A18B8C]">
+                        <span className="shrink-0 font-mono text-[10px] text-[#6B7280]">
                           {item.timestamp}
                         </span>
                       </div>
-                      <p className="mt-1 text-xs text-[#806C6D] line-clamp-2">
+                      <p className="mt-1 text-xs text-[#4B5563] line-clamp-2">
                         {item.message}
                       </p>
                     </button>
@@ -177,11 +177,11 @@ export function NotificationMenu() {
           )}
 
           {canViewAllNotifications && (
-            <div className="border-t border-[#E8D5CF] bg-[#FFF8F0] px-4 py-2.5 text-center">
+            <div className="border-t border-[#E5E7EB] bg-[#F8FAFC] px-4 py-2.5 text-center">
               <Link
                 href="/notifications"
                 onClick={() => setOpen(false)}
-                className="text-xs font-medium text-[#92505B] hover:text-[#B76E79]"
+                className="text-xs font-medium text-[#A84D5F] hover:text-[#C9687A]"
               >
                 Open Notification Center ({notifications.length})
               </Link>

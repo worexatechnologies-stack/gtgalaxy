@@ -107,7 +107,7 @@ export function ModulePlaceholder({
 
       <EmptyState
         icon={
-          <NavIcon name={navItem.iconName} className="h-5 w-5 text-[#92505B]" />
+          <NavIcon name={navItem.iconName} className="h-5 w-5 text-[#A84D5F]" />
         }
         title={`${navItem.label} Module Shell Ready`}
         description={
@@ -144,10 +144,10 @@ export function ModulePlaceholder({
         <Card>
           <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <p className="text-sm font-semibold text-[#49363A]">
+              <p className="text-sm font-semibold text-[#111827]">
                 Quick Access · Authorized Modules
               </p>
-              <p className="text-xs text-[#806C6D]">
+              <p className="text-xs text-[#4B5563]">
                 Additional modules unlocked for {roleConfig?.label}
               </p>
             </div>
@@ -167,16 +167,16 @@ export function ModulePlaceholder({
       <Card>
         <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E8D5CF] bg-[#FFF8F0] text-[#92505B]">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] text-[#A84D5F]">
               <Layers className="h-4 w-4" />
             </div>
             <div>
-              <p className="text-sm font-semibold text-[#49363A]">
+              <p className="text-sm font-semibold text-[#111827]">
                 Planned Module Scope
               </p>
-              <p className="text-xs text-[#806C6D]">
+              <p className="text-xs text-[#4B5563]">
                 Prepared under the{" "}
-                <code className="font-mono text-[#92505B]">src/features/</code>{" "}
+                <code className="font-mono text-[#A84D5F]">src/features/</code>{" "}
                 architecture.
               </p>
             </div>

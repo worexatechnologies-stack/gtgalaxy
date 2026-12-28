@@ -1,7 +1,6 @@
 "use client";
 
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
 import type {
   AppNotification,
   NotificationCategory,
@@ -38,11 +37,9 @@ function nowDisplay(): string {
   return `${yyyy}-${mm}-${dd} ${hh}:${min}`;
 }
 
-export const useNotificationsStore = create<NotificationsState>()(
-  persist(
-    (set) => ({
+export const useNotificationsStore = create<NotificationsState>()((set) => ({
       notifications: INITIAL_APP_NOTIFICATIONS,
-      hasHydrated: false,
+      hasHydrated: true,
       setHasHydrated: (hydrated) => set({ hasHydrated: hydrated }),
 
       pushNotification: (input) => {
@@ -80,17 +77,4 @@ export const useNotificationsStore = create<NotificationsState>()(
 
       resetDemoNotifications: () =>
         set({ notifications: INITIAL_APP_NOTIFICATIONS }),
-    }),
-    {
-      name: "poker-club-notifications-storage",
-      version: 2,
-      migrate: () => ({ notifications: [] }),
-      partialize: (state) => ({
-        notifications: state.notifications,
-      }),
-      onRehydrateStorage: () => (state) => {
-        state?.setHasHydrated(true);
-      },
-    }
-  )
-);
+    }));
