@@ -814,8 +814,7 @@ export function AttendanceLeaderboard({
     setSelectedWeek(normalized);
   };
 
-  const ordered = React.useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
+  const rankedMembers = React.useMemo(() => {
     return members
       .map((member) => ({
         ...member,
@@ -828,6 +827,12 @@ export function AttendanceLeaderboard({
           b.liveSeconds - a.liveSeconds || a.name.localeCompare(b.name)
       )
       .map((member, idx) => ({ ...member, rank: idx + 1 }))
+      .filter((member) => member.liveSeconds > 0);
+  }, [members, isCurrentWeek, tick]);
+
+  const ordered = React.useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return rankedMembers
       .filter((member) => {
         if (!query) return true;
         return (
@@ -836,7 +841,7 @@ export function AttendanceLeaderboard({
           member.memberId.toLowerCase().includes(query)
         );
       });
-  }, [members, isCurrentWeek, tick, searchQuery]);
+  }, [rankedMembers, searchQuery]);
 
   const activeNowCount = members.filter(
     (m) => m.status === "PLAYING" || m.status === "ON_BREAK"
@@ -845,12 +850,12 @@ export function AttendanceLeaderboard({
 
   const podiumTop3 = React.useMemo(() => {
     if (compact || searchQuery.trim()) return [];
-    return ordered.filter((m) => m.liveSeconds > 0).slice(0, 3);
-  }, [compact, searchQuery, ordered]);
+    return rankedMembers.slice(0, 3);
+  }, [compact, searchQuery, rankedMembers]);
 
   const maxWeekSeconds = React.useMemo(
-    () => Math.max(1, ...ordered.map((m) => m.liveSeconds)),
-    [ordered]
+    () => Math.max(1, ...rankedMembers.map((m) => m.liveSeconds)),
+    [rankedMembers]
   );
 
   return (
@@ -863,7 +868,7 @@ export function AttendanceLeaderboard({
               Players Ranked
             </p>
             <p className="mt-1 font-mono text-2xl font-extrabold text-[#111827] tabular-nums">
-              {members.length}
+              {rankedMembers.length}
             </p>
             <p className="text-[10px] text-[#4B5563] sm:text-[11px]">
               This week
@@ -999,7 +1004,7 @@ export function AttendanceLeaderboard({
               {!compact && (
                 <>
                   <span className="rounded-full border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#4B5563]">
-                    {members.length} player{members.length === 1 ? "" : "s"} ·{" "}
+                    {rankedMembers.length} ranked player{rankedMembers.length === 1 ? "" : "s"} ·{" "}
                     {totalCheckIns} session{totalCheckIns === 1 ? "" : "s"}
                   </span>
                   {isCurrentWeek && activeNowCount > 0 && (
@@ -1100,11 +1105,25 @@ export function AttendanceLeaderboard({
               Loading weekly leaderboard…
             </p>
           ) : ordered.length === 0 ? (
-            <p className="rounded-xl bg-[#F8FAFC] p-5 text-center text-sm text-[#4B5563]">
-              {searchQuery.trim()
-                ? "No players match your search."
-                : "No players found yet."}
-            </p>
+            <div className="rounded-2xl border border-dashed border-[#D1D5DB] bg-[#F8FAFC] px-5 py-7 text-center">
+              <span className="mx-auto grid h-10 w-10 place-items-center rounded-xl border border-[#F0B8C2] bg-white text-[#A84D5F]">
+                <Trophy className="h-5 w-5" />
+              </span>
+              <p className="mt-3 text-sm font-semibold text-[#111827]">
+                {searchQuery.trim()
+                  ? "No ranked players match your search"
+                  : totalCheckIns > 0
+                    ? "No playing time recorded yet"
+                    : "No playing time recorded this week"}
+              </p>
+              <p className="mx-auto mt-1 max-w-xl text-xs leading-5 text-[#4B5563]">
+                {searchQuery.trim()
+                  ? "Search by another name or member ID."
+                  : totalCheckIns > 0
+                    ? `${totalCheckIns} check-in session${totalCheckIns === 1 ? " has" : "s have"} no saved playing time for this week yet. Once a player is checked in and playing, their timer will appear here.`
+                    : "Player time will appear here after the first check-in starts a session."}
+              </p>
+            </div>
           ) : (
             <ol className="space-y-2">
               {ordered.map((member) => {

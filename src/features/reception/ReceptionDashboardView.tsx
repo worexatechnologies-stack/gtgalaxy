@@ -746,15 +746,49 @@ export function ReceptionDashboardView() {
       {/* Guest Bookings Grid */}
       {filteredBookings.length === 0 ? (
         <Card className="border-[#E5E7EB] bg-white">
-          <CardContent className="py-12 text-center">
-            <UserCheck className="mx-auto h-8 w-8 text-[#6B7280]" />
+          <CardContent className="flex flex-col items-center px-5 py-7 text-center sm:py-8">
+            <span className="grid h-11 w-11 place-items-center rounded-2xl border border-[#F0B8C2] bg-[#FDF2F4] text-[#A84D5F]">
+              <UserCheck className="h-5 w-5" />
+            </span>
             <h2 className="mt-3 text-base font-semibold text-[#111827]">
-              No matching bookings
+              {filter === "ALL" && !search.trim()
+                ? "No active bookings right now"
+                : search.trim()
+                  ? "No guests match your search"
+                  : filter === "CHECKED_OUT"
+                    ? "No checked-out visits yet"
+                    : "No guests in this view"}
             </h2>
-            <p className="mt-1 text-xs text-[#4B5563]">
-              New table requests, profile photos, and check-in updates will
-              appear here in real time.
+            <p className="mt-1 max-w-lg text-sm text-[#4B5563]">
+              {filter === "ALL" && !search.trim()
+                ? checkedOutStats.uniqueCheckedOut.length > 0
+                  ? `${checkedOutStats.uniqueCheckedOut.length} guest${checkedOutStats.uniqueCheckedOut.length === 1 ? " is" : "s are"} checked out. Open the latest visits below.`
+                  : "New table requests and check-in updates will appear here as they arrive."
+                : "Try another search or clear the filters to see all current visits."}
             </p>
+            {filter === "ALL" && !search.trim() &&
+            checkedOutStats.uniqueCheckedOut.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setFilter("CHECKED_OUT")}
+                className="mt-4 inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl bg-[#A84D5F] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#873C4B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A84D5F]/50 focus-visible:ring-offset-2"
+              >
+                <Eye className="h-4 w-4" />
+                View checked-out guests
+              </button>
+            ) : (filter !== "ALL" || search.trim()) ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setFilter("ALL");
+                  setSearch("");
+                }}
+                className="mt-4 inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-4 text-sm font-semibold text-[#374151] transition hover:border-[#F0B8C2] hover:bg-[#FDF2F4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A84D5F]/40 focus-visible:ring-offset-2"
+              >
+                <X className="h-4 w-4" />
+                Clear search and filters
+              </button>
+            ) : null}
           </CardContent>
         </Card>
       ) : (
