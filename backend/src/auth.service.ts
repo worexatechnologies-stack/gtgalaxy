@@ -161,8 +161,20 @@ export class AuthService implements OnModuleInit {
   clearSession(response: Response) { response.clearCookie(COOKIE, { httpOnly: true, secure: isCookieSecure(), sameSite: "lax", path: "/" }); }
 
   async staffLogin(identifier: string, password: string) {
-    const email = identifier.trim().toLowerCase();
-    const user = await this.prisma.user.findUnique({ where: { email } });
+    const normalizedIdentifier = identifier.trim();
+    const email = normalizedIdentifier.toLowerCase();
+    let user = await this.prisma.user.findUnique({ where: { email } });
+
+    // The staff login form accepts either the account email or employee ID.
+    // Employee IDs are not unique in the schema, so reject an ambiguous match.
+    if (!user) {
+      const employeeMatches = await this.prisma.user.findMany({
+        where: { employeeId: normalizedIdentifier.toUpperCase() },
+        take: 2,
+      });
+      if (employeeMatches.length === 1) user = employeeMatches[0];
+    }
+
     if (!user?.passwordHash || !(await verifyPassword(password, user.passwordHash))) {
       throw new UnauthorizedException("Login ID or password is incorrect.");
     }

@@ -104,7 +104,7 @@ export function LoginView() {
         ) : (
           <div>
             <p className="mb-5 text-center text-sm leading-5 text-[#4B5563]">
-              Sign in with your staff email and password.
+              Sign in with your staff email or employee ID and password.
             </p>
 
             {!backendReady && <div role="alert" className="mb-4 flex gap-2.5 rounded-xl border border-[#F0B8C2] bg-[#FDF2F4] p-3 text-xs leading-5 text-[#A84D5F]"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>The sign-in service is unavailable. Check that the backend and database are running.</span></div>}
