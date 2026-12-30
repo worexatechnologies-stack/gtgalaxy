@@ -20,6 +20,7 @@ import { toast } from "sonner";
 import { Button, ClubLogo, LoadingState, StatusBadge } from "@/components/ui";
 import { useAuthStore, useBrandingStore } from "@/store";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
+import { LiveNotificationBell } from "@/features/notifications/LiveNotificationBell";
 import { FoodThumbnail } from "./FoodThumbnail";
 import {
   type MenuItem,
@@ -38,8 +39,18 @@ export function QrMenuPageView() {
 
   const qrTable = (searchParams.get("table") ?? "").trim().slice(0, 80);
   const qrSeat = (searchParams.get("seat") ?? "").trim().slice(0, 40);
+  const qrVersion = (searchParams.get("v") ?? "").trim().slice(0, 32);
 
   const [menu, setMenu] = React.useState<MenuItem[]>([]);
+  const [menuVersion, setMenuVersion] = React.useState<string>("");
+  const [snapshotInfo, setSnapshotInfo] = React.useState<{
+    isSnapshot: boolean;
+    isOutdated: boolean;
+    snapshotMissing: boolean;
+    requestedVersion?: string;
+    latestMenuVersion?: string;
+    menuUpdatedAt?: string | null;
+  } | null>(null);
   const [orders, setOrders] = React.useState<MemberOrder[]>([]);
   const [tableOptions, setTableOptions] = React.useState<string[]>([]);
   const [bookedTable, setBookedTable] = React.useState<string>("");
@@ -65,18 +76,37 @@ export function QrMenuPageView() {
   const resolvedSeat = qrTable ? qrSeat : customTable ? "" : bookedSeat;
 
   const loadMenu = React.useCallback(async () => {
+    const menuEndpoint = qrVersion
+      ? `/api/public/menu?v=${encodeURIComponent(qrVersion)}`
+      : "/api/public/menu";
     const [menuRes, overviewRes] = await Promise.all([
-      fetch("/api/public/menu", { cache: "no-store" }),
+      fetch(menuEndpoint, { cache: "no-store" }),
       fetch("/api/public/overview", { cache: "no-store" }),
     ]);
     const menuData = (await menuRes.json()) as {
       menu?: MenuItem[];
+      menuVersion?: string;
+      menuUpdatedAt?: string | null;
+      isSnapshot?: boolean;
+      isOutdated?: boolean;
+      snapshotMissing?: boolean;
+      requestedVersion?: string;
+      latestMenuVersion?: string;
       error?: string;
     };
     if (!menuRes.ok) {
       throw new Error(menuData.error || "Could not load food menu.");
     }
     setMenu(menuData.menu ?? []);
+    if (menuData.menuVersion) setMenuVersion(menuData.menuVersion);
+    setSnapshotInfo({
+      isSnapshot: Boolean(menuData.isSnapshot),
+      isOutdated: Boolean(menuData.isOutdated),
+      snapshotMissing: Boolean(menuData.snapshotMissing),
+      requestedVersion: menuData.requestedVersion,
+      latestMenuVersion: menuData.latestMenuVersion,
+      menuUpdatedAt: menuData.menuUpdatedAt ?? null,
+    });
 
     if (overviewRes.ok) {
       const ov = (await overviewRes.json()) as {
@@ -87,7 +117,7 @@ export function QrMenuPageView() {
       setTableOptions(names);
     }
     setLoadError("");
-  }, []);
+  }, [qrVersion]);
 
   const loadPlayerContext = React.useCallback(async () => {
     if (!isApprovedPlayer) {
@@ -264,11 +294,13 @@ export function QrMenuPageView() {
               <p className="truncate text-[11px] font-medium text-[#A84D5F]">
                 {resolvedTable}
                 {resolvedSeat ? ` · ${resolvedSeat}` : ""} · Free
+                {menuVersion ? ` · v.${menuVersion}` : ""}
               </p>
             </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            {isApprovedPlayer && <LiveNotificationBell variant="pill" />}
             {isApprovedPlayer && (
               <button
                 type="button"
@@ -346,6 +378,27 @@ export function QrMenuPageView() {
             >
               <X className="h-3.5 w-3.5" />
             </button>
+          </div>
+        )}
+
+        {snapshotInfo?.isOutdated && snapshotInfo.isSnapshot && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+            <p className="font-semibold">
+              Previous Menu QR · v.{menuVersion}
+            </p>
+            <p className="mt-0.5 text-amber-800">
+              Showing only the items saved when this QR code was generated
+              {snapshotInfo.menuUpdatedAt
+                ? ` (${new Date(snapshotInfo.menuUpdatedAt).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })})`
+                : ""}
+              . Newer menu changes are not added to this older QR.
+            </p>
+          </div>
+        )}
+
+        {snapshotInfo?.snapshotMissing && (
+          <div className="rounded-xl border border-[#F0B8C2] bg-[#FDF2F4] px-4 py-3 text-xs text-[#A84D5F]">
+            This QR code (<span className="font-mono font-semibold">v.{snapshotInfo.requestedVersion}</span>) was generated before menu snapshots were enabled — showing the latest available menu (<span className="font-mono font-semibold">v.{snapshotInfo.latestMenuVersion}</span>). All newly generated QR codes preserve their exact menu permanently.
           </div>
         )}
 
@@ -472,7 +525,11 @@ export function QrMenuPageView() {
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1.5">
-                    {qty === 0 ? (
+                    {item.currently_available === false ? (
+                      <span className="rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 py-1.5 text-[11px] font-semibold text-[#6B7280] whitespace-nowrap">
+                        Unavailable now
+                      </span>
+                    ) : qty === 0 ? (
                       <button
                         type="button"
                         aria-label={`Add ${item.name}`}

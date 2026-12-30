@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { useBrandingStore } from "@/store";
 import { buildMenuQrUrl } from "./menuQr";
 
@@ -26,6 +27,9 @@ interface MenuQrCodeModalProps {
   tableOptions?: string[];
   allowTablePicker?: boolean;
   title?: string;
+  menuVersion?: string;
+  menuUpdatedAt?: string | null;
+  itemCount?: number;
 }
 
 export function MenuQrCodeModal({
@@ -36,6 +40,9 @@ export function MenuQrCodeModal({
   tableOptions = [],
   allowTablePicker = false,
   title = "Food & Drinks Menu QR",
+  menuVersion: propMenuVersion,
+  menuUpdatedAt: propMenuUpdatedAt,
+  itemCount: propItemCount,
 }: MenuQrCodeModalProps) {
   const clubName = useBrandingStore((state) => state.clubName) || "GT Galaxy";
   const [selectedTable, setSelectedTable] = React.useState<string>(defaultTableLabel);
@@ -44,13 +51,78 @@ export function MenuQrCodeModal({
   );
   const [qrDataUrl, setQrDataUrl] = React.useState<string | null>(null);
   const [copied, setCopied] = React.useState(false);
+  const [liveMeta, setLiveMeta] = React.useState<{
+    menuVersion: string;
+    menuUpdatedAt: string | null;
+    itemCount: number;
+  } | null>(null);
+  const [justUpdated, setJustUpdated] = React.useState(false);
+  const prevVersionRef = React.useRef<string>("");
+
+  const activeVersion = liveMeta?.menuVersion || propMenuVersion || "";
+  const activeUpdatedAt = liveMeta?.menuUpdatedAt ?? propMenuUpdatedAt ?? null;
+  const activeItemCount = liveMeta?.itemCount ?? propItemCount;
+
+  const fetchLiveMenuMeta = React.useCallback(async (silent = false) => {
+    try {
+      const res = await fetch("/api/public/menu", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        menu?: unknown[];
+        menuVersion?: string;
+        menuUpdatedAt?: string | null;
+        itemCount?: number;
+      };
+      if (!data.menuVersion) return;
+      setLiveMeta({
+        menuVersion: data.menuVersion,
+        menuUpdatedAt: data.menuUpdatedAt ?? null,
+        itemCount:
+          typeof data.itemCount === "number"
+            ? data.itemCount
+            : data.menu?.length ?? 0,
+      });
+      if (!silent && prevVersionRef.current && prevVersionRef.current !== data.menuVersion) {
+        setJustUpdated(true);
+        window.setTimeout(() => setJustUpdated(false), 2600);
+      }
+      prevVersionRef.current = data.menuVersion;
+    } catch {
+      // Keep last known QR version cleanly
+    }
+  }, []);
 
   React.useEffect(() => {
     if (!open) return;
     setSelectedTable(defaultTableLabel);
     setIncludeSeat(Boolean(defaultTableLabel && defaultSeatLabel));
     setCopied(false);
-  }, [open, defaultTableLabel, defaultSeatLabel]);
+    void fetchLiveMenuMeta(true);
+  }, [open, defaultTableLabel, defaultSeatLabel, fetchLiveMenuMeta]);
+
+  React.useEffect(() => {
+    if (!open || !propMenuVersion) return;
+    setLiveMeta((current) => ({
+      menuVersion: propMenuVersion,
+      menuUpdatedAt: propMenuUpdatedAt ?? current?.menuUpdatedAt ?? null,
+      itemCount:
+        typeof propItemCount === "number"
+          ? propItemCount
+          : current?.itemCount ?? 0,
+    }));
+    if (prevVersionRef.current && prevVersionRef.current !== propMenuVersion) {
+      setJustUpdated(true);
+      window.setTimeout(() => setJustUpdated(false), 2600);
+    }
+    prevVersionRef.current = propMenuVersion;
+  }, [open, propMenuVersion, propMenuUpdatedAt, propItemCount]);
+
+  useRealtimeRefresh(
+    ["menu.updated"],
+    React.useCallback(() => {
+      if (open) void fetchLiveMenuMeta(false);
+    }, [open, fetchLiveMenuMeta])
+  );
 
   const activeSeat =
     includeSeat && selectedTable && selectedTable === defaultTableLabel
@@ -59,8 +131,13 @@ export function MenuQrCodeModal({
 
   const menuUrl = React.useMemo(() => {
     if (typeof window === "undefined") return "/menu";
-    return buildMenuQrUrl(window.location.origin, selectedTable, activeSeat);
-  }, [selectedTable, activeSeat]);
+    return buildMenuQrUrl(
+      window.location.origin,
+      selectedTable,
+      activeSeat,
+      activeVersion
+    );
+  }, [selectedTable, activeSeat, activeVersion]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -70,7 +147,7 @@ export function MenuQrCodeModal({
       margin: 2,
       errorCorrectionLevel: "M",
       color: {
-        dark: "#A84D5F",
+        dark: "#000000",
         light: "#FFFFFF",
       },
     })
@@ -130,7 +207,7 @@ export function MenuQrCodeModal({
       (await QRCode.toDataURL(menuUrl, {
         width: 520,
         margin: 2,
-        color: { dark: "#A84D5F", light: "#FFFFFF" },
+        color: { dark: "#000000", light: "#FFFFFF" },
       }));
 
     await new Promise<void>((resolve, reject) => {
@@ -167,11 +244,18 @@ export function MenuQrCodeModal({
 
     ctx.fillStyle = "#6B7280";
     ctx.font = "500 18px ui-sans-serif, system-ui, sans-serif";
-    ctx.fillText(
-      "Free food & drinks delivered fresh to your seat",
-      canvas.width / 2,
-      882
-    );
+    const metaParts = ["Free food & drinks delivered fresh to your seat"];
+    if (activeVersion) {
+      metaParts.push(
+        `v.${activeVersion}${typeof activeItemCount === "number" ? ` · ${activeItemCount} items` : ""}`
+      );
+    }
+    ctx.fillText(metaParts[0], canvas.width / 2, 876);
+    if (metaParts[1]) {
+      ctx.fillStyle = "#A84D5F";
+      ctx.font = "600 14px ui-monospace, SFMono-Regular, monospace";
+      ctx.fillText(metaParts[1], canvas.width / 2, 902);
+    }
 
     return canvas.toDataURL("image/png");
   };
@@ -224,11 +308,14 @@ export function MenuQrCodeModal({
     }
   };
 
-  const relativeMenuHref = selectedTable
-    ? activeSeat
-      ? `/menu?table=${encodeURIComponent(selectedTable)}&seat=${encodeURIComponent(activeSeat)}`
-      : `/menu?table=${encodeURIComponent(selectedTable)}`
-    : "/menu";
+  const relativeMenuHref = React.useMemo(() => {
+    const qs = new URLSearchParams();
+    if (selectedTable) qs.set("table", selectedTable);
+    if (activeSeat) qs.set("seat", activeSeat);
+    if (activeVersion) qs.set("v", activeVersion);
+    const query = qs.toString();
+    return query ? `/menu?${query}` : "/menu";
+  }, [selectedTable, activeSeat, activeVersion]);
 
   return (
     <div
@@ -344,52 +431,122 @@ export function MenuQrCodeModal({
               </span>
             </div>
 
-            <p className="mt-2 max-w-[260px] break-all font-mono text-[10px] text-[#6B7280]">
-              {menuUrl}
-            </p>
+            {activeVersion && (
+              <p
+                className={`mt-2 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold transition ${
+                  justUpdated
+                    ? "border-[#C9687A] bg-[#C9687A] text-white"
+                    : "border-[#E5E7EB] bg-white text-[#4B5563]"
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    justUpdated ? "bg-white animate-ping" : "bg-[#C9687A]"
+                  }`}
+                />
+                <span>
+                  {justUpdated ? "QR Regenerated · " : "Auto-Synced · "}v.
+                  {activeVersion}
+                  {typeof activeItemCount === "number"
+                    ? ` · ${activeItemCount} items`
+                    : ""}
+                </span>
+              </p>
+            )}
+
+            {activeUpdatedAt && (
+              <p className="mt-1 text-[10px] text-[#6B7280]">
+                Menu updated{" "}
+                {new Date(activeUpdatedAt).toLocaleTimeString([], {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </p>
+            )}
+
+            {allowTablePicker && (
+              <p className="mt-2 max-w-[260px] break-all font-mono text-[10px] text-[#6B7280]">
+                {menuUrl}
+              </p>
+            )}
           </div>
 
           {/* Actions */}
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              variant="primary"
-              size="sm"
-              leftIcon={<Download className="h-3.5 w-3.5" />}
-              onClick={() => void handleDownload()}
-            >
-              Download PNG
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              leftIcon={<Printer className="h-3.5 w-3.5" />}
-              onClick={() => void handlePrint()}
-            >
-              Print QR
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              leftIcon={
-                copied ? (
-                  <Check className="h-3.5 w-3.5" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" />
-                )
-              }
-              onClick={() => void handleCopy()}
-            >
-              {copied ? "Copied!" : "Copy Link"}
-            </Button>
-            <Link
-              href={relativeMenuHref}
-              onClick={onClose}
-              className="inline-flex h-8.5 items-center justify-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-semibold text-[#111827] transition hover:border-[#C9687A] hover:bg-[#FDF2F4] hover:text-[#A84D5F]"
-            >
-              <ExternalLink className="h-3.5 w-3.5 text-[#C9687A]" />
-              <span>Open Menu</span>
-            </Link>
-          </div>
+          {allowTablePicker ? (
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                variant="primary"
+                size="sm"
+                leftIcon={<Download className="h-3.5 w-3.5" />}
+                onClick={() => void handleDownload()}
+              >
+                Download PNG
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<Printer className="h-3.5 w-3.5" />}
+                onClick={() => void handlePrint()}
+              >
+                Print QR
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={
+                  copied ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )
+                }
+                onClick={() => void handleCopy()}
+              >
+                {copied ? "Copied!" : "Copy Link"}
+              </Button>
+              <Link
+                href={relativeMenuHref}
+                onClick={onClose}
+                className="inline-flex h-8.5 items-center justify-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-semibold text-[#111827] transition hover:border-[#C9687A] hover:bg-[#FDF2F4] hover:text-[#A84D5F]"
+              >
+                <ExternalLink className="h-3.5 w-3.5 text-[#C9687A]" />
+                <span>Open Menu</span>
+              </Link>
+            </div>
+          ) : (
+            <div className="grid grid-cols-3 gap-2">
+              <Button
+                variant="primary"
+                size="sm"
+                leftIcon={<Download className="h-3.5 w-3.5" />}
+                onClick={() => void handleDownload()}
+              >
+                Save
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<Printer className="h-3.5 w-3.5" />}
+                onClick={() => void handlePrint()}
+              >
+                Print
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={
+                  copied ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )
+                }
+                onClick={() => void handleCopy()}
+              >
+                {copied ? "Copied!" : "Copy"}
+              </Button>
+            </div>
+          )}
         </div>
       </div>
     </div>

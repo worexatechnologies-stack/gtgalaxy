@@ -1,5 +1,5 @@
-import { DealerDashboardView } from "@/features/dealer";
+import { redirect } from "next/navigation";
 
-export default function DealerPage() {
-  return <DealerDashboardView />;
+export default function DealerRedirectPage() {
+  redirect("/cashier");
 }

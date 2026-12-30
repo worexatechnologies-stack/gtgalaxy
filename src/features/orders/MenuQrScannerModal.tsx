@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import jsQR from "jsqr";
 import {
@@ -9,7 +8,6 @@ import {
   CameraOff,
   ImageUp,
   ScanLine,
-  Utensils,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -83,10 +81,18 @@ export function MenuQrScannerModal({ open, onClose }: MenuQrScannerModalProps) {
     setCameraStatus("starting");
     setErrorMessage("");
 
+    if (!window.isSecureContext) {
+      setCameraStatus("error");
+      setErrorMessage(
+        "Mobile cameras require HTTPS (https://). On plain HTTP links, browsers block live camera scanning. Open this site over HTTPS — or tap Upload QR Image below."
+      );
+      return;
+    }
+
     if (!navigator.mediaDevices?.getUserMedia) {
       setCameraStatus("error");
       setErrorMessage(
-        "Camera scanning is not supported on this browser. Upload a QR screenshot below or open the menu directly."
+        "Camera scanning is not supported on this browser. Upload a QR screenshot below to scan the menu."
       );
       return;
     }
@@ -141,7 +147,7 @@ export function MenuQrScannerModal({ open, onClose }: MenuQrScannerModalProps) {
       ctx.drawImage(video, 0, 0, w, h);
       const imgData = ctx.getImageData(0, 0, w, h);
       const decoded = jsQR(imgData.data, w, h, {
-        inversionAttempts: "dontInvert",
+        inversionAttempts: "attemptBoth",
       });
       if (decoded?.data) {
         handleDecodedValue(decoded.data);
@@ -161,6 +167,9 @@ export function MenuQrScannerModal({ open, onClose }: MenuQrScannerModalProps) {
         streamRef.current = stream;
         const video = videoRef.current;
         if (video) {
+          video.setAttribute("playsinline", "true");
+          video.setAttribute("muted", "true");
+          video.muted = true;
           video.srcObject = stream;
           await video.play().catch(() => undefined);
         }
@@ -178,7 +187,7 @@ export function MenuQrScannerModal({ open, onClose }: MenuQrScannerModalProps) {
         setErrorMessage(
           name === "NotAllowedError" || name === "PermissionDeniedError"
             ? "Camera access was blocked. Allow camera permission and try again, or upload a QR image below."
-            : "No camera detected on this device. Upload a QR screenshot below or open the menu directly."
+            : "No camera detected on this device. Upload a QR screenshot below to scan the menu."
         );
       });
 
@@ -202,22 +211,65 @@ export function MenuQrScannerModal({ open, onClose }: MenuQrScannerModalProps) {
     if (!file) return;
     setDecodingImage(true);
     try {
-      const bitmap = await createImageBitmap(file);
-      const canvas = document.createElement("canvas");
-      const maxDim = 960;
-      const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
-      canvas.width = Math.max(1, Math.floor(bitmap.width * scale));
-      canvas.height = Math.max(1, Math.floor(bitmap.height * scale));
-      const ctx = canvas.getContext("2d", { willReadFrequently: true });
-      if (!ctx) throw new Error("Canvas unavailable.");
-      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const decoded = jsQR(imgData.data, canvas.width, canvas.height);
-      if (!decoded?.data) {
-        toast.error("No readable QR code found in that image.");
-        return;
+      let source: CanvasImageSource;
+      let srcWidth = 0;
+      let srcHeight = 0;
+      let objectUrl: string | null = null;
+      if (typeof createImageBitmap === "function") {
+        try {
+          const bitmap = await createImageBitmap(file);
+          source = bitmap;
+          srcWidth = bitmap.width;
+          srcHeight = bitmap.height;
+        } catch {
+          objectUrl = URL.createObjectURL(file);
+          const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+            const el = new Image();
+            el.onload = () => resolve(el);
+            el.onerror = () => reject(new Error("Could not load image."));
+            el.src = objectUrl!;
+          });
+          source = img;
+          srcWidth = img.naturalWidth || img.width;
+          srcHeight = img.naturalHeight || img.height;
+        }
+      } else {
+        objectUrl = URL.createObjectURL(file);
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error("Could not load image."));
+          el.src = objectUrl!;
+        });
+        source = img;
+        srcWidth = img.naturalWidth || img.width;
+        srcHeight = img.naturalHeight || img.height;
       }
-      handleDecodedValue(decoded.data);
+
+      try {
+        const canvas = document.createElement("canvas");
+        const maxDim = 960;
+        const scale = Math.min(1, maxDim / Math.max(srcWidth, srcHeight, 1));
+        canvas.width = Math.max(1, Math.floor(srcWidth * scale));
+        canvas.height = Math.max(1, Math.floor(srcHeight * scale));
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        if (!ctx) throw new Error("Canvas unavailable.");
+        ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const decoded = jsQR(imgData.data, canvas.width, canvas.height, {
+          inversionAttempts: "attemptBoth",
+        });
+        if (!decoded?.data) {
+          toast.error("No readable QR code found in that image.");
+          return;
+        }
+        handleDecodedValue(decoded.data);
+      } finally {
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        if ("close" in source && typeof source.close === "function") {
+          source.close();
+        }
+      }
     } catch {
       toast.error("Could not read that image. Try another PNG or JPG.");
     } finally {
@@ -337,29 +389,17 @@ export function MenuQrScannerModal({ open, onClose }: MenuQrScannerModalProps) {
             }}
           />
 
-          {/* Fallback Actions */}
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              isLoading={decodingImage}
-              leftIcon={<ImageUp className="h-3.5 w-3.5" />}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              Upload QR Image
-            </Button>
-            <Link
-              href="/menu"
-              onClick={() => {
-                stopCamera();
-                onClose();
-              }}
-              className="inline-flex h-8.5 items-center justify-center gap-1.5 rounded-lg bg-[#C9687A] px-3 text-xs font-semibold text-white transition hover:bg-[#A84D5F]"
-            >
-              <Utensils className="h-3.5 w-3.5" />
-              <span>Open Menu</span>
-            </Link>
-          </div>
+          {/* Action */}
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full"
+            isLoading={decodingImage}
+            leftIcon={<ImageUp className="h-3.5 w-3.5" />}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            Upload QR Image
+          </Button>
         </div>
       </div>
     </div>

@@ -25,6 +25,7 @@ import {
 import { toast } from "sonner";
 import { Button, ClubLogo, LoadingState } from "@/components/ui";
 import { MemberFoodQrPanel } from "@/features/orders/MemberFoodQrPanel";
+import { LiveNotificationBell } from "@/features/notifications/LiveNotificationBell";
 import { MemberTokensSection } from "@/features/tokens/MemberTokensSection";
 import { MenuQrCodeModal } from "@/features/orders/MenuQrCodeModal";
 import { MenuQrScannerModal } from "@/features/orders/MenuQrScannerModal";
@@ -324,11 +325,11 @@ export function MemberDashboardView() {
     activeView === "food" && !hasActiveBooking ? "home" : activeView;
 
   return (
-    <div className="relative flex min-h-screen flex-col bg-white text-[#111827]">
-      {/* Compact Clean Top Bar (Desktop + Mobile friendly) */}
-      <header className="sticky top-0 z-30 border-b border-[#E5E7EB] bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-2 px-3 sm:h-16 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3.5">
+    <div className="relative flex min-h-dvh w-full flex-col overflow-x-clip bg-white text-[#111827]">
+      {/* Compact Clean Top Bar (Desktop + iPhone Safe-Area friendly) */}
+      <header className="sticky top-0 z-30 border-b border-[#E5E7EB] bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur-md">
+        <div className="mx-auto flex h-14 w-full max-w-4xl items-center justify-between gap-2 px-4 sm:h-16 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={() => navigateView("home")}
@@ -340,7 +341,7 @@ export function MemberDashboardView() {
                   alt={clubName}
                 />
               </span>
-              <span className="truncate font-serif text-sm font-semibold tracking-wide text-[#A84D5F] sm:text-base">
+              <span className="truncate font-serif text-[13px] font-semibold tracking-wide text-[#A84D5F] sm:text-base">
                 {clubName.toUpperCase()}
               </span>
             </button>
@@ -356,13 +357,13 @@ export function MemberDashboardView() {
                 <Image
                   src={profilePhotoUrl}
                   alt={application.fullName}
-                  width={32}
-                  height={32}
+                  width={30}
+                  height={30}
                   unoptimized
-                  className="h-8 w-8 shrink-0 rounded-full border border-[#F0B8C2] object-cover"
+                  className="h-7.5 w-7.5 shrink-0 rounded-full border border-[#F0B8C2] object-cover"
                 />
               ) : (
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#C9687A] text-xs font-bold text-white">
+                <span className="flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-full bg-[#C9687A] text-xs font-bold text-white">
                   {user.avatarInitials}
                 </span>
               )}
@@ -373,74 +374,78 @@ export function MemberDashboardView() {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <LiveNotificationBell variant="pill" />
             <button
               type="button"
               onClick={() => setScannerOpen(true)}
               aria-label="Scan Food Menu QR"
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[#F0B8C2] bg-[#FDF2F4] px-2.5 text-xs font-semibold text-[#A84D5F] transition hover:bg-[#C9687A] hover:text-white sm:h-9 sm:px-3.5 cursor-pointer"
+              className="inline-flex h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#F0B8C2] bg-[#FDF2F4] px-2.5 text-xs font-semibold text-[#A84D5F] transition hover:bg-[#C9687A] hover:text-white sm:px-3.5 cursor-pointer"
             >
-              <ScanLine className="h-3.5 w-3.5" />
+              <ScanLine className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
               <span className="hidden sm:inline">Scan Menu</span>
             </button>
             <button
               type="button"
               onClick={() => setProfileOpen(true)}
               aria-label="Profile & Photo"
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 text-xs font-medium text-[#111827] transition hover:border-[#C9687A] hover:text-[#A84D5F] sm:h-9 sm:px-3.5 cursor-pointer"
+              className="inline-flex h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#E5E7EB] bg-[#F8FAFC] px-2 text-xs font-medium text-[#111827] transition hover:border-[#C9687A] hover:text-[#A84D5F] sm:px-3.5 cursor-pointer"
             >
               {profilePhotoUrl ? (
                 <Image
                   src={profilePhotoUrl}
                   alt={application.fullName}
-                  width={20}
-                  height={20}
+                  width={22}
+                  height={22}
                   unoptimized
-                  className="h-5 w-5 rounded-full object-cover md:hidden"
+                  className="h-5.5 w-5.5 rounded-full object-cover md:hidden"
                 />
               ) : (
-                <UserRound className="h-3.5 w-3.5 text-[#C9687A]" />
+                <UserRound className="h-4 w-4 text-[#C9687A] sm:h-3.5 sm:w-3.5" />
               )}
               <span className="hidden sm:inline">Profile</span>
             </button>
             <button
               type="button"
               onClick={() => void handleLogout()}
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[#F0B8C2] bg-white px-3 text-xs font-semibold text-[#A84D5F] transition hover:bg-[#FDF2F4] sm:h-9 sm:px-4 sm:text-sm cursor-pointer"
+              aria-label="Sign out"
+              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#F0B8C2] bg-white px-2.5 text-xs font-semibold text-[#A84D5F] transition hover:bg-[#FDF2F4] sm:px-3.5 sm:text-sm cursor-pointer"
             >
               <LogOut className="h-3.5 w-3.5 text-[#C9687A]" />
-              <span>Sign out</span>
+              <span className="hidden min-[380px]:inline">Sign out</span>
             </button>
           </div>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-3 pt-4 pb-24 sm:px-6 sm:pt-6 md:pb-8">
+      <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col px-4 pt-5 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-7 md:pb-10">
         {effectiveView === "home" ? (
           <section
             aria-labelledby="experience-heading"
-            className="mx-auto flex w-full max-w-4xl flex-1 flex-col justify-center gap-4 sm:gap-5"
+            className="flex w-full flex-col gap-4 sm:gap-5"
           >
-            {/* Simple Greeting */}
-            <div className="flex flex-col gap-1 text-center sm:pb-1">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#A84D5F]">
-                Welcome, {firstName}
-              </p>
-              <span className="mx-auto inline-flex items-center gap-1 rounded-full border border-[#F6D8DD] bg-[#FDF2F4] px-3 py-0.5 text-[11px] font-semibold text-[#A84D5F]">
-                <MapPin className="h-3 w-3" />
-                {club.address || "Gandhi Bazaar"}
-              </span>
+            {/* Clean Balanced Greeting Header */}
+            <div className="flex flex-col items-center gap-1.5 pb-1 text-center sm:pb-2">
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#A84D5F]">
+                  Welcome, {firstName}
+                </p>
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#F6D8DD] bg-[#FDF2F4] px-2.5 py-0.5 text-[11px] font-semibold text-[#A84D5F]">
+                  <MapPin className="h-3 w-3 shrink-0" />
+                  {club.address || "Gandhi Bazaar"}
+                </span>
+              </div>
               <h1
                 id="experience-heading"
-                className="font-serif text-2xl font-semibold tracking-tight text-[#111827] sm:text-3xl"
+                className="font-serif text-[26px] font-semibold leading-tight tracking-tight text-[#111827] sm:text-[32px]"
               >
                 {hasActiveBooking
-                  ? "What would you like to do?"
+                  ? "Your Club Dashboard"
                   : "Book Your Table"}
               </h1>
-              <p className="text-xs text-[#4B5563] sm:text-sm">
+              <p className="max-w-lg text-[13px] leading-relaxed text-[#4B5563] sm:text-sm">
                 {hasActiveBooking
-                  ? "View your booked seat or order food & drinks directly to your table."
+                  ? "Manage your booked seat, track your chips, or scan the Menu QR to order free."
                   : "Pick your seat in VIP or Normal zone to get started. Food ordering unlocks after booking."}
               </p>
             </div>
@@ -493,70 +498,104 @@ export function MemberDashboardView() {
                     variant="primary"
                     size="sm"
                     className="flex-1 rounded-full sm:flex-initial"
-                    leftIcon={<Utensils className="h-3.5 w-3.5" />}
+                    leftIcon={<QrCode className="h-3.5 w-3.5" />}
                     onClick={() => navigateView("food")}
                   >
-                    Order Food
+                    Menu QR &amp; Scan
                   </Button>
                 </div>
               </div>
             )}
 
-            {/* Experience Cards — Only Book a Table before booking; Food unlocks after booking */}
+            {/* Experience Cards — Unified full width matching My Chip Tokens & QR Bar */}
             <div
               className={
                 hasActiveBooking
-                  ? "grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-5"
-                  : "mx-auto grid w-full max-w-lg grid-cols-1 gap-3.5"
+                  ? "grid w-full grid-cols-1 gap-4 md:grid-cols-2 md:gap-5"
+                  : "w-full"
               }
             >
               {/* Card 1: Book a Table */}
               <button
                 type="button"
                 onClick={() => navigateView("tables")}
-                className="group flex flex-col overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white text-left shadow-[0_8px_24px_-10px_rgba(15,23,42,0.14)] transition hover:-translate-y-0.5 hover:border-[#C9687A] hover:shadow-[0_14px_30px_-10px_rgba(15,23,42,0.20)] cursor-pointer"
+                className="group flex w-full flex-col overflow-hidden rounded-2xl border border-[#F6D8DD] bg-white text-left shadow-[0_6px_22px_-10px_rgba(15,23,42,0.10)] transition hover:-translate-y-0.5 hover:border-[#C9687A] hover:shadow-[0_12px_28px_-10px_rgba(15,23,42,0.16)] cursor-pointer"
               >
-                <div className="flex items-center justify-between border-b border-[#E5E7EB] bg-[#C9687A] px-4 py-3 text-white sm:px-5 sm:py-3.5">
+                <div className="flex items-center justify-between gap-2 border-b border-[#E5E7EB]/80 bg-[#C9687A] px-4 py-3 text-white sm:px-5 sm:py-3.5">
                   <div className="flex items-center gap-2.5">
                     <Spade className="h-4 w-4 shrink-0" />
-                    <h2 className="font-serif text-lg font-medium sm:text-xl">
+                    <h2 className="font-serif text-base font-semibold sm:text-lg">
                       Book a Table
                     </h2>
                   </div>
-                  <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-semibold">
+                  <span className="shrink-0 rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums">
                     {totalSeatsCount > 0
                       ? `${openTablesCount}/${totalSeatsCount} open`
                       : "VIP & Normal"}
                   </span>
                 </div>
 
-                <div className="flex flex-1 flex-col items-center gap-3.5 p-4 text-center sm:p-5">
-                  <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl border border-[#F6D8DD] bg-[#1C211D] shadow-xs">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src="/images/gt-galaxy-hall.jpg"
-                      alt="GT Galaxy poker room with green tables and executive chairs"
-                      className="h-full w-full object-cover object-[50%_62%] transition duration-500 group-hover:scale-105"
-                    />
-                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#111827]/55 via-transparent to-transparent" />
-                    <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#F6D8DD]/80 bg-white/92 px-2.5 py-0.5 text-[10px] font-semibold tracking-wide text-[#111827] shadow-2xs backdrop-blur-xs">
-                      <span className="h-1.5 w-1.5 rounded-full bg-[#C9687A]" />
-                      GT Galaxy Floor
-                    </span>
-                  </div>
-
-                  <div className="flex w-full flex-col items-center justify-between gap-2.5">
-                    <p className="text-xs text-[#4B5563] sm:text-sm">
-                      Pick VIP or Normal zone chairs in 3D or quick tap.
-                    </p>
-                    <span className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#C9687A] px-5 py-2.5 text-xs font-semibold text-white transition group-hover:bg-[#A84D5F] sm:w-auto sm:px-7 sm:text-sm">
-                      <span>
-                        {activeBookingPreview ? "View My Seat" : "Choose Seat"}
+                {hasActiveBooking ? (
+                  <div className="flex flex-1 flex-col items-center gap-3.5 p-4 text-center sm:p-5">
+                    <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl border border-[#F6D8DD] bg-[#1C211D] shadow-xs">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src="/images/gt-galaxy-hall.jpg"
+                        alt="GT Galaxy poker room with green tables and executive chairs"
+                        className="h-full w-full object-cover object-[50%_62%] transition duration-500 group-hover:scale-105"
+                      />
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#111827]/55 via-transparent to-transparent" />
+                      <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#F6D8DD]/80 bg-white/95 px-2.5 py-0.5 text-[10px] font-semibold tracking-wide text-[#111827] shadow-2xs">
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#C9687A]" />
+                        GT Galaxy Floor
                       </span>
-                      <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 sm:h-4 sm:w-4" />
-                    </span>
+                    </div>
+
+                    <div className="flex w-full flex-col items-center gap-2.5">
+                      <p className="text-xs text-[#4B5563] sm:text-[13px]">
+                        Pick VIP or Normal zone chairs in 3D or quick tap.
+                      </p>
+                      <span className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#C9687A] px-6 text-sm font-semibold text-white transition group-hover:bg-[#A84D5F] sm:min-h-[40px] sm:w-auto">
+                        <span>View My Seat</span>
+                        <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+                      </span>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="grid gap-4 p-4 sm:p-5 md:grid-cols-[1.15fr_1fr] md:items-center md:gap-6">
+                    <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl border border-[#F6D8DD] bg-[#1C211D] shadow-xs">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src="/images/gt-galaxy-hall.jpg"
+                        alt="GT Galaxy poker room with green tables and executive chairs"
+                        className="h-full w-full object-cover object-[50%_62%] transition duration-500 group-hover:scale-105"
+                      />
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#111827]/55 via-transparent to-transparent" />
+                      <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#F6D8DD]/80 bg-white/95 px-2.5 py-0.5 text-[10px] font-semibold tracking-wide text-[#111827] shadow-2xs">
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#C9687A]" />
+                        GT Galaxy Floor
+                      </span>
+                    </div>
+
+                    <div className="flex flex-col items-center gap-3 text-center md:items-start md:text-left">
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F0B8C2] bg-[#FDF2F4] px-3 py-1 text-[11px] font-semibold text-[#A84D5F]">
+                        Live 3D Floor Plan
+                      </span>
+                      <div className="space-y-1.5">
+                        <h3 className="font-serif text-xl font-semibold text-[#111827] sm:text-2xl">
+                          Reserve Your Seat Instantly
+                        </h3>
+                        <p className="text-[13px] leading-relaxed text-[#4B5563] sm:text-sm">
+                          Browse VIP &amp; Normal tables in interactive 3D or quick tap to lock your favorite chair.
+                        </p>
+                      </div>
+                      <span className="mt-1 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#C9687A] px-7 text-sm font-semibold text-white transition group-hover:bg-[#A84D5F] md:w-auto">
+                        <span>Choose Seat</span>
+                        <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+                      </span>
+                    </div>
+                  </div>
+                )}
               </button>
 
               {/* Card 2: Food & Drinks — shown only after booking a table */}
@@ -564,16 +603,16 @@ export function MemberDashboardView() {
                 <button
                   type="button"
                   onClick={() => navigateView("food")}
-                  className="group flex flex-col overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white text-left shadow-[0_8px_24px_-10px_rgba(15,23,42,0.14)] transition hover:-translate-y-0.5 hover:border-[#C9687A] hover:shadow-[0_14px_30px_-10px_rgba(15,23,42,0.20)] cursor-pointer"
+                  className="group flex w-full flex-col overflow-hidden rounded-2xl border border-[#F6D8DD] bg-white text-left shadow-[0_6px_22px_-10px_rgba(15,23,42,0.10)] transition hover:-translate-y-0.5 hover:border-[#C9687A] hover:shadow-[0_12px_28px_-10px_rgba(15,23,42,0.16)] cursor-pointer"
                 >
-                  <div className="flex items-center justify-between border-b border-[#E5E7EB] bg-[#C9687A] px-4 py-3 text-white sm:px-5 sm:py-3.5">
+                  <div className="flex items-center justify-between gap-2 border-b border-[#E5E7EB]/80 bg-[#C9687A] px-4 py-3 text-white sm:px-5 sm:py-3.5">
                     <div className="flex items-center gap-2.5">
                       <Utensils className="h-4 w-4 shrink-0" />
-                      <h2 className="font-serif text-lg font-medium sm:text-xl">
+                      <h2 className="font-serif text-base font-semibold sm:text-lg">
                         Food &amp; Drinks
                       </h2>
                     </div>
-                    <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-semibold">
+                    <span className="shrink-0 rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-semibold">
                       Table Delivery
                     </span>
                   </div>
@@ -587,19 +626,19 @@ export function MemberDashboardView() {
                         className="h-full w-full object-cover object-center transition duration-500 group-hover:scale-105"
                       />
                       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#111827]/55 via-transparent to-transparent" />
-                      <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#F6D8DD]/80 bg-white/92 px-2.5 py-0.5 text-[10px] font-semibold tracking-wide text-[#111827] shadow-2xs backdrop-blur-xs">
+                      <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#F6D8DD]/80 bg-white/95 px-2.5 py-0.5 text-[10px] font-semibold tracking-wide text-[#111827] shadow-2xs">
                         <span className="h-1.5 w-1.5 rounded-full bg-[#C9687A]" />
                         Complimentary
                       </span>
                     </div>
 
-                    <div className="flex w-full flex-col items-center justify-between gap-2.5">
-                      <p className="text-xs text-[#4B5563] sm:text-sm">
-                        Open or scan the Menu QR to order free food &amp; drinks to your seat.
+                    <div className="flex w-full flex-col items-center gap-2.5">
+                      <p className="text-xs text-[#4B5563] sm:text-[13px]">
+                        Scan the Menu QR code to view items &amp; order free food &amp; drinks to your seat.
                       </p>
-                      <span className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#C9687A] px-5 py-2.5 text-xs font-semibold text-white transition group-hover:bg-[#A84D5F] sm:w-auto sm:px-7 sm:text-sm">
+                      <span className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#C9687A] px-6 text-sm font-semibold text-white transition group-hover:bg-[#A84D5F] sm:min-h-[40px] sm:w-auto">
                         <span>Menu QR &amp; Scan</span>
-                        <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 sm:h-4 sm:w-4" />
+                        <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
                       </span>
                     </div>
                   </div>
@@ -610,26 +649,26 @@ export function MemberDashboardView() {
             {/* My Tokens Balance & History */}
             <MemberTokensSection />
 
-            {/* Food Menu QR Code & Live Scanner Bar */}
-            <div className="mx-auto flex w-full max-w-4xl flex-col items-stretch justify-between gap-3 rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] p-4 sm:flex-row sm:items-center sm:px-5">
+            {/* Food Menu QR Code & Live Scanner Bar — exact same width & white card system */}
+            <div className="flex w-full flex-col items-stretch justify-between gap-3 rounded-2xl border border-[#F6D8DD] bg-white p-4 shadow-[0_6px_22px_-10px_rgba(15,23,42,0.10)] sm:flex-row sm:items-center sm:px-5">
               <div className="flex items-center gap-3">
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[#F0B8C2] bg-white text-[#C9687A] shadow-2xs">
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-[#F0B8C2] bg-[#FDF2F4] text-[#111827]">
                   <QrCode className="h-5 w-5" />
                 </span>
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-[#111827]">
                     Food Menu QR &amp; Scanner
                   </p>
-                  <p className="text-xs text-[#4B5563]">
-                    Generate a menu QR code or scan to open the menu items list &amp; order free.
+                  <p className="text-xs leading-relaxed text-[#4B5563]">
+                    Auto-updated black QR code — scan to view the menu &amp; order free food &amp; drinks.
                   </p>
                 </div>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="grid shrink-0 grid-cols-2 gap-2 sm:flex sm:items-center">
                 <Button
                   variant="outline"
                   size="sm"
-                  className="flex-1 rounded-full sm:flex-initial"
+                  className="min-h-[42px] rounded-full sm:min-h-[36px]"
                   leftIcon={<QrCode className="h-3.5 w-3.5" />}
                   onClick={() => setQrModalOpen(true)}
                 >
@@ -638,7 +677,7 @@ export function MemberDashboardView() {
                 <Button
                   variant="primary"
                   size="sm"
-                  className="flex-1 rounded-full sm:flex-initial"
+                  className="min-h-[42px] rounded-full sm:min-h-[36px]"
                   leftIcon={<ScanLine className="h-3.5 w-3.5" />}
                   onClick={() => setScannerOpen(true)}
                 >
@@ -726,10 +765,10 @@ export function MemberDashboardView() {
         )}
       </main>
 
-      {/* Mobile Bottom App Navigation Bar */}
+      {/* Mobile Bottom App Navigation Bar (iPhone safe-area fit) */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E5E7EB] bg-white/95 px-2 py-1.5 backdrop-blur-md md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E5E7EB] bg-white/95 px-3 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md md:hidden"
       >
         <div
           className={`mx-auto grid max-w-md gap-1 ${
@@ -785,7 +824,7 @@ export function MemberDashboardView() {
                 key={tab.id}
                 type="button"
                 onClick={tab.onClick}
-                className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+                className={`flex min-h-[46px] flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-semibold transition cursor-pointer ${
                   tab.active
                     ? "bg-[#FDF2F4] text-[#A84D5F]"
                     : "text-[#4B5563] hover:text-[#111827]"
@@ -852,7 +891,7 @@ export function MemberDashboardView() {
               </button>
             </div>
 
-            <div className="max-h-[75vh] space-y-4 overflow-y-auto p-5">
+            <div className="max-h-[min(78dvh,640px)] space-y-4 overflow-y-auto p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
               <ProfilePhotoCapture
                 compact
                 title="Update Check-In Profile Photo"

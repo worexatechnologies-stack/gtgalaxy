@@ -55,8 +55,11 @@ export function MemberKycApprovals() {
   }, [fetchApplications]);
   useRealtimeRefresh(["member.kyc.updated", "profile.photo.updated"], loadApplications);
 
+  const canView = user?.role === "RECEPTIONIST" || user?.role === "SUPER_ADMIN";
+  const canReview = user?.role === "RECEPTIONIST";
+
   React.useEffect(() => {
-    if (!hasHydrated || user?.role !== "SUPER_ADMIN") return;
+    if (!hasHydrated || !canView) return;
     let active = true;
     void Promise.resolve().then(loadApplications)
       .catch((error: unknown) => {
@@ -69,7 +72,7 @@ export function MemberKycApprovals() {
     return () => {
       active = false;
     };
-  }, [loadApplications, hasHydrated, user?.role]);
+  }, [loadApplications, hasHydrated, canView]);
 
   const refreshApplications = async () => {
     try {
@@ -117,7 +120,7 @@ export function MemberKycApprovals() {
     );
   }
 
-  if (user?.role !== "SUPER_ADMIN") return null;
+  if (!canView) return null;
 
   return (
     <div className="space-y-6">
@@ -221,6 +224,7 @@ export function MemberKycApprovals() {
                 <ApplicationCard
                   key={application.id}
                   application={application}
+                  canReview={canReview}
                 />
               ))}
             </div>
@@ -232,7 +236,7 @@ export function MemberKycApprovals() {
   );
 }
 
-function ApplicationCard({ application }: { application: MemberKycApplication }) {
+function ApplicationCard({ application, canReview }: { application: MemberKycApplication; canReview: boolean }) {
   const isApproved = application.status === "APPROVED";
   const isRejected = application.status === "REJECTED";
 
@@ -302,10 +306,11 @@ function ApplicationCard({ application }: { application: MemberKycApplication })
         </div>}
 
         <div className="flex shrink-0 flex-col items-stretch gap-2 xl:items-end">
-          {isApproved ? (
+          {(isApproved || isRejected) ? (
             <div className="text-right">
               <p className="text-xs font-medium text-[#A84D5F]">
-                Approved by Super Admin
+                {isApproved ? "Approved" : "Declined"}
+                {application.reviewedByName ? ` by ${application.reviewedByName}` : " by Reception"}
               </p>
               {application.reviewedAt && (
                 <p className="mt-1 text-[11px] text-[#4B5563]">
@@ -314,7 +319,11 @@ function ApplicationCard({ application }: { application: MemberKycApplication })
               )}
             </div>
           ) : null}
-          <Link href={`/kyc/${application.id}`}><Button size="sm" className="min-h-10 touch-manipulation" leftIcon={<CheckCircle2 className="h-3.5 w-3.5" />}>{application.status === "PENDING_REVIEW" ? "Review documents" : isRejected ? "Review again" : "Change decision"}</Button></Link>
+          {canReview ? (
+            <Link href={`/kyc/${application.id}`}><Button size="sm" className="min-h-10 touch-manipulation" leftIcon={<CheckCircle2 className="h-3.5 w-3.5" />}>{application.status === "PENDING_REVIEW" ? "Review documents" : isRejected ? "Review again" : "Change decision"}</Button></Link>
+          ) : (
+            <Link href={`/kyc/${application.id}`}><Button variant="outline" size="sm" className="min-h-10 touch-manipulation">View details</Button></Link>
+          )}
         </div>
       </div>
     </article>

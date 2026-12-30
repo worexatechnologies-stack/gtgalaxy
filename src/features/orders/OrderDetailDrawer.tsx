@@ -25,6 +25,7 @@ import {
 interface OrderDetailDrawerProps {
   order: MemberOrder | null;
   updating: boolean;
+  readOnly?: boolean;
   onClose: () => void;
   onAdvance: (order: MemberOrder) => void;
 }
@@ -44,6 +45,7 @@ function formatDateTime(iso?: string | null) {
 export function OrderDetailDrawer({
   order,
   updating,
+  readOnly = false,
   onClose,
   onAdvance,
 }: OrderDetailDrawerProps) {
@@ -278,7 +280,7 @@ export function OrderDetailDrawer({
           <Button variant="outline" size="md" onClick={onClose}>
             Close
           </Button>
-          {nextStatus && nextLabel ? (
+          {readOnly ? null : nextStatus && nextLabel ? (
             <Button
               size="md"
               className={`flex-1 sm:flex-initial ${actionTone}`}

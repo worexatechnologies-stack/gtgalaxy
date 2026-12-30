@@ -228,7 +228,7 @@ export function CashierTokensSection() {
                       <th className="px-3 py-2.5 text-right">Allocated</th>
                       <th className="px-3 py-2.5 text-right">Used / Avail</th>
                       <th className="px-3 py-2.5">Table</th>
-                      <th className="px-3 py-2.5">Receptionist / Dealer</th>
+                      <th className="px-3 py-2.5">Receptionist / Cashier &amp; GR</th>
                       <th className="px-3 py-2.5">Reconciliation</th>
                     </tr>
                   </thead>
@@ -260,7 +260,7 @@ export function CashierTokensSection() {
                         </td>
                         <td className="px-3 py-2.5 text-[11px] text-[#4B5563]">
                           <p>Rec: {r.receptionistName}</p>
-                          <p>Dlr: {r.dealerName || "—"}</p>
+                          <p>By: {r.dealerName || "—"}</p>
                         </td>
                         <td className="px-3 py-2.5">
                           {r.reconciledAt ? (

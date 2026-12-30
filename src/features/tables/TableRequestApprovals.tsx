@@ -33,8 +33,7 @@ type RequestRow = {
 export function TableRequestApprovals() {
   const user = useAuthStore((state) => state.user);
   const hydrated = useAuthStore((state) => state.hasHydrated);
-  const canReview =
-    user?.role === "SUPER_ADMIN" || user?.role === "RECEPTIONIST";
+  const canReview = user?.role === "RECEPTIONIST";
   const [requests, setRequests] = React.useState<RequestRow[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [working, setWorking] = React.useState("");

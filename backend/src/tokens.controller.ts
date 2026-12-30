@@ -3,6 +3,7 @@ import {
   Body,
   ConflictException,
   Controller,
+  ForbiddenException,
   Get,
   NotFoundException,
   Param,
@@ -12,9 +13,19 @@ import {
 } from "@nestjs/common";
 import { Prisma, type TokenTransactionType } from "@prisma/client";
 import { CacheService } from "./cache.service";
+import { NotificationsService } from "./notifications.service";
 import { PrismaService } from "./prisma.service";
 import { RealtimeService } from "./realtime.service";
 import { AuthRequest, Roles, RolesGuard, SessionGuard } from "./security";
+
+const TOKEN_UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function assertTokenUuid(value: string, label: string) {
+  if (!TOKEN_UUID_REGEX.test(value)) {
+    throw new BadRequestException(`Invalid ${label}.`);
+  }
+}
 
 export const TOKEN_CONVERSION_RATE_INR = 100;
 const MAX_ALLOCATION_INR = 10_000_000;
@@ -86,7 +97,8 @@ export class TokensController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly cache: CacheService,
-    private readonly realtime: RealtimeService
+    private readonly realtime: RealtimeService,
+    private readonly notifications: NotificationsService
   ) {}
 
   private async publishTokenSync() {
@@ -171,7 +183,7 @@ export class TokensController {
   }
 
   @Get("config")
-  @Roles("PLAYER", "RECEPTIONIST", "DEALER", "CASHIER", "SUPER_ADMIN")
+  @Roles("PLAYER", "RECEPTIONIST", "CASHIER", "GAME_RUNNER", "SUPER_ADMIN")
   getConfig() {
     return {
       conversionRateInr: TOKEN_CONVERSION_RATE_INR,
@@ -339,6 +351,32 @@ export class TokensController {
     });
 
     await this.publishTokenSync();
+    await this.notifications.createMany([
+      {
+        recipientUserId: result.allocation.userId,
+        category: "TOKENS",
+        type: "TOKENS_ALLOCATED",
+        title: "Chip Tokens Added",
+        message: `${result.allocation.tokensAllocated} chip tokens (₹${result.allocation.amountInr.toLocaleString("en-IN")}) added at Reception for ${result.allocation.tableLabel}.`,
+        href: "/member-dashboard",
+      },
+      {
+        recipientRole: "CASHIER",
+        category: "TOKENS",
+        type: "TOKENS_ALLOCATED",
+        title: `New Chips · ${result.playerName}`,
+        message: `${result.allocation.tokensAllocated} chips (₹${result.allocation.amountInr.toLocaleString("en-IN")}) ready in wallet at ${result.allocation.tableLabel}.`,
+        href: "/cashier",
+      },
+      {
+        recipientRole: "GAME_RUNNER",
+        category: "TOKENS",
+        type: "TOKENS_ALLOCATED",
+        title: `New Chips · ${result.playerName}`,
+        message: `${result.allocation.tokensAllocated} chips (₹${result.allocation.amountInr.toLocaleString("en-IN")}) ready in wallet at ${result.allocation.tableLabel}.`,
+        href: "/gr",
+      },
+    ]);
     return { success: true, ...result };
   }
 
@@ -430,9 +468,19 @@ export class TokensController {
     };
   }
 
+  @Get("floor")
+  @Roles("CASHIER", "GAME_RUNNER", "SUPER_ADMIN")
+  async getFloorTokens() {
+    return this.loadFloorTokens();
+  }
+
   @Get("dealer")
-  @Roles("DEALER", "SUPER_ADMIN")
+  @Roles("CASHIER", "GAME_RUNNER", "SUPER_ADMIN")
   async getDealerTokens() {
+    return this.loadFloorTokens();
+  }
+
+  private async loadFloorTokens() {
     const [activeBookings, sessions, recentTx] = await Promise.all([
       this.prisma.seatBooking.findMany({
         where: { checkedInAt: { not: null }, checkedOutAt: null },
@@ -556,8 +604,26 @@ export class TokensController {
     };
   }
 
+  @Post("floor/transaction")
+  @Roles("CASHIER", "GAME_RUNNER")
+  async recordFloorTransaction(
+    @Req() request: AuthRequest,
+    @Body()
+    body: {
+      type?: string;
+      seatBookingId?: string;
+      targetSeatBookingId?: string;
+      quantity?: number | string;
+      source?: "TABLE" | "WALLET";
+      note?: string;
+      reversalOfId?: string;
+    }
+  ) {
+    return this.executeFloorTransaction(request, body);
+  }
+
   @Post("dealer/transaction")
-  @Roles("DEALER")
+  @Roles("CASHIER", "GAME_RUNNER")
   async recordDealerTransaction(
     @Req() request: AuthRequest,
     @Body()
@@ -571,7 +637,29 @@ export class TokensController {
       reversalOfId?: string;
     }
   ) {
+    return this.executeFloorTransaction(request, body);
+  }
+
+  private async executeFloorTransaction(
+    request: AuthRequest,
+    body: {
+      type?: string;
+      seatBookingId?: string;
+      targetSeatBookingId?: string;
+      quantity?: number | string;
+      source?: "TABLE" | "WALLET";
+      note?: string;
+      reversalOfId?: string;
+    }
+  ) {
     const type = (body.type ?? "").trim().toUpperCase();
+    const isGameRunner = request.user.role === "GAME_RUNNER";
+    if (isGameRunner && !["MOVE_TO_TABLE", "CHIPS_RECEIVED", "TRANSFER"].includes(type)) {
+      throw new ForbiddenException(
+        "Only Cashier can record chips used, cage returns, or reversals."
+      );
+    }
+    const actorFallbackName = isGameRunner ? "Game Runner" : "Cashier";
     const note =
       typeof body.note === "string" ? body.note.trim().slice(0, 300) || null : null;
 
@@ -580,6 +668,7 @@ export class TokensController {
       if (!reversalOfId) {
         throw new BadRequestException("Select the transaction entry to reverse.");
       }
+      assertTokenUuid(reversalOfId, "transaction ID");
       return this.executeReversal(request, reversalOfId, note);
     }
 
@@ -587,6 +676,7 @@ export class TokensController {
     if (!seatBookingId) {
       throw new BadRequestException("Select a checked-in player.");
     }
+    assertTokenUuid(seatBookingId, "booking ID");
     const quantity = validateTokenQuantity(body.quantity);
     const source: "TABLE" | "WALLET" =
       body.source === "WALLET" ? "WALLET" : "TABLE";
@@ -596,7 +686,7 @@ export class TokensController {
         type
       )
     ) {
-      throw new BadRequestException("Unsupported dealer token transaction type.");
+      throw new BadRequestException("Unsupported chip token transaction type.");
     }
 
     const result = await this.prisma.$transaction(async (tx) => {
@@ -619,6 +709,7 @@ export class TokensController {
         if (!targetBookingId || targetBookingId === booking.id) {
           throw new BadRequestException("Choose a different checked-in player to transfer tokens to.");
         }
+        assertTokenUuid(targetBookingId, "target booking ID");
         const targetBooking = await tx.seatBooking.findUnique({
           where: { id: targetBookingId },
           include: {
@@ -740,7 +831,7 @@ export class TokensController {
             tableRequestId: booking.id,
             memberId: booking.userId,
             actorId: request.user.id,
-            actorName: request.user.fullName || "Dealer",
+            actorName: request.user.fullName || actorFallbackName,
             action: "TOKEN_TRANSFER",
             details: `Transferred ${quantity} tokens (${source}) from ${booking.user.fullName} to ${targetBooking.user.fullName} on ${booking.table.name}`,
           },
@@ -875,7 +966,7 @@ export class TokensController {
           tableRequestId: booking.id,
           memberId: booking.userId,
           actorId: request.user.id,
-          actorName: request.user.fullName || "Dealer",
+          actorName: request.user.fullName || actorFallbackName,
           action: `TOKEN_${type}`,
           details: `${type} · ${quantity} tokens (${recordedSource}) on ${booking.table.name}${note ? ` · ${note}` : ""}`,
         },
@@ -911,7 +1002,7 @@ export class TokensController {
         original.type === "TRANSFER_OUT"
       ) {
         throw new ConflictException(
-          "Only dealer MOVE_TO_TABLE, CHIPS_RECEIVED, CHIPS_USED, or CHIPS_RETURNED entries can be reversed directly here."
+          "Only MOVE_TO_TABLE, CHIPS_RECEIVED, CHIPS_USED, or CHIPS_RETURNED entries can be reversed directly here."
         );
       }
 
@@ -1008,7 +1099,7 @@ export class TokensController {
           tableRequestId: original.seatBookingId,
           memberId: original.userId,
           actorId: request.user.id,
-          actorName: request.user.fullName || "Dealer",
+          actorName: request.user.fullName || "Cashier",
           action: "TOKEN_REVERSAL",
           details: `Reversed ${original.type} (${q} tokens) via entry ${rev.id}`,
         },
@@ -1022,7 +1113,7 @@ export class TokensController {
   }
 
   @Get("cashier")
-  @Roles("CASHIER", "SUPER_ADMIN")
+  @Roles("CASHIER", "GAME_RUNNER", "SUPER_ADMIN")
   async getCashierMonitoring() {
     const { startUtc, endUtc } = getIndiaTodayRangeUtc();
 
@@ -1119,6 +1210,7 @@ export class TokensController {
     @Param("allocationId") allocationId: string,
     @Body() body: { paymentReference?: string; note?: string }
   ) {
+    assertTokenUuid(allocationId, "allocation ID");
     const existing = await this.prisma.tokenAllocation.findUnique({
       where: { id: allocationId },
     });

@@ -36,7 +36,7 @@ import { cn, formatINR } from "@/utils";
 const wizardChipSchema = z.object({
   denomination: z.coerce
     .number()
-    .refine((v) => [100, 500, 1000, 5000].includes(v), "Choose denomination"),
+    .refine((v) => [50, 100, 500, 1000, 5000, 25000].includes(v), "Choose denomination"),
   quantity: z.coerce
     .number()
     .int("Whole number required")

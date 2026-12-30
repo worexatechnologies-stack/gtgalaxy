@@ -1,4 +1,4 @@
-export type ChipDenomination = 100 | 500 | 1000 | 5000;
+export type ChipDenomination = 50 | 100 | 500 | 1000 | 5000 | 25000;
 
 export type DemoPaymentMethod = "Cash" | "UPI";
 

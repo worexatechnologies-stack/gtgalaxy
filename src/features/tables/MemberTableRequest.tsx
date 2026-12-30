@@ -4,16 +4,13 @@ import * as React from "react";
 import dynamic from "next/dynamic";
 import { gsap } from "gsap";
 import {
-  ArrowLeft,
   ArrowRight,
   Box,
   CheckCircle2,
   Clock,
-  Coffee,
   Crown,
   MapPin,
-  Minus,
-  Plus,
+  QrCode,
   ShoppingBag,
   Spade,
   Trash2,
@@ -32,8 +29,6 @@ import {
 } from "@/components/ui";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { readUrlParam, setUrlParams } from "@/hooks/useUrlQueryState";
-import { FoodThumbnail } from "@/features/orders/FoodThumbnail";
-import { type MenuItem } from "@/features/orders/types";
 import { formatINR } from "@/utils";
 import { BookedSeatMap, formatChairReadable } from "./BookedSeatMap";
 import type { FloorChair, FloorTable } from "./Poker3DSeatSelector";
@@ -113,7 +108,6 @@ export function MemberTableRequest({
   onOrderFood,
 }: MemberTableRequestProps) {
   const [zone, setZone] = React.useState<"VIP" | "NORMAL">("VIP");
-  const [bookingStep, setBookingStep] = React.useState<"SEATS" | "FOOD">("SEATS");
   const [selectedChairs, setSelectedChairs] = React.useState<{
     tableId: string;
     tableLabel: string;
@@ -135,7 +129,6 @@ export function MemberTableRequest({
   React.useEffect(() => {
     const syncFromUrl = () => {
       setZone(readUrlParam("zone", ["VIP", "NORMAL"] as const, "VIP"));
-      setBookingStep(readUrlParam("step", ["SEATS", "FOOD"] as const, "SEATS"));
     };
     void Promise.resolve().then(syncFromUrl);
     window.addEventListener("popstate", syncFromUrl);
@@ -153,28 +146,17 @@ export function MemberTableRequest({
 
   const changeZone = React.useCallback((next: "VIP" | "NORMAL") => {
     setZone(next);
-    setBookingStep("SEATS");
     setInspectedChair(null);
     setSelectedChairs({ tableId: "", tableLabel: "", chairs: [] });
     void releaseServerHolds();
     setUrlParams({ zone: next === "VIP" ? null : next, step: null });
   }, [releaseServerHolds]);
 
-  const changeStep = React.useCallback((next: "SEATS" | "FOOD") => {
-    setBookingStep(next);
-    setUrlParams({ step: next === "SEATS" ? null : next });
-  }, []);
   const [vipTables, setVipTables] = React.useState<FloorTable[]>([]);
   const [normalTables, setNormalTables] = React.useState<FloorTable[]>([]);
-  const [menu, setMenu] = React.useState<MenuItem[]>([]);
   const [myBookings, setMyBookings] = React.useState<MySeatBooking[]>([]);
   const [myWaitlist, setMyWaitlist] = React.useState<MyWaitlistEntry | null>(null);
   const [waitlistBusyId, setWaitlistBusyId] = React.useState("");
-  const [foodCart, setFoodCart] = React.useState<Record<string, number>>({});
-  const [foodFilter, setFoodFilter] = React.useState<"ALL" | "FOOD" | "DRINK">(
-    "ALL"
-  );
-  const [note, setNote] = React.useState("");
   const [loading, setLoading] = React.useState(true);
   const [submitting, setSubmitting] = React.useState(false);
   const [cancellingId, setCancellingId] = React.useState("");
@@ -195,7 +177,6 @@ export function MemberTableRequest({
       maxSeatsPerBooking?: number;
       vipTables?: FloorTable[];
       normalTables?: FloorTable[];
-      menu?: MenuItem[];
       myWaitlist?: MyWaitlistEntry | null;
       myBookings?: MySeatBooking[];
       error?: string;
@@ -215,7 +196,6 @@ export function MemberTableRequest({
     }
     setVipTables(nextVip);
     setNormalTables(nextNormal);
-    setMenu(result.menu ?? []);
     setMyBookings(nextBookings);
     setMyWaitlist(result.myWaitlist ?? null);
     setLoadError(false);
@@ -302,7 +282,6 @@ export function MemberTableRequest({
       "booking.updated",
       "waitlist.updated",
       "club.tables.updated",
-      "menu.updated",
     ],
     load
   );
@@ -409,7 +388,7 @@ export function MemberTableRequest({
       { y: 6, opacity: 0.92 },
       { y: 0, opacity: 1, duration: 0.32, ease: "power2.out", clearProps: "transform" }
     );
-  }, [selectedChairs.chairs.length, bookingStep, hasActiveBooking]);
+  }, [selectedChairs.chairs.length, hasActiveBooking]);
 
   // Live temporary hold countdown timer
   const holdRemainingLabel = React.useMemo(() => {
@@ -548,20 +527,6 @@ export function MemberTableRequest({
     });
   };
 
-  const changeFoodQty = (itemId: string, delta: number) => {
-    setFoodCart((prev) => {
-      const nextQty = Math.min(20, Math.max(0, (prev[itemId] ?? 0) + delta));
-      const next = { ...prev };
-      if (nextQty === 0) delete next[itemId];
-      else next[itemId] = nextQty;
-      return next;
-    });
-  };
-
-  const foodEntries = menu
-    .filter((m) => (foodCart[m.id] ?? 0) > 0)
-    .map((m) => ({ item: m, quantity: foodCart[m.id] }));
-
   const handleConfirmBooking = async () => {
     if (hasActiveBooking) {
       toast.error(
@@ -583,11 +548,6 @@ export function MemberTableRequest({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           chairIds: bookedIds,
-          foodItems: foodEntries.map((e) => ({
-            menuItemId: e.item.id,
-            quantity: e.quantity,
-          })),
-          note: note.trim(),
         }),
       });
       const result = (await response.json()) as {
@@ -602,9 +562,6 @@ export function MemberTableRequest({
       setHoldExpiresAt(null);
       setInspectedChair(null);
       setSelectedChairs({ tableId: "", tableLabel: "", chairs: [] });
-      setFoodCart({});
-      setNote("");
-      changeStep("SEATS");
       await load();
       toast.success(
         `Booked seat${bookedIds.length === 1 ? "" : "s"} ${result.booking?.chairs.join(", ")} at ${result.booking?.tableLabel}!`
@@ -669,11 +626,6 @@ export function MemberTableRequest({
     (sum, c) => sum + (c.price ?? 0),
     0
   );
-  const visibleMenu =
-    foodFilter === "ALL"
-      ? menu
-      : menu.filter((item) => item.category === foodFilter);
-  const totalFoodCount = foodEntries.reduce((sum, e) => sum + e.quantity, 0);
 
   const fullTablesInZone = activeTables.filter(
     (t) =>
@@ -859,11 +811,11 @@ export function MemberTableRequest({
                   variant="primary"
                   size="lg"
                   className="flex-1 rounded-full sm:flex-initial"
-                  leftIcon={<Coffee className="h-4 w-4" />}
+                  leftIcon={<QrCode className="h-4 w-4" />}
                   rightIcon={<ArrowRight className="h-4 w-4" />}
                   onClick={onOrderFood}
                 >
-                  Order Food to This Table
+                  Menu QR &amp; Scan
                 </Button>
               )}
               {!activeBooking.checkedInAt && (
@@ -1029,170 +981,61 @@ export function MemberTableRequest({
         </div>
       )}
 
-      {/* Main Responsive Split: Step Workspace (8 cols) + Sticky Booking Summary (4 cols) */}
+      {/* Main Responsive Split: 3D Seat Workspace (8 cols) + Sticky Booking Summary (4 cols) */}
       <div className="grid min-w-0 items-start gap-4 lg:grid-cols-12">
         <div className="min-w-0 lg:col-span-8">
-          {bookingStep === "SEATS" ? (
-            <Card className="border-[#E5E7EB] bg-white shadow-[0_6px_22px_-10px_rgba(15,23,42,0.12)]">
-              <CardHeader className="border-[#E5E7EB] py-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <CardTitle id="zone-booking-heading" className="text-base text-[#111827]">
-                      {zone === "VIP" ? "VIP Zone" : "Normal Zone"} — {activeTables.length} table{activeTables.length === 1 ? "" : "s"} ({activeTables.reduce((sum, table) => sum + table.seats, 0)} seats)
-                    </CardTitle>
-                    <CardDescription className="text-xs text-[#4B5563]">
-                      Orbit, zoom, and choose one available seat in 3D, or use the quick picker below.
-                    </CardDescription>
-                  </div>
-                  <StatusBadge
-                    label={
-                      hasActiveBooking
-                        ? "Booking Active"
-                        : selectedChairs.chairs.length
-                          ? `${selectedChairs.chairs.length}/${maxSeatsPerBooking} selected`
-                          : "Select one seat"
-                    }
-                    variant={
-                      hasActiveBooking
-                        ? "success"
-                        : selectedChairs.chairs.length
-                          ? "gold"
-                          : "neutral"
-                    }
-                  />
+          <Card className="border-[#E5E7EB] bg-white shadow-[0_6px_22px_-10px_rgba(15,23,42,0.12)]">
+            <CardHeader className="border-[#E5E7EB] py-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <CardTitle id="zone-booking-heading" className="text-base text-[#111827]">
+                    {zone === "VIP" ? "VIP Zone" : "Normal Zone"} — {activeTables.length} table{activeTables.length === 1 ? "" : "s"} ({activeTables.reduce((sum, table) => sum + table.seats, 0)} seats)
+                  </CardTitle>
+                  <CardDescription className="text-xs text-[#4B5563]">
+                    Orbit, zoom, and choose one available seat in 3D, or use the quick picker below.
+                  </CardDescription>
                 </div>
-              </CardHeader>
-              <CardContent className="p-3 sm:p-4">
-                {loading ? (
-                  <div className="h-[310px] animate-pulse rounded-2xl bg-[#FDF2F4] sm:h-[420px] lg:h-[500px]" />
-                ) : (
-                  <Poker3DSeatSelector
-                    key={zone}
-                    zone={zone}
-                    tables={activeTables}
-                    selectedChairIds={selectedChairs.chairs.map((c) => c.id)}
-                    immersiveMemberRoom
-                    bookingLocked={hasActiveBooking}
-                    maxSelectable={maxSeatsPerBooking}
-                    confirmationPulseIds={confirmationPulseIds}
-                    onToggleChair={handleToggleChair}
-                    onInspectChair={(table, chair) =>
-                      setInspectedChair(
-                        chair ? { tableName: table.name, chair } : null
-                      )
-                    }
-                  />
-                )}
-              </CardContent>
-            </Card>
-          ) : (
-            <Card className="border-[#E5E7EB] bg-white shadow-[0_6px_22px_-10px_rgba(15,23,42,0.12)]">
-              <CardHeader className="border-[#E5E7EB] py-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <div>
-                    <CardTitle className="text-base text-[#111827]">
-                      Pre-Book Food &amp; Drinks (Free)
-                    </CardTitle>
-                    <CardDescription className="text-xs text-[#4B5563]">
-                      Complimentary — served freshly to your seat when you arrive.
-                    </CardDescription>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="inline-flex rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] p-0.5 text-xs font-semibold">
-                      {(["ALL", "FOOD", "DRINK"] as const).map((tab) => (
-                        <button
-                          key={tab}
-                          type="button"
-                          onClick={() => setFoodFilter(tab)}
-                          className={`rounded-md px-2.5 py-1 transition cursor-pointer ${
-                            foodFilter === tab
-                              ? "bg-[#C9687A] text-white"
-                              : "text-[#4B5563] hover:text-[#111827]"
-                          }`}
-                        >
-                          {tab === "ALL"
-                            ? "All"
-                            : tab === "FOOD"
-                              ? "Food"
-                              : "Drinks"}
-                        </button>
-                      ))}
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
-                      onClick={() => changeStep("SEATS")}
-                    >
-                      Seats
-                    </Button>
-                  </div>
-                </div>
-              </CardHeader>
-              <CardContent className="p-3 sm:p-4">
-                <div className="grid gap-2.5 sm:grid-cols-2">
-                  {visibleMenu.map((item) => {
-                    const qty = foodCart[item.id] ?? 0;
-                    return (
-                      <div
-                        key={item.id}
-                        className={`flex min-w-0 items-center justify-between gap-3 rounded-xl border p-3 transition ${
-                          qty > 0
-                            ? "border-[#C9687A] bg-[#FDF2F4]/55"
-                            : "border-[#E5E7EB] bg-white hover:border-[#F0B8C2]"
-                        }`}
-                      >
-                        <div className="flex min-w-0 items-center gap-3">
-                          <FoodThumbnail
-                            src={item.image_url}
-                            name={item.name}
-                            category={item.category}
-                            size="lg"
-                          />
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-semibold text-[#111827]">
-                              {item.name}
-                            </p>
-                            {item.description && (
-                              <p className="mt-0.5 line-clamp-1 text-[11px] text-[#4B5563]">
-                                {item.description}
-                              </p>
-                            )}
-                            <span className="mt-1 inline-flex items-center rounded-full border border-[#F0B8C2] bg-[#FDF2F4] px-2 py-0.5 text-[10px] font-semibold text-[#A84D5F]">
-                              Free
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={!qty}
-                            aria-label={`Remove one ${item.name}`}
-                            onClick={() => changeFoodQty(item.id, -1)}
-                            className="grid h-8 w-8 place-items-center rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] text-[#111827] hover:bg-[#FDF2F4] disabled:opacity-35 cursor-pointer"
-                          >
-                            <Minus className="h-3.5 w-3.5" />
-                          </button>
-                          <span className="min-w-5 text-center text-sm font-bold text-[#111827] tabular-nums">
-                            {qty}
-                          </span>
-                          <button
-                            type="button"
-                            aria-label={`Add one ${item.name}`}
-                            onClick={() => changeFoodQty(item.id, 1)}
-                            className="grid h-8 w-8 place-items-center rounded-lg bg-[#C9687A] text-white hover:bg-[#A84D5F] cursor-pointer"
-                          >
-                            <Plus className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </CardContent>
-            </Card>
-          )}
+                <StatusBadge
+                  label={
+                    hasActiveBooking
+                      ? "Booking Active"
+                      : selectedChairs.chairs.length
+                        ? `${selectedChairs.chairs.length}/${maxSeatsPerBooking} selected`
+                        : "Select one seat"
+                  }
+                  variant={
+                    hasActiveBooking
+                      ? "success"
+                      : selectedChairs.chairs.length
+                        ? "gold"
+                        : "neutral"
+                  }
+                />
+              </div>
+            </CardHeader>
+            <CardContent className="p-3 sm:p-4">
+              {loading ? (
+                <div className="h-[310px] animate-pulse rounded-2xl bg-[#FDF2F4] sm:h-[420px] lg:h-[500px]" />
+              ) : (
+                <Poker3DSeatSelector
+                  key={zone}
+                  zone={zone}
+                  tables={activeTables}
+                  selectedChairIds={selectedChairs.chairs.map((c) => c.id)}
+                  immersiveMemberRoom
+                  bookingLocked={hasActiveBooking}
+                  maxSelectable={maxSeatsPerBooking}
+                  confirmationPulseIds={confirmationPulseIds}
+                  onToggleChair={handleToggleChair}
+                  onInspectChair={(table, chair) =>
+                    setInspectedChair(
+                      chair ? { tableName: table.name, chair } : null
+                    )
+                  }
+                />
+              )}
+            </CardContent>
+          </Card>
         </div>
 
         {/* Always-Visible Modern Booking Panel */}
@@ -1260,10 +1103,10 @@ export function MemberTableRequest({
                       variant="primary"
                       size="lg"
                       className="w-full"
-                      leftIcon={<Coffee className="h-4 w-4" />}
+                      leftIcon={<QrCode className="h-4 w-4" />}
                       onClick={onOrderFood}
                     >
-                      Order Food to Your Seat
+                      Scan Menu QR to Order
                     </Button>
                   )}
                   {!activeBooking.checkedInAt && (
@@ -1444,68 +1287,11 @@ export function MemberTableRequest({
                   </div>
                 </div>
 
-                {/* Pre-booked Food Preview */}
-                <div className="space-y-2 rounded-xl border border-[#E5E7EB] p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-[#111827]">
-                      Food Pre-Order ({totalFoodCount})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        changeStep(bookingStep === "FOOD" ? "SEATS" : "FOOD")
-                      }
-                      className="inline-flex items-center gap-1 font-semibold text-[#A84D5F] hover:underline cursor-pointer"
-                    >
-                      {bookingStep === "FOOD" ? (
-                        <>
-                          <ArrowLeft className="h-3 w-3" />
-                          Back to Seats
-                        </>
-                      ) : (
-                        <>
-                          {foodEntries.length ? "Edit Food" : "+ Add Food"}
-                          <ArrowRight className="h-3 w-3" />
-                        </>
-                      )}
-                    </button>
-                  </div>
-
-                  {foodEntries.length > 0 ? (
-                    <div className="space-y-1.5 border-t border-[#E5E7EB] pt-2">
-                      {foodEntries.map(({ item, quantity }) => (
-                        <div
-                          key={item.id}
-                          className="flex items-center justify-between gap-2 text-[#111827]"
-                        >
-                          <span className="truncate">
-                            {quantity}× {item.name}
-                          </span>
-                          <span className="shrink-0 text-[11px] font-semibold text-[#A84D5F]">
-                            Free
-                          </span>
-                        </div>
-                      ))}
-                      <input
-                        maxLength={200}
-                        value={note}
-                        onChange={(e) => setNote(e.target.value)}
-                        placeholder="Kitchen note (optional)"
-                        className="mt-1.5 w-full rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 py-1.5 text-xs text-[#111827] placeholder:text-[#6B7280] outline-none focus:border-[#C9687A]"
-                      />
-                    </div>
-                  ) : (
-                    <p className="text-[11px] text-[#4B5563]">
-                      Complimentary — confirm your seat now or add free food/drinks.
-                    </p>
-                  )}
+                <div className="rounded-xl border border-[#F6D8DD] bg-[#FDF2F4]/60 px-3 py-2.5 text-[11px] leading-relaxed text-[#4B5563]">
+                  Complimentary food &amp; drinks are ordered after booking by scanning the <strong className="text-[#A84D5F]">Menu QR</strong> code.
                 </div>
 
                 <div className="space-y-1.5 border-t border-[#E5E7EB] pt-2 text-xs">
-                  <div className="flex items-center justify-between font-medium">
-                    <span className="text-[#4B5563]">Food &amp; Drinks</span>
-                    <span className="text-[#A84D5F]">Complimentary (Free)</span>
-                  </div>
                   <div className="flex items-center justify-between text-sm font-bold">
                     <span className="text-[#111827]">Total Booking Amount</span>
                     <span className="font-mono text-[#A84D5F] tabular-nums">
@@ -1516,35 +1302,21 @@ export function MemberTableRequest({
                   </div>
                 </div>
 
-                <div className="space-y-2">
-                  {bookingStep === "SEATS" && selectedChairs.chairs.length > 0 && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="w-full"
-                      rightIcon={<ArrowRight className="h-3.5 w-3.5" />}
-                      onClick={() => changeStep("FOOD")}
-                    >
-                      Next: Add Food &amp; Drinks (Optional)
-                    </Button>
-                  )}
-
-                  <Button
-                    variant="primary"
-                    size="lg"
-                    className="w-full"
-                    isLoading={submitting}
-                    disabled={selectedChairs.chairs.length === 0}
-                    leftIcon={<ShoppingBag className="h-4 w-4" />}
-                    onClick={() => void handleConfirmBooking()}
-                  >
-                    {submitting
-                      ? "Confirming…"
-                      : selectedChairs.chairs.length === 0
-                        ? "Select a Seat First"
-                        : `Continue to Booking (${selectedChairs.chairs.length})`}
-                  </Button>
-                </div>
+                <Button
+                  variant="primary"
+                  size="lg"
+                  className="w-full"
+                  isLoading={submitting}
+                  disabled={selectedChairs.chairs.length === 0}
+                  leftIcon={<ShoppingBag className="h-4 w-4" />}
+                  onClick={() => void handleConfirmBooking()}
+                >
+                  {submitting
+                    ? "Confirming…"
+                    : selectedChairs.chairs.length === 0
+                      ? "Select a Seat First"
+                      : `Confirm Booking (${selectedChairs.chairs.length})`}
+                </Button>
               </CardContent>
             </Card>
           )}
@@ -1564,27 +1336,17 @@ export function MemberTableRequest({
               </p>
               <p className="text-[11px] text-[#4B5563]">
                 {selectedChairs.chairs.length} seat
-                {selectedChairs.chairs.length === 1 ? "" : "s"}
-                {foodEntries.length > 0 && ` · ${totalFoodCount} food (Free)`}
+                {selectedChairs.chairs.length === 1 ? "" : "s"} selected
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  changeStep(bookingStep === "FOOD" ? "SEATS" : "FOOD")
-                }
-              >
-                {bookingStep === "FOOD" ? "Seats" : "+ Food"}
-              </Button>
               <Button
                 variant="primary"
                 size="sm"
                 isLoading={submitting}
                 onClick={() => void handleConfirmBooking()}
               >
-                Confirm
+                Confirm Booking
               </Button>
             </div>
           </div>

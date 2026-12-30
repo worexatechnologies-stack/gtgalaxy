@@ -3,6 +3,7 @@ import {
   ConflictException,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   NotFoundException,
   Param,
@@ -15,6 +16,7 @@ import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { ensureFloorPlanSeeded } from "./floor-plan";
 import { CacheService } from "./cache.service";
+import { NotificationsService } from "./notifications.service";
 import { PrismaService } from "./prisma.service";
 import { QueueService } from "./queue.service";
 import { RealtimeService } from "./realtime.service";
@@ -45,7 +47,8 @@ export class BookingsController {
     private readonly cache: CacheService,
     private readonly queue: QueueService,
     private readonly realtime: RealtimeService,
-    private readonly seatHolds: SeatHoldService
+    private readonly seatHolds: SeatHoldService,
+    private readonly notifications: NotificationsService
   ) {}
 
   private async invalidateAll() {
@@ -141,35 +144,6 @@ export class BookingsController {
       await this.cache.set("floor:plan", cachedFloor, 15);
     }
 
-    let menu = await this.cache.get<unknown[]>("menu:available:v2");
-    if (!menu) {
-      const rows = await this.prisma.menuItem.findMany({
-        where: { isAvailable: true },
-        select: {
-          id: true,
-          name: true,
-          description: true,
-          category: true,
-          price: true,
-          imageUrl: true,
-          isAvailable: true,
-          createdAt: true,
-        },
-        orderBy: [{ category: "asc" }, { name: "asc" }],
-      });
-      menu = rows.map((item) => ({
-        id: item.id,
-        name: item.name,
-        description: item.description,
-        category: item.category,
-        price: 0,
-        image_url: item.imageUrl ?? null,
-        is_available: item.isAvailable,
-        created_at: item.createdAt.toISOString(),
-      }));
-      await this.cache.set("menu:available:v2", menu, 60);
-    }
-
     const myBookings = await this.prisma.seatBooking.findMany({
       where: {
         userId: request.user.id,
@@ -262,9 +236,7 @@ export class BookingsController {
             bookedByPhotoUrl: c.bookedByPhotoUrl,
             bookedCheckedIn: Boolean(c.bookedCheckedIn),
             bookedByPhone:
-              request.user.role === "PLAYER" && c.bookedByUserId !== request.user.id
-                ? null
-                : c.bookedByPhone,
+              request.user.role === "PLAYER" ? null : c.bookedByPhone,
           };
         }),
       };
@@ -283,7 +255,7 @@ export class BookingsController {
       },
       vipTables: tablesWithMine.filter((t) => t.zone === "VIP"),
       normalTables: tablesWithMine.filter((t) => t.zone === "NORMAL"),
-      menu,
+      menu: [],
       myWaitlist,
       myBookings: myBookings.map((b) => ({
         id: b.id,
@@ -449,16 +421,10 @@ export class BookingsController {
     }
 
     const foodInput = body.foodItems ?? [];
-    if (
-      foodInput.some(
-        (item) =>
-          !item.menuItemId ||
-          !Number.isInteger(item.quantity) ||
-          item.quantity < 1 ||
-          item.quantity > 20
-      )
-    ) {
-      throw new BadRequestException("One or more food items are invalid.");
+    if (foodInput.length > 0) {
+      throw new BadRequestException(
+        "Food pre-booking is disabled. Please scan the Menu QR code to order food & drinks."
+      );
     }
 
     await ensureFloorPlanSeeded(this.prisma);
@@ -556,55 +522,6 @@ export class BookingsController {
           );
         }
 
-        let orderId: string | null = null;
-        let totalFoodAmount = 0;
-        let foodSummary = "";
-
-        if (foodInput.length > 0) {
-          const uniqueMenuIds = [...new Set(foodInput.map((f) => f.menuItemId))];
-          const menuRows = await tx.menuItem.findMany({
-            where: { id: { in: uniqueMenuIds }, isAvailable: true },
-          });
-          if (menuRows.length !== uniqueMenuIds.length) {
-            throw new ConflictException(
-              "A selected menu item is out of stock. Refresh and try again."
-            );
-          }
-          const menuById = new Map(menuRows.map((m) => [m.id, m]));
-          const orderItems = foodInput.map((entry) => {
-            const m = menuById.get(entry.menuItemId)!;
-            return {
-              id: randomUUID(),
-              menu_item_id: m.id,
-              item_name: m.name,
-              quantity: entry.quantity,
-              unit_price: 0,
-              line_total: 0,
-            };
-          });
-          totalFoodAmount = 0;
-          foodSummary = orderItems
-            .map((i) => `${i.quantity}× ${i.item_name}`)
-            .join(", ");
-
-          const createdOrder = await tx.memberOrder.create({
-            data: {
-              userId: request.user.id,
-              customerName: application.fullName,
-              customerPhone: request.user.phone ?? "",
-              tableLabel: table.name,
-              seatLabel: chairs
-                .sort((a, b) => a.chairNumber - b.chairNumber)
-                .map((c) => c.label)
-                .join(", "),
-              note: body.note?.trim().slice(0, 300) || null,
-              total: totalFoodAmount,
-              items: orderItems as unknown as Prisma.InputJsonValue,
-            },
-          });
-          orderId = createdOrder.id;
-        }
-
         const tableLabel = table.name;
         const booking = await tx.seatBooking.create({
           data: {
@@ -612,8 +529,8 @@ export class BookingsController {
             zone: table.zone,
             tableId: table.id,
             tableLabel,
-            orderId,
-            totalFoodAmount,
+            orderId: null,
+            totalFoodAmount: 0,
             status: "APPROVED",
           },
         });
@@ -639,8 +556,8 @@ export class BookingsController {
           chairLabels: chairs
             .sort((a, b) => a.chairNumber - b.chairNumber)
             .map((c) => c.label),
-          totalFoodAmount,
-          foodSummary,
+          totalFoodAmount: 0,
+          foodSummary: "",
         };
       });
 
@@ -650,9 +567,17 @@ export class BookingsController {
       this.realtime.publish("booking.updated");
       this.realtime.publish("waitlist.updated");
       this.realtime.publish("table.requests.updated");
-      if (result.booking.orderId) {
-        this.realtime.publish("orders.updated");
-      }
+
+      await this.notifications.createMany([
+        {
+          recipientUserId: request.user.id,
+          category: "SEATING",
+          type: "BOOKING_CONFIRMED",
+          title: "Seat Confirmed",
+          message: `Your seat ${result.chairLabels.join(", ")} at ${result.booking.tableLabel} is booked.`,
+          href: "/member-dashboard?view=tables",
+        },
+      ]);
 
       void this.queue.enqueueBookingConfirmation({
         bookingId: result.booking.id,
@@ -699,6 +624,9 @@ export class BookingsController {
     @Req() request: AuthRequest,
     @Body() body: { memberId?: string; chairIds?: string[] }
   ) {
+    if (request.user.role === "SUPER_ADMIN") {
+      throw new ForbiddenException("Super Admin has view-only access outside Employees.");
+    }
     const memberId = typeof body?.memberId === "string" ? body.memberId.trim() : "";
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(memberId)) {
       throw new BadRequestException("Select a valid member.");
@@ -885,7 +813,7 @@ export class BookingsController {
   }
 
   @Post("waitlist")
-  @Roles("PLAYER", "SUPER_ADMIN")
+  @Roles("PLAYER")
   async joinWaitlist(
     @Req() request: AuthRequest,
     @Body() body: { tableId?: string; memberId?: string }
@@ -1037,7 +965,7 @@ export class BookingsController {
   }
 
   @Delete("waitlist/:id")
-  @Roles("PLAYER", "SUPER_ADMIN", "RECEPTIONIST")
+  @Roles("PLAYER", "RECEPTIONIST")
   async leaveWaitlist(@Param("id") id: string, @Req() request: AuthRequest) {
     if (
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
@@ -1072,7 +1000,7 @@ export class BookingsController {
   }
 
   @Delete(":id")
-  @Roles("PLAYER", "SUPER_ADMIN")
+  @Roles("PLAYER")
   async cancelBooking(@Param("id") id: string, @Req() request: AuthRequest) {
     const staffCanManage = request.user.role === "SUPER_ADMIN";
     const now = new Date();
@@ -1160,6 +1088,9 @@ export class BookingsController {
     @Param("chairId") chairId: string,
     @Req() request: AuthRequest
   ) {
+    if (request.user.role === "SUPER_ADMIN") {
+      throw new ForbiddenException("Super Admin has view-only access outside Employees.");
+    }
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
       throw new BadRequestException("Select a valid booking.");
     }

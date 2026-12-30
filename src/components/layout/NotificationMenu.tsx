@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Bell, CheckCheck } from "lucide-react";
 import { canAccessRoute } from "@/lib/roles";
 import { useAuthStore, useNotificationsStore } from "@/store";
+import { LiveNotificationBell } from "@/features/notifications/LiveNotificationBell";
 import { cn } from "@/utils";
 
 export function NotificationMenu() {
@@ -16,6 +17,12 @@ export function NotificationMenu() {
   const notifications = useNotificationsStore((s) => s.notifications);
   const markAsRead = useNotificationsStore((s) => s.markAsRead);
   const markAllAsRead = useNotificationsStore((s) => s.markAllAsRead);
+  const useLiveFeed =
+    user?.role === "KITCHEN_STAFF" ||
+    user?.role === "SUPER_ADMIN" ||
+    user?.role === "CASHIER" ||
+    user?.role === "GAME_RUNNER" ||
+    user?.role === "RECEPTIONIST";
 
   const unreadCount = notifications.filter((n) => n.unread).length;
   const canViewAllNotifications = user
@@ -42,6 +49,12 @@ export function NotificationMenu() {
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
+
+  if (useLiveFeed) {
+    return (
+      <LiveNotificationBell enableSoundToggle={user?.role === "KITCHEN_STAFF"} />
+    );
+  }
 
   return (
     <div ref={containerRef} className="relative">

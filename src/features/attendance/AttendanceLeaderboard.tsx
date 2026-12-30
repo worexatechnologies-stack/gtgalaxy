@@ -208,28 +208,28 @@ function statusClass(status: AttendanceStatus) {
 }
 
 function rankBadgeClass(index: number, hasTime: boolean) {
-  if (!hasTime) return "bg-[#FDF2F4] text-[#6B7280] border border-[#E5E7EB]";
+  if (!hasTime) return "bg-[#F8FAFC] text-[#6B7280] border border-[#E5E7EB]";
   if (index === 0) {
-    return "bg-[#A84D5F] text-white shadow-sm ring-2 ring-[#F6D8DD]";
+    return "bg-emerald-600 text-white shadow-sm ring-2 ring-emerald-200";
   }
   if (index === 1) {
-    return "bg-[#C9687A] text-white shadow-xs ring-2 ring-[#E5E7EB]";
+    return "bg-orange-500 text-white shadow-sm ring-2 ring-orange-200";
   }
   if (index === 2) {
-    return "bg-[#F0B8C2] text-[#111827] ring-2 ring-[#FDF2F4]";
+    return "bg-blue-600 text-white shadow-sm ring-2 ring-blue-200";
   }
   return "bg-[#FDF2F4] text-[#4B5563] border border-[#E5E7EB]";
 }
 
 function rankRowClass(index: number, hasTime: boolean) {
   if (hasTime && index === 0) {
-    return "border-[#C9687A] bg-[#F8FAFC] hover:bg-[#FDF2F4]/70";
+    return "border-emerald-400 bg-emerald-50/65 hover:bg-emerald-50";
   }
   if (hasTime && index === 1) {
-    return "border-[#F0B8C2] bg-white hover:bg-[#FDF2F4]/60";
+    return "border-orange-300 bg-orange-50/65 hover:bg-orange-50";
   }
   if (hasTime && index === 2) {
-    return "border-[#F6D8DD] bg-white hover:bg-[#FDF2F4]/50";
+    return "border-blue-300 bg-blue-50/65 hover:bg-blue-50";
   }
   return "border-[#E5E7EB] bg-[#FFFFFF] hover:border-[#F0B8C2] hover:bg-[#F8FAFC]";
 }
@@ -688,9 +688,13 @@ export function MemberProfileDialog({
 export function AttendanceLeaderboard({
   compact = false,
   rankingsOnly = false,
+  publicDisplay = false,
+  topLimit,
 }: {
   compact?: boolean;
   rankingsOnly?: boolean;
+  publicDisplay?: boolean;
+  topLimit?: number;
 } = {}) {
   const [selectedWeek, setSelectedWeek] = React.useState<string>(() =>
     currentIstWeekStartKey()
@@ -815,7 +819,7 @@ export function AttendanceLeaderboard({
   };
 
   const rankedMembers = React.useMemo(() => {
-    return members
+    const all = members
       .map((member) => ({
         ...member,
         liveSeconds:
@@ -828,7 +832,10 @@ export function AttendanceLeaderboard({
       )
       .map((member, idx) => ({ ...member, rank: idx + 1 }))
       .filter((member) => member.liveSeconds > 0);
-  }, [members, isCurrentWeek, tick]);
+    return typeof topLimit === "number" && topLimit > 0
+      ? all.slice(0, topLimit)
+      : all;
+  }, [members, isCurrentWeek, tick, topLimit]);
 
   const ordered = React.useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -865,26 +872,26 @@ export function AttendanceLeaderboard({
         <div className="grid grid-cols-3 gap-2.5 sm:gap-3.5">
           <div className="rounded-2xl border border-[#E5E7EB] bg-white p-3.5 shadow-[0_6px_18px_-10px_rgba(15,23,42,0.08)] sm:p-4">
             <p className="text-[10px] font-semibold uppercase tracking-wider text-[#6B7280] sm:text-[11px]">
-              Players Ranked
+              {topLimit ? `Top ${topLimit} Ranked` : "Players Ranked"}
             </p>
-            <p className="mt-1 font-mono text-2xl font-extrabold text-[#111827] tabular-nums">
+            <p className="mt-1 font-sans text-2xl font-extrabold text-[#111827] tabular-nums">
               {rankedMembers.length}
             </p>
             <p className="text-[10px] text-[#4B5563] sm:text-[11px]">
               This week
             </p>
           </div>
-          <div className="rounded-2xl border border-[#F0B8C2] bg-[#FDF2F4] p-3.5 shadow-[0_6px_18px_-10px_rgba(15,23,42,0.08)] sm:p-4">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-[#A84D5F] sm:text-[11px]">
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/75 p-3.5 shadow-[0_6px_18px_-10px_rgba(15,23,42,0.08)] sm:p-4">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700 sm:text-[11px]">
               Playing Now
             </p>
-            <p className="mt-1 flex items-center gap-2 font-mono text-2xl font-extrabold text-[#A84D5F] tabular-nums">
+            <p className="mt-1 flex items-center gap-2 font-sans text-2xl font-extrabold text-emerald-700 tabular-nums">
               {activeNowCount}
               {isCurrentWeek && activeNowCount > 0 && (
-                <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#16A34A]" />
+                <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-500" />
               )}
             </p>
-            <p className="text-[10px] text-[#4B5563] sm:text-[11px]">
+            <p className="text-[10px] text-emerald-800/80 sm:text-[11px]">
               Live timers running
             </p>
           </div>
@@ -892,7 +899,7 @@ export function AttendanceLeaderboard({
             <p className="text-[10px] font-semibold uppercase tracking-wider text-[#6B7280] sm:text-[11px]">
               Total Check-Ins
             </p>
-            <p className="mt-1 font-mono text-2xl font-extrabold text-[#111827] tabular-nums">
+            <p className="mt-1 font-sans text-2xl font-extrabold text-[#111827] tabular-nums">
               {totalCheckIns}
             </p>
             <p className="text-[10px] text-[#4B5563] sm:text-[11px]">
@@ -902,40 +909,65 @@ export function AttendanceLeaderboard({
         </div>
       )}
 
-      {/* Championship Gold / Silver / Bronze Podium */}
+      {/* Public Podium: 1st GREEN · 2nd ORANGE · 3rd BLUE */}
       {!compact && podiumTop3.length > 0 && (
         <div
           aria-label="Top 3 weekly rankings"
-          className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:items-end"
+          className="grid grid-cols-1 gap-3.5 sm:grid-cols-3 sm:items-end"
         >
           {[podiumTop3[1], podiumTop3[0], podiumTop3[2]].map((entry, slot) => {
             if (!entry) return <div key={`empty-${slot}`} className="hidden sm:block" />;
             const isFirst = entry.rank === 1;
             const isSecond = entry.rank === 2;
             const cardStyle = isFirst
-              ? "order-1 border-amber-300 bg-gradient-to-b from-amber-50/90 via-white to-white sm:order-2 sm:py-7 ring-2 ring-amber-200/70"
+              ? "order-1 border-emerald-500 bg-gradient-to-b from-emerald-100/85 via-emerald-50/40 to-white sm:order-2 sm:py-8 ring-2 ring-emerald-300/70"
               : isSecond
-                ? "order-2 border-slate-300 bg-gradient-to-b from-slate-50 via-white to-white sm:order-1"
-                : "order-3 border-orange-200 bg-gradient-to-b from-orange-50/60 via-white to-white sm:order-3";
+                ? "order-2 border-orange-400 bg-gradient-to-b from-orange-100/85 via-orange-50/40 to-white sm:order-1 ring-2 ring-orange-200/80"
+                : "order-3 border-blue-400 bg-gradient-to-b from-blue-100/85 via-blue-50/40 to-white sm:order-3 ring-2 ring-blue-200/80";
             const pillStyle = isFirst
-              ? "bg-amber-500 text-white shadow-xs"
+              ? "bg-emerald-600 text-white shadow-sm"
               : isSecond
-                ? "bg-slate-600 text-white"
-                : "bg-orange-700 text-white";
+                ? "bg-orange-500 text-white shadow-sm"
+                : "bg-blue-600 text-white shadow-sm";
+            const photoRing = isFirst
+              ? "ring-4 ring-emerald-400 shadow-md"
+              : isSecond
+                ? "ring-4 ring-orange-300 shadow-sm"
+                : "ring-4 ring-blue-300 shadow-sm";
+            const timerBoxStyle = isFirst
+              ? "border-emerald-200 bg-emerald-50/90"
+              : isSecond
+                ? "border-orange-200 bg-orange-50/90"
+                : "border-blue-200 bg-blue-50/90";
+            const timerTextStyle = isFirst
+              ? "text-emerald-800"
+              : isSecond
+                ? "text-orange-700"
+                : "text-blue-800";
+            const subTextStyle = isFirst
+              ? "text-emerald-700"
+              : isSecond
+                ? "text-orange-600"
+                : "text-blue-700";
+
             return (
               <div
                 key={entry.memberId}
-                className={`relative flex flex-col items-center rounded-2xl border p-5 text-center shadow-[0_12px_30px_-14px_rgba(15,23,42,0.18)] transition hover:-translate-y-0.5 ${cardStyle}`}
+                className={`relative flex flex-col items-center rounded-2xl border-2 p-5 text-center shadow-[0_14px_34px_-16px_rgba(15,23,42,0.20)] transition hover:-translate-y-0.5 ${cardStyle}`}
               >
                 <span
-                  className={`mb-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-extrabold tracking-wide ${pillStyle}`}
+                  className={`mb-3 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[11px] font-extrabold tracking-wide ${pillStyle}`}
                 >
                   {isFirst ? (
                     <Crown className="h-3.5 w-3.5" />
                   ) : (
                     <Medal className="h-3.5 w-3.5" />
                   )}
-                  {isFirst ? "CHAMPION · #1" : isSecond ? "RUNNER-UP · #2" : "RANK #3"}
+                  {isFirst
+                    ? "1ST PLACE · CHAMPION"
+                    : isSecond
+                      ? "2ND PLACE"
+                      : "3RD PLACE"}
                 </span>
 
                 <ViewProfilePhotoButton
@@ -943,34 +975,25 @@ export function AttendanceLeaderboard({
                   name={entry.name}
                   size={isFirst ? "xl" : "lg"}
                   rounded="full"
-                  className={
-                    isFirst
-                      ? "ring-4 ring-amber-300/80 shadow-md"
-                      : isSecond
-                        ? "ring-4 ring-slate-200"
-                        : "ring-4 ring-orange-200/80"
-                  }
+                  className={photoRing}
                 />
 
-                <p className="mt-3 max-w-full truncate text-base font-bold text-[#111827]">
+                <p className="mt-3 max-w-full truncate text-lg font-extrabold text-[#111827]">
                   {entry.name}
                 </p>
-                <p className="mt-0.5 font-mono text-[11px] font-medium text-[#6B7280]">
-                  {entry.playerId}
-                </p>
+                {!publicDisplay && (
+                  <p className="mt-0.5 text-[11px] font-semibold text-[#6B7280]">
+                    {entry.playerId}
+                  </p>
+                )}
 
-                <div
-                  className={`mt-3 w-full rounded-xl border px-3 py-2.5 ${
-                    isFirst
-                      ? "border-amber-200 bg-amber-50/50"
-                      : "border-[#E5E7EB] bg-[#F8FAFC]"
-                  }`}
-                >
-                  <p className="font-mono text-xl font-extrabold tabular-nums text-[#111827]">
+                <div className={`mt-3 w-full rounded-xl border px-3 py-2.5 ${timerBoxStyle}`}>
+                  <p className={`font-sans text-2xl font-extrabold tabular-nums ${timerTextStyle}`}>
                     {duration(entry.liveSeconds)}
                   </p>
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#A84D5F]">
+                  <p className={`mt-0.5 text-[10px] font-bold uppercase tracking-wider ${subTextStyle}`}>
                     {entry.sessionsCount} session{entry.sessionsCount === 1 ? "" : "s"}
+                    {entry.status === "PLAYING" ? " · LIVE" : ""}
                   </p>
                 </div>
               </div>
@@ -990,7 +1013,9 @@ export function AttendanceLeaderboard({
                 <span>
                   {compact
                     ? "Weekly Leaderboard"
-                    : "Weekly Playing Time Leaderboard"}
+                    : topLimit
+                      ? `Top ${topLimit} Weekly Leaderboard`
+                      : "Weekly Playing Time Leaderboard"}
                 </span>
               </CardTitle>
               <p className="mt-1 text-xs text-[#4B5563]">
@@ -1026,8 +1051,8 @@ export function AttendanceLeaderboard({
             </div>
           </div>
 
-          {/* Week Selector & Search */}
-          {!compact && (
+          {/* Week Selector & Search (search hidden on clean public TV display) */}
+          {!compact && !publicDisplay && (
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
@@ -1183,9 +1208,11 @@ export function AttendanceLeaderboard({
                               <p className="truncate text-sm font-bold text-[#111827] group-hover:text-[#A84D5F]">
                                 {member.name}
                               </p>
-                              <span className="rounded-md border border-[#E5E7EB] bg-[#F8FAFC] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#4B5563]">
-                                {member.playerId}
-                              </span>
+                              {!publicDisplay && (
+                                <span className="rounded-md border border-[#E5E7EB] bg-[#F8FAFC] px-1.5 py-0.5 text-[10px] font-semibold text-[#4B5563]">
+                                  {member.playerId}
+                                </span>
+                              )}
                               <span
                                 className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9px] font-bold tracking-wide ${statusClass(member.status)}`}
                               >
@@ -1210,18 +1237,18 @@ export function AttendanceLeaderboard({
                                 : ""}
                             </p>
                             {/* Visual play-time progress bar relative to #1 */}
-                            <div className="mt-1.5 h-1.5 w-full max-w-[280px] overflow-hidden rounded-full bg-[#E5E7EB]">
+                            <div className="mt-1.5 h-2 w-full max-w-[300px] overflow-hidden rounded-full bg-[#E5E7EB]">
                               <div
                                 style={{
                                   width: `${hasTime ? Math.max(4, Math.round((member.liveSeconds / maxWeekSeconds) * 100)) : 0}%`,
                                 }}
                                 className={`h-full rounded-full transition-all duration-300 ${
                                   rankIndex === 0
-                                    ? "bg-amber-500"
+                                    ? "bg-emerald-600"
                                     : rankIndex === 1
-                                      ? "bg-slate-500"
+                                      ? "bg-orange-500"
                                       : rankIndex === 2
-                                        ? "bg-orange-600"
+                                        ? "bg-blue-600"
                                         : "bg-[#C9687A]"
                                 }`}
                               />
@@ -1234,11 +1261,41 @@ export function AttendanceLeaderboard({
                             )}
                           </div>
 
-                          <div className="min-w-[92px] rounded-lg border border-[#F6D8DD] bg-[#FDF2F4] px-2.5 py-1.5 text-right">
-                            <p className="font-mono text-sm font-extrabold tabular-nums text-[#111827]">
+                          <div
+                            className={`min-w-[100px] rounded-xl border px-3 py-1.5 text-right ${
+                              rankIndex === 0 && hasTime
+                                ? "border-emerald-300 bg-emerald-100/80"
+                                : rankIndex === 1 && hasTime
+                                  ? "border-orange-300 bg-orange-100/80"
+                                  : rankIndex === 2 && hasTime
+                                    ? "border-blue-300 bg-blue-100/80"
+                                    : "border-[#F6D8DD] bg-[#FDF2F4]"
+                            }`}
+                          >
+                            <p
+                              className={`font-sans text-sm font-extrabold tabular-nums sm:text-base ${
+                                rankIndex === 0 && hasTime
+                                  ? "text-emerald-800"
+                                  : rankIndex === 1 && hasTime
+                                    ? "text-orange-700"
+                                    : rankIndex === 2 && hasTime
+                                      ? "text-blue-800"
+                                      : "text-[#111827]"
+                              }`}
+                            >
                               {duration(member.liveSeconds)}
                             </p>
-                            <p className="mt-0.5 text-[10px] font-semibold text-[#A84D5F]">
+                            <p
+                              className={`mt-0.5 text-[10px] font-semibold ${
+                                rankIndex === 0 && hasTime
+                                  ? "text-emerald-700"
+                                  : rankIndex === 1 && hasTime
+                                    ? "text-orange-600"
+                                    : rankIndex === 2 && hasTime
+                                      ? "text-blue-700"
+                                      : "text-[#A84D5F]"
+                              }`}
+                            >
                               Week total
                             </p>
                           </div>

@@ -1,0 +1,14 @@
+{$APP_DOMAIN} {
+	encode zstd gzip
+
+	# Route API + WebSocket (/api/events) directly to the NestJS backend.
+	# Caddy automatically handles HTTPS/WSS upgrades and X-Forwarded-* headers.
+	handle /api/* {
+		reverse_proxy backend:4001
+	}
+
+	# Route all web pages & Next.js assets to the frontend container.
+	handle {
+		reverse_proxy frontend:3000
+	}
+}

@@ -32,6 +32,7 @@ import { canAccessRoute } from "@/lib/roles";
 import { useAuthStore, useChipsCashierStore } from "@/store";
 import type { ChipInventoryItem, ChipWorkflowTransaction } from "@/types";
 import { cn, formatINR, formatNumber } from "@/utils";
+import { PokerChipIcon, CoinChipLegend } from "@/features/tokens/ChipTokenVisual";
 import { ChipRequestFormModal } from "./ChipRequestFormModal";
 import {
   CHIP_DENOMINATION_META,
@@ -106,10 +107,12 @@ export function ChipManagementView() {
 
   const pendingByDenom = React.useMemo(() => {
     const map: Record<number, { qty: number; value: number }> = {
+      50: { qty: 0, value: 0 },
       100: { qty: 0, value: 0 },
       500: { qty: 0, value: 0 },
       1000: { qty: 0, value: 0 },
       5000: { qty: 0, value: 0 },
+      25000: { qty: 0, value: 0 },
     };
     for (const tx of transactions) {
       if (
@@ -147,15 +150,29 @@ export function ChipManagementView() {
         const meta = CHIP_DENOMINATION_META[r.denomination];
         return (
           <div className="flex items-center gap-2.5">
-            <span
-              className={cn(
-                "inline-flex h-8 min-w-16 items-center justify-center rounded-lg border px-2 font-mono text-xs font-bold",
-                meta.badgeClass
-              )}
-            >
-              {meta.label}
-            </span>
-            <span className="text-xs text-[#4B5563]">{r.chipColor}</span>
+            <div className="flex w-12 shrink-0 items-center justify-center">
+              <PokerChipIcon
+                tone={meta.tone}
+                label={meta.shortFace}
+                size={meta.isBigCoin ? "md" : "sm"}
+                big={meta.isBigCoin}
+                className={meta.isBigCoin ? "h-11 w-11" : "h-8 w-8"}
+              />
+            </div>
+            <div>
+              <span
+                className={cn(
+                  "inline-flex items-center justify-center rounded-md border px-2 py-0.5 font-mono text-xs font-bold",
+                  meta.badgeClass
+                )}
+              >
+                {meta.label}
+              </span>
+              <span className="ml-2 text-xs text-[#4B5563]">
+                {r.chipColor}
+                {meta.isBigCoin ? " · Big Coin" : ""}
+              </span>
+            </div>
           </div>
         );
       },
@@ -439,26 +456,46 @@ export function ChipManagementView() {
         />
       </div>
 
-      {/* 4 Denomination Quick Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {/* Official 6-Coin Color & Price Strip (Purple ₹25,000 Big Coin) */}
+      <CoinChipLegend />
+
+      {/* 6 Denomination Quick Cards */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         {inventory.map((item) => {
           const meta = CHIP_DENOMINATION_META[item.denomination];
-          const pending = pendingByDenom[item.denomination];
+          const pending = pendingByDenom[item.denomination] ?? { qty: 0, value: 0 };
           return (
-            <Card key={item.denomination} className={cn("border-t-2", meta.ringClass)}>
+            <Card
+              key={item.denomination}
+              className={cn(
+                "border-t-2 bg-white",
+                meta.ringClass,
+                meta.isBigCoin && "ring-1 ring-amber-300/80"
+              )}
+            >
               <CardContent className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span
-                    className={cn(
-                      "rounded-lg border px-2.5 py-1 font-mono text-xs font-bold",
-                      meta.badgeClass
-                    )}
-                  >
-                    {meta.label}
-                  </span>
-                  <span className="text-[11px] text-[#4B5563]">
-                    {item.chipColor}
-                  </span>
+                <div className="flex items-center justify-between gap-2">
+                  <PokerChipIcon
+                    tone={meta.tone}
+                    label={meta.shortFace}
+                    size={meta.isBigCoin ? "lg" : "sm"}
+                    big={meta.isBigCoin}
+                    className={meta.isBigCoin ? "h-12 w-12" : "h-9 w-9"}
+                  />
+                  <div className="text-right">
+                    <span
+                      className={cn(
+                        "inline-block rounded-lg border px-2 py-0.5 font-mono text-xs font-bold",
+                        meta.badgeClass
+                      )}
+                    >
+                      {meta.label}
+                    </span>
+                    <p className="mt-0.5 text-[10px] font-medium text-[#4B5563]">
+                      {item.chipColor}
+                      {meta.isBigCoin ? " · Big Coin" : ""}
+                    </p>
+                  </div>
                 </div>
 
                 <div>

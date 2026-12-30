@@ -15,6 +15,14 @@ function parseAllowedOrigins(): string[] {
 }
 
 async function bootstrap() {
+  process.on("unhandledRejection", (reason) => {
+    console.error("Unhandled promise rejection:", reason);
+  });
+  process.on("uncaughtException", (error) => {
+    console.error("Uncaught exception — exiting cleanly for restart:", error);
+    process.exit(1);
+  });
+
   const authSecret = process.env.AUTH_SECRET ?? "";
   if (process.env.NODE_ENV === "production" && authSecret.length < 32) {
     console.warn("SECURITY WARNING: AUTH_SECRET should be at least 32 random characters in production.");
@@ -28,11 +36,15 @@ async function bootstrap() {
   httpInstance.disable?.("x-powered-by");
   httpInstance.set?.("trust proxy", 1);
 
+  const enableHsts = process.env.COOKIE_SECURE?.trim().toLowerCase() === "true";
   app.use((_req: Request, res: Response, next: NextFunction) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     res.setHeader("Permissions-Policy", "camera=(self), microphone=(), geolocation=()");
+    if (enableHsts) {
+      res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    }
     next();
   });
 

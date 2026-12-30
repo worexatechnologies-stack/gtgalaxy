@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import {
+  Bell,
   CheckCircle2,
   Clock,
   CreditCard,
@@ -44,6 +45,8 @@ import type { ChipWorkflowTransaction } from "@/types";
 import { cn, formatINR } from "@/utils";
 import { CashierVerificationModal } from "./CashierVerificationModal";
 import { CashierTokensSection } from "@/features/tokens/CashierTokensSection";
+import { CashierFloorTokensSection } from "@/features/tokens/DealerTokensSection";
+import { PokerChipIcon } from "@/features/tokens/ChipTokenVisual";
 
 type CashierTabId =
   | "pending"
@@ -74,6 +77,8 @@ export function CashierDashboardView() {
     React.useState<ChipWorkflowTransaction | null>(null);
 
   const canOpenChips = user ? canAccessRoute(user.role, "/chips") : false;
+  const isCashier = user?.role === "CASHIER";
+  const isSuperAdmin = user?.role === "SUPER_ADMIN";
 
   const buckets = React.useMemo(() => {
     const pending = transactions.filter((t) => t.status === "PENDING_CASHIER");
@@ -226,7 +231,7 @@ export function CashierDashboardView() {
       align: "right",
       render: (r) => (
         <div className="flex items-center justify-end gap-1.5">
-          {r.status === "PENDING_CASHIER" && (
+          {!isSuperAdmin && r.status === "PENDING_CASHIER" && (
             <Button
               variant="gold"
               size="sm"
@@ -236,7 +241,7 @@ export function CashierDashboardView() {
               Verify & Approve
             </Button>
           )}
-          {r.status === "APPROVED" && (
+          {!isSuperAdmin && r.status === "APPROVED" && (
             <Button
               variant="primary"
               size="sm"
@@ -246,7 +251,7 @@ export function CashierDashboardView() {
               Confirm Receipt
             </Button>
           )}
-          {r.status === "RECEIPT_CONFIRMED" && (
+          {!isSuperAdmin && r.status === "RECEIPT_CONFIRMED" && (
             <Button
               variant="gold"
               size="sm"
@@ -279,43 +284,58 @@ export function CashierDashboardView() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-8">
       <PageHeader
-        title="Cashier Cage & Chip Approvals"
-        description="Verify Cash & UPI payments, approve Receptionist chip requests, track chip handover, and audit transaction history."
+        title="Cashier Dashboard"
+        description="Manage player chip tokens at every table, track movements, and reconcile Reception allocations — synced live with Reception, Game Runner (GR), and Players."
         breadcrumbs={[
           { label: "Cage & Settlements" },
           { label: "Cashier" },
         ]}
         badge={
-          <StatusBadge
-            label={`${buckets.pending.length} Pending Verification`}
-            variant="gold"
-          />
+          isCashier ? (
+            <StatusBadge label="Live Cashier Controls" variant="success" />
+          ) : undefined
         }
         actions={
-          <>
-            <Button
-              variant="outline"
-              size="sm"
-              leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
-              onClick={() => {
-                resetDemoChipsAndCashier();
-                toast.info("Cashier demo queue restored.");
-              }}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#F0B8C2] bg-[#FDF2F4] px-3 py-1.5 text-xs font-semibold text-[#A84D5F]">
+              <PokerChipIcon tone="gold" label="100" size="sm" className="h-6 w-6" />
+              <span>1 Chip = ₹100</span>
+            </div>
+            <Link
+              href="/notifications"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#F0B8C2] bg-white px-3 text-xs font-semibold text-[#A84D5F] transition hover:bg-[#FDF2F4]"
             >
-              Reset Demo
-            </Button>
-            {canOpenChips && (
+              <Bell className="h-3.5 w-3.5 text-[#C9687A]" />
+              <span>Notifications</span>
+            </Link>
+            {!isSuperAdmin && (
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  resetDemoChipsAndCashier();
+                  toast.info("Cashier demo queue restored.");
+                }}
+              >
+                Reset Demo
+              </Button>
+            )}
+            {canOpenChips && !isSuperAdmin && (
               <Link href="/chips">
                 <Button variant="primary" size="sm">
                   Vault Chip Inventory
                 </Button>
               </Link>
             )}
-          </>
+          </div>
         }
       />
+
+      {/* Live Table Chip Controls (formerly Dealer Dashboard, routed end-to-end to Cashier) */}
+      <CashierFloorTokensSection mode="cashier" />
 
       {/* Live Physical Chip Token Monitoring & Reconciliation */}
       <CashierTokensSection />

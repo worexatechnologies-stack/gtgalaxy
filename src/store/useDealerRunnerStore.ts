@@ -103,10 +103,12 @@ function nextId(prefix: string, ids: string[], base: number): string {
 
 export function computeCountsTotal(counts: DenominationCounts): number {
   return (
-    counts[100] * 100 +
-    counts[500] * 500 +
-    counts[1000] * 1000 +
-    counts[5000] * 5000
+    (counts[50] ?? 0) * 50 +
+    (counts[100] ?? 0) * 100 +
+    (counts[500] ?? 0) * 500 +
+    (counts[1000] ?? 0) * 1000 +
+    (counts[5000] ?? 0) * 5000 +
+    (counts[25000] ?? 0) * 25000
   );
 }
 

@@ -101,7 +101,7 @@ export class AuthController {
   @Post("password-reset/request")
   async requestPasswordReset(@Body() body: { email?: string }, @Req() request: Request) {
     const email = body.email?.trim().toLowerCase() ?? "";
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new BadRequestException("Enter a valid staff email.");
+    if (!/^[^\s@]+@[^\s@]+$/.test(email)) throw new BadRequestException("Enter a valid staff email or login ID.");
     const user = await this.prisma.user.findUnique({ where: { email } });
     if (!user || user.role === "PLAYER") return { success: true };
     if (process.env.NODE_ENV === "production" && !process.env.EMAIL_WEBHOOK_URL) throw new ServiceUnavailableException("Staff password reset email delivery is not configured.");

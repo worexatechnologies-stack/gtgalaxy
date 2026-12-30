@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import QRCode from "qrcode";
 import {
   CalendarDays,
   Camera,
@@ -12,10 +13,12 @@ import {
   Flame,
   ImagePlus,
   PackageCheck,
+  Pencil,
   Plus,
   QrCode,
   RefreshCw,
   Search,
+  Trash2,
   Utensils,
   X,
 } from "lucide-react";
@@ -27,17 +30,21 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  ConfirmDialog,
   Input,
   LoadingState,
+  Modal,
   Select,
   StatusBadge,
 } from "@/components/ui";
 import { useAuthStore } from "@/store";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { readUrlParam, setUrlParams } from "@/hooks/useUrlQueryState";
+import { LiveNotificationBell } from "@/features/notifications/LiveNotificationBell";
 import { FoodThumbnail } from "./FoodThumbnail";
 import { KitchenOrdersTable } from "./KitchenOrdersTable";
 import { KitchenPrepSummary } from "./KitchenPrepSummary";
+import { buildMenuQrUrl } from "./menuQr";
 import { MenuQrCodeModal } from "./MenuQrCodeModal";
 import { OrderDetailDrawer } from "./OrderDetailDrawer";
 import {
@@ -142,9 +149,16 @@ function getLocalDateBounds(
 export function KitchenDashboardView() {
   const user = useAuthStore((state) => state.user);
   const hasHydrated = useAuthStore((state) => state.hasHydrated);
+  const isReadOnly = user?.role === "SUPER_ADMIN";
 
   const [orders, setOrders] = React.useState<MemberOrder[]>([]);
   const [menuItems, setMenuItems] = React.useState<MenuItem[]>([]);
+  const [menuVersion, setMenuVersion] = React.useState<string>("");
+  const [menuUpdatedAt, setMenuUpdatedAt] = React.useState<string | null>(null);
+  const [menuAvailableCount, setMenuAvailableCount] = React.useState<number>(0);
+  const [miniQrDataUrl, setMiniQrDataUrl] = React.useState<string | null>(null);
+  const [qrFlash, setQrFlash] = React.useState(false);
+  const prevMenuVersionRef = React.useRef<string>("");
   const [counts, setCounts] = React.useState<KitchenOrderCounts>(EMPTY_COUNTS);
   const [prepSummary, setPrepSummary] = React.useState<KitchenPrepSummaryItem[]>(
     []
@@ -201,6 +215,57 @@ export function KitchenDashboardView() {
     null
   );
   const [isSavingMenuItem, setIsSavingMenuItem] = React.useState(false);
+  const [editingItem, setEditingItem] = React.useState<MenuItem | null>(null);
+  const [editName, setEditName] = React.useState("");
+  const [editDescription, setEditDescription] = React.useState("");
+  const [editCategory, setEditCategory] = React.useState<MenuCategory>("FOOD");
+  const [isUpdatingMenuItem, setIsUpdatingMenuItem] = React.useState(false);
+  const [deletingItem, setDeletingItem] = React.useState<MenuItem | null>(null);
+  const [isDeletingMenuItem, setIsDeletingMenuItem] = React.useState(false);
+
+  const applyMenuVersionMeta = React.useCallback(
+    (
+      nextVersion?: string,
+      nextUpdatedAt?: string | null,
+      nextCount?: number,
+      triggerFlash = false
+    ) => {
+      if (nextVersion) {
+        if (
+          triggerFlash &&
+          prevMenuVersionRef.current &&
+          prevMenuVersionRef.current !== nextVersion
+        ) {
+          setQrFlash(true);
+          window.setTimeout(() => setQrFlash(false), 2600);
+        }
+        prevMenuVersionRef.current = nextVersion;
+        setMenuVersion(nextVersion);
+      }
+      if (nextUpdatedAt !== undefined) setMenuUpdatedAt(nextUpdatedAt);
+      if (typeof nextCount === "number") setMenuAvailableCount(nextCount);
+    },
+    []
+  );
+
+  React.useEffect(() => {
+    if (!menuVersion || typeof window === "undefined") return;
+    let active = true;
+    const qrUrl = buildMenuQrUrl(window.location.origin, "", "", menuVersion);
+    QRCode.toDataURL(qrUrl, {
+      width: 240,
+      margin: 2,
+      errorCorrectionLevel: "M",
+      color: { dark: "#000000", light: "#FFFFFF" },
+    })
+      .then((url) => {
+        if (active) setMiniQrDataUrl(url);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [menuVersion]);
 
   const [menuName, setMenuName] = React.useState("");
   const [menuDescription, setMenuDescription] = React.useState("");
@@ -312,6 +377,13 @@ export function KitchenDashboardView() {
     const nextOrders = data.orders ?? [];
     setOrders(nextOrders);
     setMenuItems(data.menuItems ?? []);
+    applyMenuVersionMeta(
+      data.menuVersion,
+      data.menuUpdatedAt,
+      data.menuAvailableCount ??
+        (data.menuItems ?? []).filter((entry) => entry.is_available).length,
+      true
+    );
     setCounts(nextCounts);
     setPrepSummary(data.prepSummary ?? []);
     setTotal(data.total ?? nextOrders.length);
@@ -538,19 +610,33 @@ export function KitchenDashboardView() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ isAvailable: !item.is_available }),
       });
-      const result = (await response.json()) as { error?: string };
+      const result = (await response.json()) as {
+        item?: MenuItem;
+        menuVersion?: string;
+        menuUpdatedAt?: string | null;
+        itemCount?: number;
+        error?: string;
+      };
       if (!response.ok) {
         throw new Error(result.error || "Could not update item stock.");
       }
       setMenuItems((current) =>
         current.map((entry) =>
           entry.id === item.id
-            ? { ...entry, is_available: !entry.is_available }
+            ? result.item ?? { ...entry, is_available: !entry.is_available }
             : entry
         )
       );
+      applyMenuVersionMeta(
+        result.menuVersion,
+        result.menuUpdatedAt,
+        result.itemCount,
+        true
+      );
       toast.success(
-        `${item.name} marked ${item.is_available ? "out of stock" : "available"}.`
+        `${item.name} marked ${item.is_available ? "out of stock" : "available"}${
+          result.menuVersion ? ` · QR updated (v.${result.menuVersion})` : "."
+        }`
       );
     } catch (error) {
       toast.error(
@@ -610,6 +696,9 @@ export function KitchenDashboardView() {
       });
       const data = (await response.json()) as {
         item?: MenuItem;
+        menuVersion?: string;
+        menuUpdatedAt?: string | null;
+        itemCount?: number;
         error?: string;
       };
       if (!response.ok || !data.item) {
@@ -618,7 +707,17 @@ export function KitchenDashboardView() {
       setMenuItems((current) =>
         current.map((entry) => (entry.id === item.id ? data.item! : entry))
       );
-      toast.success(`Photo updated for ${item.name}.`);
+      applyMenuVersionMeta(
+        data.menuVersion,
+        data.menuUpdatedAt,
+        data.itemCount,
+        true
+      );
+      toast.success(
+        `Photo updated for ${item.name}${
+          data.menuVersion ? ` · QR updated (v.${data.menuVersion})` : "."
+        }`
+      );
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "Could not upload food photo."
@@ -653,23 +752,139 @@ export function KitchenDashboardView() {
       });
       const data = (await response.json()) as {
         item?: MenuItem;
+        menuVersion?: string;
+        menuUpdatedAt?: string | null;
+        itemCount?: number;
         error?: string;
       };
       if (!response.ok || !data.item) {
         throw new Error(data.error || "Could not add menu item.");
       }
       setMenuItems((current) => [data.item!, ...current]);
+      applyMenuVersionMeta(
+        data.menuVersion,
+        data.menuUpdatedAt,
+        data.itemCount,
+        true
+      );
       setMenuName("");
       setMenuDescription("");
       handlePickMenuPhoto(null);
       if (addPhotoInputRef.current) addPhotoInputRef.current.value = "";
-      toast.success(`${data.item.name} added to the complimentary menu.`);
+      toast.success(
+        `${data.item.name} added to menu${
+          data.menuVersion ? ` · QR regenerated (v.${data.menuVersion})` : "."
+        }`
+      );
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "Could not save menu item."
       );
     } finally {
       setIsSavingMenuItem(false);
+    }
+  };
+
+  const openEditMenuItem = (item: MenuItem) => {
+    setEditingItem(item);
+    setEditName(item.name);
+    setEditDescription(item.description ?? "");
+    setEditCategory(item.category);
+  };
+
+  const handleSaveEditMenuItem = async (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
+    event.preventDefault();
+    if (!editingItem) return;
+    if (!editName.trim()) {
+      toast.error("Enter a food or drink name.");
+      return;
+    }
+    setIsUpdatingMenuItem(true);
+    try {
+      const response = await fetch(`/api/menu-items/${editingItem.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: editName.trim(),
+          description: editDescription.trim(),
+          category: editCategory,
+        }),
+      });
+      const data = (await response.json()) as {
+        item?: MenuItem;
+        menuVersion?: string;
+        menuUpdatedAt?: string | null;
+        itemCount?: number;
+        error?: string;
+      };
+      if (!response.ok || !data.item) {
+        throw new Error(data.error || "Could not update menu item.");
+      }
+      setMenuItems((current) =>
+        current.map((entry) => (entry.id === editingItem.id ? data.item! : entry))
+      );
+      applyMenuVersionMeta(
+        data.menuVersion,
+        data.menuUpdatedAt,
+        data.itemCount,
+        true
+      );
+      setEditingItem(null);
+      toast.success(
+        `${data.item.name} updated${
+          data.menuVersion ? ` · QR regenerated (v.${data.menuVersion})` : "."
+        }`
+      );
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Could not update menu item."
+      );
+    } finally {
+      setIsUpdatingMenuItem(false);
+    }
+  };
+
+  const handleConfirmDeleteMenuItem = async () => {
+    if (!deletingItem) return;
+    setIsDeletingMenuItem(true);
+    try {
+      const response = await fetch(`/api/menu-items/${deletingItem.id}`, {
+        method: "DELETE",
+      });
+      const data = (await response.json()) as {
+        deletedId?: string;
+        menuVersion?: string;
+        menuUpdatedAt?: string | null;
+        itemCount?: number;
+        error?: string;
+      };
+      if (!response.ok) {
+        throw new Error(data.error || "Could not delete menu item.");
+      }
+      const deletedName = deletingItem.name;
+      setMenuItems((current) =>
+        current.filter((entry) => entry.id !== deletingItem.id)
+      );
+      applyMenuVersionMeta(
+        data.menuVersion,
+        data.menuUpdatedAt,
+        data.itemCount,
+        true
+      );
+      setDeletingItem(null);
+      toast.success(
+        `${deletedName} deleted${
+          data.menuVersion ? ` · QR regenerated (v.${data.menuVersion})` : "."
+        }`
+      );
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Could not delete menu item."
+      );
+    } finally {
+      setIsDeletingMenuItem(false);
     }
   };
 
@@ -987,13 +1202,14 @@ export function KitchenDashboardView() {
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <LiveNotificationBell enableSoundToggle label="Alerts" />
             <Button
               variant="primary"
               size="sm"
               leftIcon={<QrCode className="h-3.5 w-3.5" />}
               onClick={() => setQrModalOpen(true)}
             >
-              Menu QR Code
+              Menu QR
             </Button>
             <Button
               variant="outline"
@@ -1162,6 +1378,7 @@ export function KitchenDashboardView() {
           sortDirection={sortDirection}
           isLoading={isTableLoading}
           isCompletedTab={activeTab === "COMPLETED"}
+          readOnly={isReadOnly}
           nowMs={nowMs}
           updatingOrderId={updatingOrderId}
           bulkUpdating={bulkUpdating}
@@ -1207,7 +1424,82 @@ export function KitchenDashboardView() {
           onSelectOrder={setInspectedOrder}
         />
       ) : (
-        <div className="grid gap-5 lg:grid-cols-[0.9fr_1.1fr]">
+        <div className="space-y-4">
+          {/* Live Auto-Regenerating QR Preview Strip */}
+          <div
+            className={`flex flex-col gap-4 rounded-2xl border p-4 transition sm:flex-row sm:items-center sm:justify-between ${
+              qrFlash
+                ? "border-[#C9687A] bg-[#FDF2F4] ring-2 ring-[#C9687A]/25"
+                : "border-[#F6D8DD] bg-white"
+            }`}
+          >
+            <div className="flex items-center gap-4">
+              <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl border border-[#F0B8C2] bg-white p-1.5 shadow-2xs">
+                {miniQrDataUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={miniQrDataUrl}
+                    alt="Live auto-regenerating menu QR code"
+                    className="h-full w-full object-contain"
+                  />
+                ) : (
+                  <div className="h-full w-full animate-pulse rounded-lg bg-[#FDF2F4]" />
+                )}
+              </div>
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-semibold text-[#111827]">
+                    Auto-Regenerating Menu QR
+                  </p>
+                  {menuVersion && (
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold transition ${
+                        qrFlash
+                          ? "border-[#C9687A] bg-[#C9687A] text-white"
+                          : "border-[#F0B8C2] bg-[#FDF2F4] text-[#A84D5F]"
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          qrFlash ? "bg-white animate-ping" : "bg-[#C9687A]"
+                        }`}
+                      />
+                      {qrFlash ? "Regenerated · " : ""}v.{menuVersion}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-[#4B5563]">
+                  Every time you add, edit, change a photo, toggle stock, or
+                  delete an item, this QR code and every member dashboard QR
+                  automatically regenerate.
+                </p>
+                <p className="font-mono text-[11px] text-[#6B7280]">
+                  {menuAvailableCount} active item
+                  {menuAvailableCount === 1 ? "" : "s"} in QR menu
+                  {menuUpdatedAt
+                    ? ` · Last updated ${new Date(menuUpdatedAt).toLocaleTimeString(
+                        [],
+                        { hour: "2-digit", minute: "2-digit", second: "2-digit" }
+                      )}`
+                    : ""}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <Button
+                variant="primary"
+                size="sm"
+                leftIcon={<QrCode className="h-3.5 w-3.5" />}
+                onClick={() => setQrModalOpen(true)}
+              >
+                Open / Print QR
+              </Button>
+            </div>
+          </div>
+
+          <div className={isReadOnly ? "grid gap-5" : "grid gap-5 lg:grid-cols-[0.9fr_1.1fr]"}>
+          {!isReadOnly && (
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Add Menu Item</CardTitle>
@@ -1328,6 +1620,7 @@ export function KitchenDashboardView() {
               </form>
             </CardContent>
           </Card>
+          )}
 
           <Card>
             <CardHeader>
@@ -1365,7 +1658,17 @@ export function KitchenDashboardView() {
                       </p>
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
+                  {!isReadOnly ? (
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Edit ${item.name}`}
+                      leftIcon={<Pencil className="h-3.5 w-3.5" />}
+                      onClick={() => openEditMenuItem(item)}
+                    >
+                      Edit
+                    </Button>
                     <label
                       className={`inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#F0B8C2] bg-[#F8FAFC] px-2.5 text-xs font-medium text-[#A84D5F] transition hover:bg-[#FDF2F4] cursor-pointer ${
                         uploadingPhotoId === item.id ? "opacity-60 pointer-events-none" : ""
@@ -1376,7 +1679,7 @@ export function KitchenDashboardView() {
                         {uploadingPhotoId === item.id
                           ? "Saving..."
                           : item.image_url
-                            ? "Change Photo"
+                            ? "Photo"
                             : "Add Photo"}
                       </span>
                       <input
@@ -1400,11 +1703,22 @@ export function KitchenDashboardView() {
                     >
                       {item.is_available ? "Out of Stock" : "Make Available"}
                     </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Delete ${item.name}`}
+                      className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                      onClick={() => setDeletingItem(item)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
                   </div>
+                  ) : null}
                 </div>
               ))}
             </CardContent>
           </Card>
+        </div>
         </div>
       )}
 
@@ -1412,6 +1726,7 @@ export function KitchenDashboardView() {
       <OrderDetailDrawer
         order={inspectedOrder}
         updating={inspectedOrder ? updatingOrderId === inspectedOrder.id : false}
+        readOnly={isReadOnly}
         onClose={() => setInspectedOrder(null)}
         onAdvance={(order) => void advanceOrder(order)}
       />
@@ -1422,6 +1737,80 @@ export function KitchenDashboardView() {
         allowTablePicker
         tableOptions={qrTableOptions}
         title="Club Food & Drinks QR"
+        menuVersion={menuVersion}
+        menuUpdatedAt={menuUpdatedAt}
+        itemCount={menuAvailableCount}
+      />
+
+      <Modal
+        open={Boolean(editingItem)}
+        onClose={() => {
+          if (!isUpdatingMenuItem) setEditingItem(null);
+        }}
+        title="Edit Menu Item"
+        description="Saving changes automatically updates the menu and regenerates the QR code."
+        size="sm"
+      >
+        <form onSubmit={handleSaveEditMenuItem} className="space-y-4">
+          <Input
+            label="Item name"
+            required
+            maxLength={100}
+            value={editName}
+            onChange={(event) => setEditName(event.target.value)}
+            placeholder="e.g. Paneer Tikka Wrap"
+          />
+          <Input
+            label="Description"
+            maxLength={300}
+            value={editDescription}
+            onChange={(event) => setEditDescription(event.target.value)}
+            placeholder="Short description for members"
+          />
+          <label className="block space-y-1.5 text-xs font-medium text-[#111827]">
+            Category
+            <select
+              value={editCategory}
+              onChange={(event) =>
+                setEditCategory(event.target.value as MenuCategory)
+              }
+              className="h-9.5 w-full rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-sm text-[#111827] outline-none focus:border-[#C9687A] focus:bg-white focus:ring-2 focus:ring-[#C9687A]/20"
+            >
+              <option value="FOOD">Food</option>
+              <option value="DRINK">Drink</option>
+            </select>
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isUpdatingMenuItem}
+              onClick={() => setEditingItem(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              isLoading={isUpdatingMenuItem}
+            >
+              Save &amp; Regenerate QR
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deletingItem)}
+        onClose={() => {
+          if (!isDeletingMenuItem) setDeletingItem(null);
+        }}
+        onConfirm={() => void handleConfirmDeleteMenuItem()}
+        title={deletingItem ? `Delete "${deletingItem.name}"?` : "Delete item?"}
+        description="This removes the item from the live menu and automatically regenerates the menu QR code. Past kitchen orders remain intact."
+        confirmLabel="Delete & Regenerate QR"
+        tone="danger"
+        isLoading={isDeletingMenuItem}
       />
     </main>
   );

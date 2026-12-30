@@ -8,6 +8,7 @@ import { AnyFilesInterceptor, FileInterceptor } from "@nestjs/platform-express";
 import { diskStorage } from "multer";
 import { AuthRequest, Roles, RolesGuard, SessionGuard } from "./security";
 import { CacheService } from "./cache.service";
+import { NotificationsService } from "./notifications.service";
 import { PrismaService } from "./prisma.service";
 import { QueueService } from "./queue.service";
 import { RealtimeService } from "./realtime.service";
@@ -31,7 +32,8 @@ export class MemberController {
     private readonly prisma: PrismaService,
     private readonly cache: CacheService,
     private readonly queue: QueueService,
-    private readonly realtime: RealtimeService
+    private readonly realtime: RealtimeService,
+    private readonly notifications: NotificationsService
   ) {}
 
   @Get("kyc")
@@ -70,6 +72,24 @@ export class MemberController {
       await this.cache.del("reception:bookings");
       this.realtime.publish("member.kyc.updated");
       this.realtime.publish("booking.updated");
+      await this.notifications.createMany([
+        {
+          recipientRole: "RECEPTIONIST",
+          category: "KYC",
+          type: "KYC_SUBMITTED",
+          title: `New KYC · ${result.application.fullName}`,
+          message: `${result.application.fullName} submitted KYC details for your review and approval.`,
+          href: `/kyc/${request.user.id}`,
+        },
+        {
+          recipientRole: "SUPER_ADMIN",
+          category: "KYC",
+          type: "KYC_SUBMITTED",
+          title: `KYC Submitted · ${result.application.fullName}`,
+          message: `${result.application.fullName} submitted KYC documents (awaiting Reception approval).`,
+          href: `/kyc/${request.user.id}`,
+        },
+      ]);
       return result;
     } finally {
       await Promise.all(files.map((file) => unlink(file.path).catch(() => undefined)));
@@ -135,8 +155,8 @@ export class MemberController {
     "SUPER_ADMIN",
     "ADMIN",
     "MANAGER",
-    "DEALER",
     "CHIP_RUNNER",
+    "GAME_RUNNER",
     "CASHIER",
     "KITCHEN_STAFF",
     "LEADERBOARD"
@@ -280,10 +300,32 @@ export class MemberController {
     });
     const total = 0;
     const order = await this.prisma.memberOrder.create({ data: { userId: request.user.id, customerName: approved.fullName, customerPhone: request.user.phone ?? "", tableLabel, seatLabel: body.seatLabel?.trim() || null, note: body.note?.trim().slice(0, 300) || null, total, items: items as unknown as Prisma.InputJsonValue } });
+    const summary = items.map((entry) => `${entry.quantity}× ${entry.item_name}`).join(", ");
+    const seatSuffix = order.seatLabel ? ` · ${order.seatLabel}` : "";
+    await this.notifications.createMany([
+      {
+        recipientRole: "KITCHEN_STAFF",
+        category: "KITCHEN",
+        type: "ORDER_PLACED",
+        title: `New Order #${order.ticketNumber}`,
+        message: `${approved.fullName} ordered ${summary} for ${tableLabel}${seatSuffix}.`,
+        href: "/kitchen",
+        orderId: order.id,
+      },
+      {
+        recipientUserId: request.user.id,
+        category: "ORDERS",
+        type: "ORDER_PLACED",
+        title: `Order Placed · #${order.ticketNumber}`,
+        message: `Sent to kitchen for ${tableLabel}${seatSuffix}: ${summary}. Free delivery to your seat.`,
+        href: "/menu",
+        orderId: order.id,
+      },
+    ]);
     await this.cache.del("reception:bookings");
     this.realtime.publish("orders.updated");
     this.realtime.publish("booking.updated");
-    return { success: true, id: order.id };
+    return { success: true, id: order.id, ticketNumber: order.ticketNumber };
   }
 
   private async requireApproved(userId: string) {

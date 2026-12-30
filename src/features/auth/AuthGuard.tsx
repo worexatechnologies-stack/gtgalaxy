@@ -27,7 +27,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     if (!hasHydrated || pathname === "/" || isMenuPath) return;
     if (!user) {
-      if (!publicPath) router.replace(memberPath ? "/member-login" : "/login");
+      if (!publicPath) router.replace(memberPath ? "/member-login" : "/login?tab=staff");
       return;
     }
     if (pathname === "/login" || pathname === "/member-login") {

@@ -67,11 +67,15 @@ export function LoginView() {
     register,
     handleSubmit,
     getValues,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
     defaultValues: { identifier: "", password: "" },
   });
+  const typedPassword = watch("password") ?? "";
+  const passwordHasEdgeSpace =
+    typedPassword.length > 0 && typedPassword !== typedPassword.trim();
 
   const handleFormSubmit = async (values: LoginFormValues) => {
     setAuthError(null);
@@ -111,8 +115,8 @@ export function LoginView() {
             {authError && <div role="alert" className="mb-4 flex items-start gap-2.5 rounded-xl border border-[#F6D8DD] bg-[#FEF2F2] px-3 py-2.5 text-sm leading-5 text-[#A84D5F]"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>{authError}</span></div>}
 
             <form onSubmit={handleSubmit(handleFormSubmit)} className="space-y-4" noValidate>
-              <Input label="Email / Login ID" required type="text" autoComplete="username" leftIcon={<Mail className="h-4 w-4" />} placeholder="Enter your email or login ID" error={errors.identifier?.message} {...register("identifier")} />
-              <Input label="Password" required type={showPassword ? "text" : "password"} autoComplete="current-password" leftIcon={<LockKeyhole className="h-4 w-4" />} placeholder="Enter your password" error={errors.password?.message} rightElement={<button type="button" onClick={() => setShowPassword((previous) => !previous)} aria-label={showPassword ? "Hide password" : "Show password"} className="cursor-pointer rounded p-1 text-[#4B5563] transition hover:text-[#A84D5F]">{showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>} {...register("password")} />
+              <Input label="Email / Login ID" required type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} leftIcon={<Mail className="h-4 w-4" />} placeholder="e.g. gr@gtgalaxy.com or GR-001" error={errors.identifier?.message} {...register("identifier")} />
+              <Input label="Password" required type={showPassword ? "text" : "password"} autoComplete="current-password" leftIcon={<LockKeyhole className="h-4 w-4" />} placeholder="Enter your password" error={errors.password?.message} helperText={passwordHasEdgeSpace ? "Note: Your password starts or ends with a space." : undefined} rightElement={<button type="button" onClick={() => setShowPassword((previous) => !previous)} aria-label={showPassword ? "Hide password" : "Show password"} className="cursor-pointer rounded p-1 text-[#4B5563] transition hover:text-[#A84D5F]">{showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>} {...register("password")} />
               <div className="flex justify-end"><button type="button" disabled={!backendReady} onClick={() => { setForgotDefaultIdentifier(getValues("identifier")); setForgotOpen(true); }} className="cursor-pointer text-xs font-semibold text-[#A84D5F] transition hover:underline disabled:cursor-not-allowed disabled:opacity-50">Forgot password?</button></div>
               <Button type="submit" variant="primary" size="lg" isLoading={isSubmitting} disabled={!backendReady} className="min-h-12 w-full rounded-xl text-sm" rightIcon={<ArrowRight className="h-4 w-4" />}>{isSubmitting ? "Signing in…" : "Sign in"}</Button>
             </form>

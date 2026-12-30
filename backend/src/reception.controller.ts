@@ -3,16 +3,20 @@ import {
   Body,
   ConflictException,
   Controller,
+  Delete,
+  ForbiddenException,
   Get,
   NotFoundException,
   Param,
   Post,
+  Query,
   Req,
   UseGuards,
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { CacheService } from "./cache.service";
+import { NotificationsService } from "./notifications.service";
 import { PrismaService } from "./prisma.service";
 import { QueueService } from "./queue.service";
 import { RealtimeService } from "./realtime.service";
@@ -53,7 +57,8 @@ export class ReceptionController {
     private readonly prisma: PrismaService,
     private readonly cache: CacheService,
     private readonly queue: QueueService,
-    private readonly realtime: RealtimeService
+    private readonly realtime: RealtimeService,
+    private readonly notifications: NotificationsService
   ) {}
 
   @Get("players")
@@ -228,8 +233,12 @@ export class ReceptionController {
   @Post("players")
   @Roles("SUPER_ADMIN")
   async createRegisteredPlayer(
+    @Req() request: AuthRequest,
     @Body() body: { fullName?: string; mobileNumber?: string; email?: string }
   ) {
+    if (request.user.role === "SUPER_ADMIN") {
+      throw new ForbiddenException("Super Admin has view-only access outside Employees.");
+    }
     const fullName = typeof body?.fullName === "string" ? body.fullName.trim() : "";
     const phoneInput = typeof body?.mobileNumber === "string" ? body.mobileNumber.trim() : "";
     const emailInput = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
@@ -316,7 +325,8 @@ export class ReceptionController {
   @Get("bookings")
   @Roles("RECEPTIONIST", "SUPER_ADMIN")
   async listBookings(@Req() request: AuthRequest) {
-    const canViewDocuments = request.user.role === "SUPER_ADMIN";
+    const canViewDocuments =
+      request.user.role === "SUPER_ADMIN" || request.user.role === "RECEPTIONIST";
     const redactForRole = <
       T extends { bookings: Array<Record<string, unknown>> },
     >(
@@ -695,6 +705,72 @@ export class ReceptionController {
     return { ...redactForRole(payload), cached: false };
   }
 
+  @Get("audit-logs")
+  @Roles("RECEPTIONIST", "SUPER_ADMIN")
+  async listAuditLogs(@Query("date") dateParam?: string) {
+    const rawDate = (dateParam ?? "").trim();
+    const where: Prisma.CheckInAuditLogWhereInput = {};
+    let selectedDate: string | null = null;
+
+    if (rawDate) {
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(rawDate);
+      if (!match) {
+        throw new BadRequestException("Date must be formatted as YYYY-MM-DD.");
+      }
+      const year = Number(match[1]);
+      const month = Number(match[2]);
+      const day = Number(match[3]);
+      const check = new Date(Date.UTC(year, month - 1, day));
+      if (
+        check.getUTCFullYear() !== year ||
+        check.getUTCMonth() !== month - 1 ||
+        check.getUTCDate() !== day
+      ) {
+        throw new BadRequestException("Invalid calendar date.");
+      }
+      const startMs = Date.UTC(year, month - 1, day) - 330 * 60 * 1000;
+      const endMs = startMs + 24 * 60 * 60 * 1000;
+      where.createdAt = {
+        gte: new Date(startMs),
+        lt: new Date(endMs),
+      };
+      selectedDate = rawDate;
+    }
+
+    const [logs, recentDatesRows] = await Promise.all([
+      this.prisma.checkInAuditLog.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+        take: selectedDate ? 500 : 250,
+      }),
+      this.prisma.checkInAuditLog.findMany({
+        select: { createdAt: true },
+        orderBy: { createdAt: "desc" },
+        take: 500,
+      }),
+    ]);
+
+    const dateSet = new Set<string>();
+    for (const row of recentDatesRows) {
+      const ist = new Date(row.createdAt.getTime() + 330 * 60 * 1000);
+      dateSet.add(
+        `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, "0")}-${String(ist.getUTCDate()).padStart(2, "0")}`
+      );
+    }
+
+    return {
+      selectedDate,
+      availableDates: Array.from(dateSet).sort().reverse(),
+      auditLogs: logs.map((log) => ({
+        id: log.id,
+        action: log.action,
+        actorName: log.actorName,
+        details: log.details,
+        createdAt: log.createdAt.toISOString(),
+      })),
+    };
+  }
+
   @Post("bookings/:id/check-in")
   @Roles("RECEPTIONIST")
   async checkInBooking(
@@ -768,6 +844,33 @@ export class ReceptionController {
       this.realtime.publish("attendance.updated");
       this.realtime.publish("booking.updated");
       this.realtime.publish("seat.updated");
+
+      await this.notifications.createMany([
+        {
+          recipientUserId: seatBooking.userId,
+          category: "SEATING",
+          type: "CHECKED_IN",
+          title: "Checked In",
+          message: `Welcome to ${seatBooking.tableLabel}! Your playing timer is now live.`,
+          href: "/member-dashboard",
+        },
+        {
+          recipientRole: "CASHIER",
+          category: "SEATING",
+          type: "CHECKED_IN",
+          title: `Player Checked In · ${seatBooking.user.fullName || "Guest"}`,
+          message: `Seated at ${seatBooking.tableLabel} (${seatBooking.chairs.map((c) => c.chairLabel).join(", ") || "assigned seat"}).`,
+          href: "/cashier",
+        },
+        {
+          recipientRole: "GAME_RUNNER",
+          category: "SEATING",
+          type: "CHECKED_IN",
+          title: `Player Checked In · ${seatBooking.user.fullName || "Guest"}`,
+          message: `Seated at ${seatBooking.tableLabel} (${seatBooking.chairs.map((c) => c.chairLabel).join(", ") || "assigned seat"}).`,
+          href: "/gr",
+        },
+      ]);
 
       void this.queue.enqueueCheckInNotification({
         tableRequestId: seatBooking.id,
@@ -854,6 +957,14 @@ export class ReceptionController {
     this.realtime.publish("attendance.updated");
     this.realtime.publish("booking.updated");
     this.realtime.publish("table.requests.updated");
+
+    await this.notifications.notifyUser(legacy.userId, {
+      category: "SEATING",
+      type: "CHECKED_IN",
+      title: "Checked In",
+      message: `Welcome to ${legacy.tableLabel}! Your playing timer is now live.`,
+      href: "/member-dashboard",
+    });
 
     void this.queue.enqueueCheckInNotification({
       tableRequestId: legacy.id,
@@ -1022,6 +1133,26 @@ export class ReceptionController {
     this.realtime.publish("waitlist.updated");
     this.realtime.publish("table.requests.updated");
     this.realtime.publish("club.tables.updated");
+
+    const checkoutNotifs = [
+      {
+        recipientUserId: outcome.memberId,
+        category: "SEATING" as const,
+        type: "CHECKED_OUT",
+        title: "Checked Out",
+        message: `Checked out of ${outcome.tableLabel}. Your playing time is saved on the Weekly Leaderboard.`,
+        href: "/member-dashboard",
+      },
+      ...outcome.promotedWaitlist.map((p) => ({
+        recipientUserId: p.memberId,
+        category: "SEATING" as const,
+        type: "WAITLIST_PROMOTED",
+        title: "Seat Ready · Waitlist Promoted",
+        message: `You moved from Queue #1 into ${p.chairLabel} at ${p.tableLabel}!`,
+        href: "/member-dashboard?view=tables",
+      })),
+    ];
+    await this.notifications.createMany(checkoutNotifs);
 
     void this.queue.enqueueCheckInNotification({
       tableRequestId: outcome.bookingId,

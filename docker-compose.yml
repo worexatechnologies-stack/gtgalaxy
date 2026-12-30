@@ -1,7 +1,14 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
+    logging: *default-logging
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-poker_club}
       POSTGRES_USER: ${POSTGRES_USER:-poker}
@@ -17,6 +24,10 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    logging: *default-logging
+    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1"]
+    volumes:
+      - poker_redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -26,6 +37,8 @@ services:
   backend:
     build: ./backend
     restart: unless-stopped
+    stop_grace_period: 15s
+    logging: *default-logging
     env_file:
       - ./backend/.env
     environment:
@@ -36,7 +49,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-poker}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-poker_club}?schema=public
       REDIS_URL: redis://redis:6379
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
-      KYC_UPLOAD_DIR: /tmp/poker-kyc-uploads
+      KYC_UPLOAD_DIR: /data/uploads/kyc
       UPLOAD_DIR: /data/uploads
     volumes:
       - poker_upload_data:/data/uploads
@@ -56,6 +69,8 @@ services:
   frontend:
     build: .
     restart: unless-stopped
+    stop_grace_period: 15s
+    logging: *default-logging
     environment:
       NODE_ENV: production
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
@@ -75,4 +90,5 @@ services:
 
 volumes:
   poker_postgres_data:
+  poker_redis_data:
   poker_upload_data:

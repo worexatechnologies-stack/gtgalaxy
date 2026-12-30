@@ -29,8 +29,13 @@ import {
   Select,
   StatusBadge,
 } from "@/components/ui";
-import { CHIP_DENOMINATIONS } from "@/features/chips/constants";
 import {
+  CHIP_DENOMINATIONS,
+  CHIP_DENOMINATION_META,
+} from "@/features/chips/constants";
+import { PokerChipIcon } from "@/features/tokens/ChipTokenVisual";
+import {
+  useAuthStore,
   useBrandingStore,
   useChipsCashierStore,
   useClubOperationsStore,
@@ -56,6 +61,8 @@ function SettingsTabsContent({
 }: {
   initialSettings: ClubSettingsStateData;
 }) {
+  const user = useAuthStore((s) => s.user);
+  const isReadOnly = user?.role === "SUPER_ADMIN";
   const updateClubProfile = useSettingsStore((s) => s.updateClubProfile);
   const logoUrl = useBrandingStore((s) => s.logoUrl);
   const setBranding = useBrandingStore((s) => s.setBranding);
@@ -254,14 +261,16 @@ function SettingsTabsContent({
         ]}
         badge={<StatusBadge label="Persisted Locally" variant="gold" />}
         actions={
-          <Button
-            variant="danger"
-            size="sm"
-            leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
-            onClick={() => setResetAllOpen(true)}
-          >
-            Reset All Demo Data
-          </Button>
+          !isReadOnly ? (
+            <Button
+              variant="danger"
+              size="sm"
+              leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+              onClick={() => setResetAllOpen(true)}
+            >
+              Reset All Demo Data
+            </Button>
+          ) : undefined
         }
       />
 
@@ -296,6 +305,13 @@ function SettingsTabsContent({
         </div>
       </div>
 
+      <fieldset
+        disabled={isReadOnly}
+        className={cn(
+          "m-0 min-w-0 border-0 p-0 space-y-6",
+          isReadOnly && "[&_button]:hidden [&_label_input[type=file]]:hidden"
+        )}
+      >
       {/* 1. CLUB PROFILE */}
       {activeTab === "profile" && (
         <Card>
@@ -636,18 +652,44 @@ function SettingsTabsContent({
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {CHIP_DENOMINATIONS.map((denom: ChipDenomination) => {
-                const cfg = initialSettings.chipDenominations[denom];
+                const meta = CHIP_DENOMINATION_META[denom];
+                const cfg = initialSettings.chipDenominations[denom] ?? {
+                  enabled: true,
+                  label: `${meta.label} Chip`,
+                  colorName: meta.colorName,
+                };
                 return (
                   <div
                     key={denom}
-                    className="rounded-xl border border-[#E5E7EB] p-4 space-y-3"
+                    className={cn(
+                      "rounded-xl border p-4 space-y-3 bg-white",
+                      meta.isBigCoin
+                        ? "border-purple-300 ring-1 ring-amber-300/70"
+                        : "border-[#E5E7EB]"
+                    )}
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-sm font-bold text-[#A84D5F]">
-                        {formatINR(denom)}
-                      </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <PokerChipIcon
+                          tone={meta.tone}
+                          label={meta.shortFace}
+                          size={meta.isBigCoin ? "md" : "sm"}
+                          big={meta.isBigCoin}
+                          className={meta.isBigCoin ? "h-12 w-12" : "h-9 w-9"}
+                        />
+                        <div>
+                          <span className="font-mono text-sm font-bold text-[#111827]">
+                            {formatINR(denom)}
+                          </span>
+                          {meta.isBigCoin && (
+                            <span className="ml-1.5 rounded-full bg-purple-100 px-2 py-0.5 text-[9px] font-semibold text-purple-800">
+                              Big Coin
+                            </span>
+                          )}
+                        </div>
+                      </div>
                       <label className="inline-flex items-center gap-2 text-xs text-[#4B5563] cursor-pointer">
                         <input
                           type="checkbox"
@@ -788,7 +830,9 @@ function SettingsTabsContent({
           </CardContent>
         </Card>
       )}
+      </fieldset>
 
+      {!isReadOnly && (
       <ConfirmDialog
         open={resetAllOpen}
         onClose={() => setResetAllOpen(false)}
@@ -798,6 +842,7 @@ function SettingsTabsContent({
         description="This restores demo transactions, logs, notifications, employees, and settings. Existing player registrations are kept."
         confirmLabel="Reset Demo Operations"
       />
+      )}
     </div>
   );
 }

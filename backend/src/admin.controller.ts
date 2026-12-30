@@ -4,6 +4,7 @@ import {
   ConflictException,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   NotFoundException,
   Param,
@@ -21,6 +22,7 @@ import { FileInterceptor } from "@nestjs/platform-express";
 import { memoryStorage } from "multer";
 import { hashPassword } from "./auth.service";
 import { CacheService } from "./cache.service";
+import { NotificationsService } from "./notifications.service";
 import { PrismaService } from "./prisma.service";
 import { BRANDING_CACHE_KEY } from "./public.controller";
 import { RealtimeService } from "./realtime.service";
@@ -53,7 +55,13 @@ function hasValidImageMagic(buffer: Buffer, mimeType: string) {
   }
   return false;
 }
-const MANAGED_STAFF_ROLES = ["RECEPTIONIST", "KITCHEN_STAFF", "LEADERBOARD", "DEALER"] as const;
+const MANAGED_STAFF_ROLES = [
+  "RECEPTIONIST",
+  "KITCHEN_STAFF",
+  "CASHIER",
+  "GAME_RUNNER",
+  "LEADERBOARD",
+] as const;
 type ManagedStaffRole = (typeof MANAGED_STAFF_ROLES)[number];
 
 const STAFF_SELECT = {
@@ -79,7 +87,8 @@ export class AdminController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly cache: CacheService,
-    private readonly realtime: RealtimeService
+    private readonly realtime: RealtimeService,
+    private readonly notifications: NotificationsService
   ) {}
 
   @Get("overview")
@@ -97,7 +106,16 @@ export class AdminController {
   async listStaff() {
     const rows = await this.prisma.user.findMany({
       where: {
-        role: { in: ["SUPER_ADMIN", "RECEPTIONIST", "KITCHEN_STAFF", "LEADERBOARD", "DEALER"] },
+        role: {
+          in: [
+            "SUPER_ADMIN",
+            "RECEPTIONIST",
+            "KITCHEN_STAFF",
+            "CASHIER",
+            "GAME_RUNNER",
+            "LEADERBOARD",
+          ],
+        },
       },
       select: STAFF_SELECT,
       orderBy: [{ role: "asc" }, { createdAt: "desc" }],
@@ -140,9 +158,11 @@ export class AdminController {
         ? "Front Desk & Check-In"
         : role === "LEADERBOARD"
           ? "Rankings"
-          : role === "DEALER"
-            ? "Table Games"
-            : "Kitchen Service");
+          : role === "CASHIER"
+            ? "Cage & Table Chips"
+            : role === "GAME_RUNNER"
+              ? "Table & Chip Runner"
+              : "Kitchen Service");
 
     if (fullName.length < 2) {
       throw new BadRequestException("Enter a full name (at least 2 characters).");
@@ -154,7 +174,7 @@ export class AdminController {
       throw new BadRequestException("Password must be between 4 and 128 characters.");
     }
     if (!MANAGED_STAFF_ROLES.includes(role)) {
-      throw new BadRequestException("Role must be Receptionist, Kitchen Staff, Leaderboard, or Dealer.");
+      throw new BadRequestException("Role must be Receptionist, Kitchen Staff, Cashier, Game Runner (GR), or Leaderboard.");
     }
 
     const existingEmail = await this.prisma.user.findUnique({ where: { email } });
@@ -174,9 +194,11 @@ export class AdminController {
         ? "REC"
         : role === "LEADERBOARD"
           ? "LB"
-          : role === "DEALER"
-            ? "DLR"
-            : "KIT";
+          : role === "CASHIER"
+            ? "CSH"
+            : role === "GAME_RUNNER"
+              ? "GR"
+              : "KIT";
     const employeeId = `${prefix}-${String(count + 1).padStart(3, "0")}`;
     const passwordHash = await hashPassword(password);
 
@@ -261,7 +283,7 @@ export class AdminController {
     if (body.role !== undefined) {
       const role = body.role.trim().toUpperCase() as ManagedStaffRole;
       if (!MANAGED_STAFF_ROLES.includes(role)) {
-        throw new BadRequestException("Role must be Receptionist, Kitchen Staff, or Leaderboard.");
+        throw new BadRequestException("Role must be Receptionist, Kitchen Staff, Cashier, Game Runner (GR), or Leaderboard.");
       }
       data.role = role;
     }
@@ -325,6 +347,7 @@ export class AdminController {
   }
 
   @Get("kyc")
+  @Roles("RECEPTIONIST", "SUPER_ADMIN")
   async listKyc() {
     const rows = await this.prisma.memberKycApplication.findMany({
       orderBy: { submittedAt: "desc" },
@@ -335,6 +358,22 @@ export class AdminController {
         },
       },
     });
+    const reviewerIds = Array.from(
+      new Set(
+        rows
+          .map((row) => row.reviewedBy)
+          .filter((value): value is string => Boolean(value))
+      )
+    );
+    const reviewers = reviewerIds.length
+      ? await this.prisma.user.findMany({
+          where: { id: { in: reviewerIds } },
+          select: { id: true, fullName: true },
+        })
+      : [];
+    const reviewerNameById = new Map(
+      reviewers.map((reviewer) => [reviewer.id, reviewer.fullName || "Staff"])
+    );
     return {
       applications: rows.map((row) => {
         const documents = Object.fromEntries(
@@ -361,12 +400,16 @@ export class AdminController {
           submittedAt: row.submittedAt.toISOString(),
           reviewedAt: row.reviewedAt?.toISOString(),
           reviewedBy: row.reviewedBy ?? undefined,
+          reviewedByName: row.reviewedBy
+            ? reviewerNameById.get(row.reviewedBy) ?? "Receptionist"
+            : undefined,
         };
       }),
     };
   }
 
   @Get("kyc/:id/documents/:type")
+  @Roles("RECEPTIONIST", "SUPER_ADMIN")
   async downloadKycDocument(@Param("id") id: string, @Param("type") type: string, @Query("inline") inline?: string) {
     if (!KYC_DOCUMENT_FIELDS.includes(type as (typeof KYC_DOCUMENT_FIELDS)[number])) throw new NotFoundException("KYC document was not found.");
     const application = await this.prisma.memberKycApplication.findUnique({ where: { userId: id }, select: { id: true } });
@@ -377,24 +420,51 @@ export class AdminController {
   }
 
   @Patch("kyc/:id")
+  @Roles("RECEPTIONIST")
   async reviewKyc(@Param("id") id: string, @Body() body: { status?: string }, @Req() request: AuthRequest) {
     if (!["APPROVED", "REJECTED"].includes(body.status ?? "")) throw new BadRequestException("Invalid KYC review request.");
     const nextStatus = body.status as "APPROVED" | "REJECTED";
-    await this.prisma.$transaction(async (tx) => {
-      const current = await tx.memberKycApplication.findUnique({ where: { userId: id }, select: { status: true } });
+    const actorName = request.user.fullName || "Receptionist";
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const current = await tx.memberKycApplication.findUnique({ where: { userId: id }, select: { status: true, fullName: true } });
       if (!current) throw new NotFoundException("Member KYC application was not found.");
       const changed = await tx.memberKycApplication.updateMany({ where: { userId: id, status: current.status }, data: { status: nextStatus, reviewedAt: new Date(), reviewedBy: request.user.id } });
       if (!changed.count) throw new ConflictException("This application changed while it was being reviewed. Refresh and try again.");
       await tx.user.update({ where: { id }, data: { kycStatus: nextStatus } });
+      return current;
     });
     await this.cache.del("reception:bookings");
     this.realtime.publish("member.kyc.updated");
     this.realtime.publish("booking.updated");
-    return { success: true };
+    await this.notifications.createMany([
+      {
+        recipientUserId: id,
+        category: "KYC",
+        type: nextStatus === "APPROVED" ? "KYC_APPROVED" : "KYC_REJECTED",
+        title: nextStatus === "APPROVED" ? "KYC Approved" : "KYC Declined",
+        message:
+          nextStatus === "APPROVED"
+            ? "Your identity verification was approved by Reception. You can now book tables."
+            : "Your KYC submission was declined by Reception. Please review and resubmit.",
+        href: nextStatus === "APPROVED" ? "/member-dashboard" : "/member-kyc",
+      },
+      {
+        recipientRole: "SUPER_ADMIN",
+        category: "KYC",
+        type: nextStatus === "APPROVED" ? "KYC_APPROVED" : "KYC_REJECTED",
+        title: nextStatus === "APPROVED" ? `KYC Approved · ${updated.fullName}` : `KYC Declined · ${updated.fullName}`,
+        message: `${actorName} ${nextStatus === "APPROVED" ? "approved" : "declined"} ${updated.fullName}'s KYC application.`,
+        href: `/kyc/${id}`,
+      },
+    ]);
+    return { success: true, reviewedByName: actorName };
   }
 
   @Delete("members/:id")
-  async deleteMember(@Param("id", new ParseUUIDPipe({ version: "4" })) id: string) {
+  async deleteMember(@Param("id", new ParseUUIDPipe({ version: "4" })) id: string, @Req() request: AuthRequest) {
+    if (request.user.role === "SUPER_ADMIN") {
+      throw new ForbiddenException("Super Admin has view-only access outside Employees.");
+    }
     const member = await this.prisma.user.findUnique({ where: { id }, select: { role: true } });
     if (!member || member.role !== "PLAYER") throw new NotFoundException("Member profile was not found.");
 
@@ -430,6 +500,9 @@ export class AdminController {
     @UploadedFile() file: UploadedLogoFile | undefined,
     @Req() request: AuthRequest
   ) {
+    if (request.user.role === "SUPER_ADMIN") {
+      throw new ForbiddenException("Super Admin has view-only access outside Employees.");
+    }
     if (!file || !file.buffer?.length) {
       throw new BadRequestException("Select a PNG, JPG, or WebP logo image to upload.");
     }
@@ -476,6 +549,9 @@ export class AdminController {
 
   @Delete("branding/logo")
   async removeClubLogo(@Req() request: AuthRequest) {
+    if (request.user.role === "SUPER_ADMIN") {
+      throw new ForbiddenException("Super Admin has view-only access outside Employees.");
+    }
     const updated = await this.prisma.clubBranding.upsert({
       where: { id: "default" },
       create: {
@@ -510,6 +586,9 @@ export class AdminController {
     @Body() body: { clubName?: string },
     @Req() request: AuthRequest
   ) {
+    if (request.user.role === "SUPER_ADMIN") {
+      throw new ForbiddenException("Super Admin has view-only access outside Employees.");
+    }
     const clubName = body.clubName?.trim() ?? "";
     if (clubName.length < 2 || clubName.length > 80) {
       throw new BadRequestException("Club name must be between 2 and 80 characters.");

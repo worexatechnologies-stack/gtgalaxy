@@ -22,7 +22,7 @@ const requestSchema = z.object({
   tableId: z.string().min(1, "Select a table"),
   seatNumber: z.coerce.number().min(1, "Select a seat"),
   denomination: z.coerce.number().refine(
-    (v) => [100, 500, 1000, 5000].includes(v),
+    (v) => [50, 100, 500, 1000, 5000, 25000].includes(v),
     "Choose a valid chip denomination"
   ),
   quantity: z.coerce

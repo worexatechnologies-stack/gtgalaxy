@@ -1,13 +1,22 @@
+function sanitizeMenuVersion(rawVersion?: string | null): string {
+  const clean = (rawVersion ?? "").trim();
+  if (!clean || clean.length > 32) return "";
+  return /^[a-zA-Z0-9_-]+$/.test(clean) ? clean : "";
+}
+
 export function buildMenuQrUrl(
   origin: string,
   tableLabel?: string | null,
-  seatLabel?: string | null
+  seatLabel?: string | null,
+  menuVersion?: string | null
 ): string {
   const url = new URL("/menu", origin);
   const cleanTable = (tableLabel ?? "").trim().slice(0, 80);
   const cleanSeat = (seatLabel ?? "").trim().slice(0, 40);
+  const cleanVersion = sanitizeMenuVersion(menuVersion);
   if (cleanTable) url.searchParams.set("table", cleanTable);
   if (cleanSeat) url.searchParams.set("seat", cleanSeat);
+  if (cleanVersion) url.searchParams.set("v", cleanVersion);
   return url.toString();
 }
 
@@ -45,8 +54,10 @@ export function parseScannedMenuQr(
   const safe = new URLSearchParams();
   const table = parsed.searchParams.get("table")?.trim().slice(0, 80);
   const seat = parsed.searchParams.get("seat")?.trim().slice(0, 40);
+  const version = sanitizeMenuVersion(parsed.searchParams.get("v"));
   if (table) safe.set("table", table);
   if (seat) safe.set("seat", seat);
+  if (version) safe.set("v", version);
 
   const query = safe.toString();
   return query ? `/menu?${query}` : "/menu";

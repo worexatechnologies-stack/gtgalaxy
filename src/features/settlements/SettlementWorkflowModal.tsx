@@ -55,7 +55,13 @@ function DenominationInputsGrid({
   title: string;
 }) {
   const total = computeCountsTotal(counts);
-  const totalChips = counts[100] + counts[500] + counts[1000] + counts[5000];
+  const totalChips =
+    (counts[50] ?? 0) +
+    (counts[100] ?? 0) +
+    (counts[500] ?? 0) +
+    (counts[1000] ?? 0) +
+    (counts[5000] ?? 0) +
+    (counts[25000] ?? 0);
 
   return (
     <div className="space-y-2.5">
@@ -68,7 +74,7 @@ function DenominationInputsGrid({
         </span>
       </div>
 
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
         {CHIP_DENOMINATIONS.map((denom) => (
           <div
             key={denom}

@@ -14,7 +14,7 @@ import { CHIP_DENOMINATIONS } from "./constants";
 
 const returnSchema = z.object({
   denomination: z.coerce.number().refine(
-    (v) => [100, 500, 1000, 5000].includes(v),
+    (v) => [50, 100, 500, 1000, 5000, 25000].includes(v),
     "Invalid denomination"
   ),
   quantity: z.coerce.number().int().min(1, "Enter at least 1 chip"),

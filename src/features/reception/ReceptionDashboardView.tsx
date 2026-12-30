@@ -4,8 +4,11 @@ import * as React from "react";
 import Image from "next/image";
 import { gsap } from "gsap";
 import {
+  CalendarDays,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
   Coffee,
   Coins,
@@ -39,10 +42,9 @@ import {
   SummaryCard,
 } from "@/components/ui";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
-import {
-  AttendanceLeaderboard,
-  MemberProfileDialog,
-} from "@/features/attendance/AttendanceLeaderboard";
+import Link from "next/link";
+import { MemberProfileDialog } from "@/features/attendance/AttendanceLeaderboard";
+import { activityVisualMeta } from "./CheckInActivityView";
 import {
   TokenAllocationModal,
   type AllocationBookingContext,
@@ -194,6 +196,18 @@ function formatClubTime(value: string | null | undefined) {
   }).format(new Date(value));
 }
 
+function getIstDayKey(value: string | null | undefined): string {
+  if (!value) return "";
+  const ist = new Date(new Date(value).getTime() + 330 * 60 * 1000);
+  return `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, "0")}-${String(ist.getUTCDate()).padStart(2, "0")}`;
+}
+
+function shiftIstDayKey(dayKey: string, deltaDays: number): string {
+  const [y, m, d] = dayKey.split("-").map(Number);
+  const shifted = new Date(Date.UTC(y, m - 1, d + deltaDays, 12));
+  return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, "0")}-${String(shifted.getUTCDate()).padStart(2, "0")}`;
+}
+
 function BookingPlayTimer({ booking }: { booking: ReceptionBooking }) {
   const [now, setNow] = React.useState(0);
   React.useEffect(() => {
@@ -232,6 +246,8 @@ export function ReceptionDashboardView() {
   const isReceptionist = user?.role === "RECEPTIONIST";
   const isSuperAdmin = user?.role === "SUPER_ADMIN";
   const canView = isReceptionist || isSuperAdmin;
+  const canManageCheckIn = isReceptionist;
+  const canViewDocuments = isReceptionist || isSuperAdmin;
 
   const [bookings, setBookings] = React.useState<ReceptionBooking[]>([]);
   const [waitlist, setWaitlist] = React.useState<WaitlistEntry[]>([]);
@@ -248,6 +264,12 @@ export function ReceptionDashboardView() {
   const [actingId, setActingId] = React.useState("");
   const [search, setSearch] = React.useState("");
   const [filter, setFilter] = React.useState<StatusFilter>("ALL");
+  const todayIstKey = React.useMemo(() => getIstDayKey(new Date().toISOString()), []);
+  const yesterdayIstKey = React.useMemo(
+    () => shiftIstDayKey(todayIstKey, -1),
+    [todayIstKey]
+  );
+  const [selectedDate, setSelectedDate] = React.useState("");
   const [zoomBooking, setZoomBooking] = React.useState<ReceptionBooking | null>(
     null
   );
@@ -279,14 +301,13 @@ export function ReceptionDashboardView() {
     if (!cards.length) return;
     const tween = gsap.fromTo(
       cards,
-      { opacity: 0, y: 14 },
+      { opacity: 0 },
       {
         opacity: 1,
-        y: 0,
-        duration: 0.38,
-        stagger: 0.055,
+        duration: 0.25,
+        stagger: 0.03,
         ease: "power2.out",
-        clearProps: "transform,opacity",
+        clearProps: "opacity",
       }
     );
     return () => {
@@ -419,7 +440,7 @@ export function ReceptionDashboardView() {
   };
 
   const handleCheckIn = async (booking: ReceptionBooking) => {
-    if (!isReceptionist) return;
+    if (!canManageCheckIn) return;
     setActingId(booking.id);
     try {
       const response = await fetch(
@@ -457,7 +478,7 @@ export function ReceptionDashboardView() {
   };
 
   const handleCheckOut = async (booking: ReceptionBooking) => {
-    if (!isReceptionist) return;
+    if (!canManageCheckIn) return;
     setActingId(booking.id);
     try {
       const response = await fetch(
@@ -501,7 +522,7 @@ export function ReceptionDashboardView() {
   };
 
   const handleBreakToggle = async (booking: ReceptionBooking, resume: boolean) => {
-    if (!isReceptionist) return;
+    if (!canManageCheckIn) return;
     setActingId(booking.id);
     try {
       const action = resume ? "end" : "start";
@@ -525,7 +546,7 @@ export function ReceptionDashboardView() {
     booking: ReceptionBooking,
     status: "APPROVED" | "REJECTED"
   ) => {
-    if (!isReceptionist) return;
+    if (!canManageCheckIn) return;
     setActingId(booking.id);
     try {
       const response = await fetch(`/api/table-requests/${booking.id}`, {
@@ -575,7 +596,11 @@ export function ReceptionDashboardView() {
   const filteredBookings = React.useMemo(() => {
     const q = search.trim().toLowerCase();
     const source =
-      filter === "CHECKED_OUT" ? checkedOutStats.uniqueCheckedOut : bookings;
+      filter === "CHECKED_OUT"
+        ? selectedDate
+          ? bookings.filter((b) => b.checkInStatus === "CHECKED_OUT")
+          : checkedOutStats.uniqueCheckedOut
+        : bookings;
 
     return source.filter((b) => {
       const matchesFilter =
@@ -583,11 +608,23 @@ export function ReceptionDashboardView() {
         (filter === "PENDING_CHECKIN" &&
           b.bookingStatus === "APPROVED" &&
           b.checkInStatus === "PENDING") ||
-        (filter === "CHECKED_IN" && (b.checkInStatus === "CHECKED_IN" || b.checkInStatus === "ON_BREAK")) ||
+        (filter === "CHECKED_IN" &&
+          (b.checkInStatus === "CHECKED_IN" ||
+            b.checkInStatus === "ON_BREAK")) ||
         (filter === "WITH_FOOD" &&
           b.checkInStatus !== "CHECKED_OUT" &&
           b.foodOrders.length > 0) ||
         (filter === "CHECKED_OUT" && b.checkInStatus === "CHECKED_OUT");
+
+      const matchesDate =
+        !selectedDate ||
+        (filter === "CHECKED_OUT"
+          ? getIstDayKey(b.checkedOutAt) === selectedDate
+          : filter === "CHECKED_IN"
+            ? getIstDayKey(b.checkedInAt) === selectedDate
+            : getIstDayKey(b.requestedAt) === selectedDate ||
+              getIstDayKey(b.checkedInAt) === selectedDate ||
+              getIstDayKey(b.checkedOutAt) === selectedDate);
 
       const matchesSearch =
         !q ||
@@ -600,9 +637,9 @@ export function ReceptionDashboardView() {
         b.zone.toLowerCase().includes(q) ||
         b.chairs.some((c) => c.toLowerCase().includes(q));
 
-      return matchesFilter && matchesSearch;
+      return matchesFilter && matchesDate && matchesSearch;
     });
-  }, [bookings, checkedOutStats.uniqueCheckedOut, filter, search]);
+  }, [bookings, checkedOutStats.uniqueCheckedOut, filter, search, selectedDate]);
 
   if (!hydrated || !canView) return null;
 
@@ -610,7 +647,7 @@ export function ReceptionDashboardView() {
     return (
       <LoadingState
         title="Loading Reception Check-In Dashboard"
-        description="Fetching live bookings, profile photos, and pre-orders..."
+        description="Fetching live bookings, profile photos, and food orders..."
       />
     );
   }
@@ -633,19 +670,14 @@ export function ReceptionDashboardView() {
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#A84D5F]">
                   Door Verification &amp; Check-In
                 </p>
-                {isSuperAdmin && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-[#F0B8C2] bg-[#FDF2F4] px-2.5 py-0.5 text-[11px] font-semibold text-[#A84D5F]">
-                    <Eye className="h-3 w-3" />
-                    Super Admin · View Only
-                  </span>
-                )}
+                {isSuperAdmin && null}
               </div>
               <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#111827] sm:text-3xl">
                 Receptionist Check-In Dashboard
               </h1>
               <p className="mt-1 text-sm text-[#4B5563]">
-                Verify guest profile photos, table assignments, and pre-booked
-                food orders at the door.
+                Verify guest profile photos, table assignments, and food orders
+                at the door.
               </p>
             </div>
           </div>
@@ -696,54 +728,144 @@ export function ReceptionDashboardView() {
         />
       </section>
 
-      {/* Search & Filter Bar */}
+      {/* Search, Status Tabs & Calendar Filter */}
       <Card className="border-[#E5E7EB] bg-white shadow-xs">
-        <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <Input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            leftIcon={<Search className="h-4 w-4" />}
-            placeholder="Search by guest name, mobile, email, or table #..."
-            containerClassName="w-full sm:max-w-sm"
-          />
+        <CardContent className="space-y-3 p-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <Input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              leftIcon={<Search className="h-4 w-4" />}
+              placeholder="Search by guest name, mobile, email, or table #..."
+              containerClassName="w-full sm:max-w-sm"
+            />
 
-          <div className="flex flex-wrap gap-1.5">
-            {(
-              [
-                { id: "ALL", label: `All (${stats.totalBookings})` },
-                {
-                  id: "PENDING_CHECKIN",
-                  label: `Pending Check-In (${stats.pendingCheckIn})`,
-                },
-                { id: "CHECKED_IN", label: `Checked In (${stats.checkedIn})` },
-                {
-                  id: "WITH_FOOD",
-                  label: `With Food (${stats.withFoodOrders})`,
-                },
-                {
-                  id: "CHECKED_OUT",
-                  label: `Checked Out (${checkedOutStats.uniqueCheckedOut.length})`,
-                },
-              ] as const
-            ).map((item) => (
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  { id: "ALL", label: `All (${stats.totalBookings})` },
+                  {
+                    id: "PENDING_CHECKIN",
+                    label: `Pending Check-In (${stats.pendingCheckIn})`,
+                  },
+                  { id: "CHECKED_IN", label: `Checked In (${stats.checkedIn})` },
+                  {
+                    id: "WITH_FOOD",
+                    label: `With Food (${stats.withFoodOrders})`,
+                  },
+                  {
+                    id: "CHECKED_OUT",
+                    label: `Checked Out (${checkedOutStats.uniqueCheckedOut.length})`,
+                  },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setFilter(item.id)}
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                    filter === item.id
+                      ? "border-[#C9687A] bg-[#C9687A] text-white"
+                      : "border-[#E5E7EB] bg-[#F8FAFC] text-[#4B5563] hover:bg-[#FDF2F4] hover:text-[#111827]"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#F6D8DD] bg-[#FDF2F4]/45 p-2.5">
+            <span className="inline-flex items-center gap-1.5 px-1 text-[11px] font-bold uppercase tracking-wider text-[#A84D5F]">
+              <CalendarDays className="h-3.5 w-3.5 text-[#C9687A]" />
+              Day Filter
+            </span>
+
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
-                key={item.id}
                 type="button"
-                onClick={() => setFilter(item.id)}
-                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                  filter === item.id
+                onClick={() => setSelectedDate("")}
+                className={`h-8 rounded-lg border px-2.5 text-xs font-semibold transition cursor-pointer ${
+                  selectedDate === ""
                     ? "border-[#C9687A] bg-[#C9687A] text-white"
-                    : "border-[#E5E7EB] bg-[#F8FAFC] text-[#4B5563] hover:bg-[#FDF2F4] hover:text-[#111827]"
+                    : "border-[#E5E7EB] bg-white text-[#4B5563] hover:border-[#C9687A]"
                 }`}
               >
-                {item.label}
+                All Dates
               </button>
-            ))}
+              <button
+                type="button"
+                onClick={() => setSelectedDate(todayIstKey)}
+                className={`h-8 rounded-lg border px-2.5 text-xs font-semibold transition cursor-pointer ${
+                  selectedDate === todayIstKey
+                    ? "border-[#C9687A] bg-[#C9687A] text-white"
+                    : "border-[#E5E7EB] bg-white text-[#4B5563] hover:border-[#C9687A]"
+                }`}
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedDate(yesterdayIstKey)}
+                className={`h-8 rounded-lg border px-2.5 text-xs font-semibold transition cursor-pointer ${
+                  selectedDate === yesterdayIstKey
+                    ? "border-[#C9687A] bg-[#C9687A] text-white"
+                    : "border-[#E5E7EB] bg-white text-[#4B5563] hover:border-[#C9687A]"
+                }`}
+              >
+                Yesterday
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1 sm:ml-auto">
+              <button
+                type="button"
+                title="Previous day"
+                aria-label="Previous day"
+                onClick={() =>
+                  setSelectedDate(shiftIstDayKey(selectedDate || todayIstKey, -1))
+                }
+                className="grid h-8 w-8 place-items-center rounded-lg border border-[#E5E7EB] bg-white text-[#4B5563] transition hover:border-[#C9687A] hover:text-[#A84D5F] cursor-pointer"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <input
+                type="date"
+                max={todayIstKey}
+                value={selectedDate}
+                aria-label="Filter check-in and check-out by date"
+                onChange={(e) => setSelectedDate(e.target.value)}
+                className="h-8 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-semibold text-[#111827] outline-none transition focus:border-[#C9687A]"
+              />
+              <button
+                type="button"
+                title="Next day"
+                aria-label="Next day"
+                disabled={!selectedDate || selectedDate >= todayIstKey}
+                onClick={() => {
+                  const next = shiftIstDayKey(selectedDate || todayIstKey, 1);
+                  if (next <= todayIstKey) setSelectedDate(next);
+                }}
+                className="grid h-8 w-8 place-items-center rounded-lg border border-[#E5E7EB] bg-white text-[#4B5563] transition hover:border-[#C9687A] hover:text-[#A84D5F] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+              {selectedDate && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedDate("")}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#F0B8C2] bg-white px-2 text-xs font-semibold text-[#A84D5F] transition hover:bg-[#FDF2F4] cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  Clear
+                </button>
+              )}
+            </div>
           </div>
         </CardContent>
       </Card>
 
-      {/* Guest Bookings Grid */}
+      {/* Guest Bookings — Aligned Table Format */}
       {filteredBookings.length === 0 ? (
         <Card className="border-[#E5E7EB] bg-white">
           <CardContent className="flex flex-col items-center px-5 py-7 text-center sm:py-8">
@@ -776,12 +898,13 @@ export function ReceptionDashboardView() {
                 <Eye className="h-4 w-4" />
                 View checked-out guests
               </button>
-            ) : (filter !== "ALL" || search.trim()) ? (
+            ) : (filter !== "ALL" || search.trim() || selectedDate) ? (
               <button
                 type="button"
                 onClick={() => {
                   setFilter("ALL");
                   setSearch("");
+                  setSelectedDate("");
                 }}
                 className="mt-4 inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-4 text-sm font-semibold text-[#374151] transition hover:border-[#F0B8C2] hover:bg-[#FDF2F4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A84D5F]/40 focus-visible:ring-offset-2"
               >
@@ -792,467 +915,368 @@ export function ReceptionDashboardView() {
           </CardContent>
         </Card>
       ) : (
-        <div ref={cardsGridRef} className="grid items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {filteredBookings.map((booking) => {
-            const isOnBreak = booking.checkInStatus === "ON_BREAK";
-            const isCheckedIn = booking.checkInStatus === "CHECKED_IN" || isOnBreak;
-            const isCheckedOut = booking.checkInStatus === "CHECKED_OUT";
-            const isPendingTable = booking.bookingStatus === "PENDING_REVIEW";
-            const isBusy = actingId === booking.id;
-
-            return (
-              <article
-                key={booking.id}
-                className={`reception-guest-card flex h-full flex-col overflow-hidden rounded-2xl border border-[#E5E7EB] border-t-[3px] bg-white shadow-[0_6px_22px_-10px_rgba(15,23,42,0.10)] transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_-12px_rgba(15,23,42,0.16)] ${
-                  isCheckedOut
-                    ? "border-t-[#9CA3AF] opacity-90"
-                    : isOnBreak
-                      ? "border-t-[#D97706]"
-                      : isCheckedIn
-                        ? "border-t-[#C9687A]"
-                        : "border-t-[#EAB308]"
-                }`}
-              >
-                <div className="flex flex-1 flex-col gap-3.5 p-4 sm:p-5">
-                  {/* Guest Photo + Identity */}
-                  <div className="flex items-start gap-3.5">
-                    <button
-                      type="button"
-                      onClick={() => setZoomBooking(booking)}
-                      title="Inspect profile photo"
-                      className="relative h-16 w-16 shrink-0 overflow-hidden rounded-2xl border border-[#F0B8C2] bg-[#C9687A] text-white shadow-2xs transition hover:ring-2 hover:ring-[#C9687A] cursor-pointer"
-                    >
-                      {booking.profilePhotoUrl ? (
-                        <Image
-                          src={booking.profilePhotoUrl}
-                          alt={booking.fullName}
-                          width={64}
-                          height={64}
-                          unoptimized
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <span className="grid h-full w-full place-items-center text-lg font-bold">
-                          {getInitials(booking.fullName)}
-                        </span>
-                      )}
-                    </button>
-
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setHistoryMember(booking)}
-                          className="cursor-pointer truncate text-left text-base font-semibold text-[#111827] transition hover:text-[#A84D5F] hover:underline"
-                          title="View all check-in & check-out times"
-                        >
-                          {booking.fullName}
-                        </button>
-                        <StatusBadge
-                          label={
-                            isCheckedOut
-                              ? "Checked Out"
-                              : isCheckedIn
-                                ? isOnBreak ? "On Break" : "Checked-In"
-                                : isPendingTable
-                                  ? "Awaiting Table"
-                                  : "Pending Check-In"
-                          }
-                          variant={
-                            isCheckedOut
-                              ? "neutral"
-                              : isCheckedIn
-                                ? isOnBreak ? "warning" : "success"
-                                : "warning"
-                          }
-                        />
-                      </div>
-
-                      <div className="mt-1 space-y-0.5 text-xs text-[#4B5563]">
-                        <p className="flex items-center gap-1.5 truncate">
-                          <Phone className="h-3 w-3 shrink-0 text-[#C9687A]" />
-                          <span>+91 {booking.phone || "No phone"}</span>
-                        </p>
-                        {booking.email && (
-                          <p className="flex items-center gap-1.5 truncate">
-                            <Mail className="h-3 w-3 shrink-0 text-[#C9687A]" />
-                            <span className="truncate">{booking.email}</span>
-                          </p>
-                        )}
-                        {booking.address && (
-                          <p className="flex items-center gap-1.5 truncate">
-                            <MapPin className="h-3 w-3 shrink-0 text-[#C9687A]" />
-                            <span className="truncate">{booking.address}</span>
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Guest Identity Documents — Super Admin only */}
-                  {isSuperAdmin && (
-                    <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#A84D5F]">
-                          <ShieldCheck className="h-3.5 w-3.5 text-[#A84D5F]" />
-                          ID Documents ({booking.documents?.length ?? 0})
-                        </span>
-                        {booking.panNumber && (
-                          <span className="font-mono text-[11px] font-semibold text-[#111827]">
-                            PAN: {booking.panNumber}
-                          </span>
-                        )}
-                      </div>
-                      {booking.documents && booking.documents.length > 0 ? (
-                        <div className="space-y-2">
-                          {booking.documents.map((doc) => (
-                            <button
-                              key={doc.field}
-                              type="button"
-                              onClick={() =>
-                                setDocPreview({
-                                  guestName: booking.fullName,
-                                  doc,
-                                })
-                              }
-                              className="block w-full overflow-hidden rounded-xl border border-[#F0B8C2] bg-white text-left transition hover:border-[#C9687A] hover:shadow-xs cursor-pointer"
-                            >
-                              {doc.mimeType.startsWith("image/") && (
-                                <div className="border-b border-[#E5E7EB] bg-[#FDF2F4]/50 p-1.5">
-                                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                                  <img
-                                    src={doc.url}
-                                    alt={`${doc.label} for ${booking.fullName}`}
-                                    className="mx-auto max-h-28 w-full rounded-lg object-cover"
-                                  />
-                                </div>
-                              )}
-                              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[11px]">
-                                <span className="flex min-w-0 items-center gap-1.5">
-                                  <FileText className="h-3.5 w-3.5 shrink-0 text-[#C9687A]" />
-                                  <span className="shrink-0 font-semibold text-[#A84D5F]">
-                                    {doc.label}
-                                  </span>
-                                  <span className="truncate text-[#4B5563]">
-                                    · {doc.fileName}
-                                  </span>
-                                </span>
-                                <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-[#A84D5F]">
-                                  <Eye className="h-3.5 w-3.5 text-[#C9687A]" />
-                                  View
-                                </span>
-                              </div>
-                            </button>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="text-[11px] text-[#4B5563]">
-                          No document files attached.
-                        </p>
-                      )}
-                    </div>
+        <div
+          ref={cardsGridRef}
+          className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-[0_6px_24px_-6px_rgba(15,23,42,0.10)]"
+        >
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-[#E5E7EB] bg-[#FDF2F4]/70 text-xs font-semibold uppercase tracking-wider text-[#A84D5F]">
+                  <th className="px-4 py-3 whitespace-nowrap">Member</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">Mobile</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">Booked Table</th>
+                  {canViewDocuments && (
+                    <th className="px-3.5 py-3 whitespace-nowrap">Documents</th>
                   )}
+                  <th className="px-3.5 py-3 whitespace-nowrap">Food Orders</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">Time / Visits</th>
+                  {(canManageCheckIn || filter === "CHECKED_OUT") && (
+                    <th className="px-4 py-3 text-right whitespace-nowrap">Actions</th>
+                  )}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E5E7EB] bg-white">
+                {filteredBookings.map((booking) => {
+                  const isOnBreak = booking.checkInStatus === "ON_BREAK";
+                  const isCheckedIn =
+                    booking.checkInStatus === "CHECKED_IN" || isOnBreak;
+                  const isCheckedOut = booking.checkInStatus === "CHECKED_OUT";
+                  const isPendingTable = booking.bookingStatus === "PENDING_REVIEW";
+                  const isBusy = actingId === booking.id;
+                  const alloc = tokenAllocations[booking.id];
+                  const totalVisits = checkedOutStats.counts.get(booking.userId) ?? 1;
 
-                  {/* Booked Table & Chairs Box */}
-                  <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#111827]">
-                        <span
-                          className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                            booking.zone === "VIP"
-                              ? "bg-[#A84D5F] text-white"
-                              : "bg-[#C9687A] text-white"
-                          }`}
-                        >
-                          {booking.zone}
-                        </span>
-                        <Spade className="h-3.5 w-3.5 shrink-0 text-[#C9687A]" />
-                        <span>{booking.tableName}</span>
-                      </span>
-                      <span className="text-[11px] font-mono text-[#4B5563]">
-                        {new Date(booking.requestedAt).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </span>
-                    </div>
-                    {booking.chairs && booking.chairs.length > 0 && (
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap gap-1.5">
-                          {booking.chairs.map((chair) => (
-                            <button
-                              key={chair}
-                              type="button"
-                              onClick={() => setSeatPreview(booking)}
-                              title="View seat position on table"
-                              className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold transition cursor-pointer ${
-                                isCheckedOut
-                                  ? "border-[#E5E7EB] bg-[#FDF2F4] text-[#4B5563] line-through hover:bg-[#E5E7EB]"
-                                  : "border-[#F0B8C2] bg-[#FDF2F4] text-[#A84D5F] hover:bg-[#F6D8DD]"
-                              }`}
-                            >
-                              {formatChairReadable(chair)}{" "}
-                              <span className="font-mono text-[10px] opacity-80">
-                                ({chair})
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setSeatPreview(booking)}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#F0B8C2] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#A84D5F] transition hover:bg-[#FDF2F4] cursor-pointer"
-                        >
-                          <Eye className="h-3 w-3" />
-                          See seat
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Pre-Booked Food & Drink Orders */}
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="flex items-center gap-1.5 text-xs font-semibold text-[#111827]">
-                        <Coffee className="h-3.5 w-3.5 text-[#C9687A]" />
-                        Pre-Booked Food &amp; Drinks ({booking.foodOrders.length})
-                      </p>
-                      {booking.foodOrders.length > 0 && (
-                        <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                          Free
-                        </span>
-                      )}
-                    </div>
-                    {booking.foodOrders.length === 0 ? (
-                      <p className="rounded-xl border border-dashed border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5 text-xs text-[#6B7280]">
-                        No pre-booked food orders yet.
-                      </p>
-                    ) : (
-                      <div className="space-y-1.5">
-                        {booking.foodOrders.map((order) => (
-                          <div
-                            key={order.id}
-                            className="space-y-2 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5 text-xs"
+                  return (
+                    <tr
+                      key={booking.id}
+                      className="reception-guest-card align-middle transition-colors hover:bg-[#FDF2F4]/35"
+                    >
+                      {/* Member Photo + Name + Email */}
+                      <td className="px-4 py-3">
+                        <div className="flex min-w-[200px] max-w-[260px] items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => setZoomBooking(booking)}
+                            title="Inspect profile photo"
+                            className="relative h-9 w-9 shrink-0 overflow-hidden rounded-lg border border-[#F0B8C2] bg-[#C9687A] text-white transition hover:ring-2 hover:ring-[#C9687A] cursor-pointer"
                           >
-                            <div className="flex flex-wrap gap-1.5">
-                              {order.items.map((item, idx) => (
-                                <span
-                                  key={`${order.id}-${idx}`}
-                                  className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2 py-0.5 text-[11px] font-medium text-[#111827] shadow-2xs"
+                            {booking.profilePhotoUrl ? (
+                              <Image
+                                src={booking.profilePhotoUrl}
+                                alt={booking.fullName}
+                                width={36}
+                                height={36}
+                                unoptimized
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <span className="grid h-full w-full place-items-center text-xs font-bold">
+                                {getInitials(booking.fullName)}
+                              </span>
+                            )}
+                          </button>
+                          <div className="min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => setHistoryMember(booking)}
+                              title="View all check-in & check-out times"
+                              className="block max-w-full cursor-pointer truncate text-left text-sm font-semibold text-[#111827] transition hover:text-[#A84D5F] hover:underline"
+                            >
+                              {booking.fullName}
+                            </button>
+                            <p className="truncate text-xs text-[#4B5563]">
+                              {booking.email || booking.address || "—"}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+
+                      {/* Mobile */}
+                      <td className="px-3.5 py-3 whitespace-nowrap">
+                        <span className="font-mono text-xs text-[#111827]">
+                          +91 {booking.phone || "—"}
+                        </span>
+                      </td>
+
+                      {/* Booked Table + Status + Seat */}
+                      <td className="px-3.5 py-3 whitespace-nowrap">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-semibold text-[#111827]">
+                              {booking.tableName}
+                            </span>
+                            <StatusBadge
+                              label={
+                                isCheckedOut
+                                  ? "Checked Out"
+                                  : isCheckedIn
+                                    ? isOnBreak
+                                      ? "On Break"
+                                      : "Checked In"
+                                    : isPendingTable
+                                      ? "Awaiting Table"
+                                      : "Pending"
+                              }
+                              variant={
+                                isCheckedOut
+                                  ? "neutral"
+                                  : isCheckedIn
+                                    ? isOnBreak
+                                      ? "warning"
+                                      : "success"
+                                    : "warning"
+                              }
+                            />
+                          </div>
+                          <div className="flex items-center gap-1.5 text-[11px]">
+                            <span className="rounded bg-[#FDF2F4] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#A84D5F]">
+                              {booking.zone}
+                            </span>
+                            {booking.chairs && booking.chairs.length > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => setSeatPreview(booking)}
+                                title="View seat position on table"
+                                className={`inline-flex cursor-pointer items-center gap-1 font-mono text-[11px] hover:underline ${
+                                  isCheckedOut
+                                    ? "text-[#6B7280] line-through"
+                                    : "font-semibold text-[#4B5563]"
+                                }`}
+                              >
+                                {booking.chairs.join(", ")}
+                                <Eye className="h-3 w-3 text-[#C9687A]" />
+                              </button>
+                            ) : (
+                              <span className="text-[#6B7280]">No seat</span>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+
+                      {/* Compact Document Pills (Reception & Super Admin, view-only) */}
+                      {canViewDocuments && (
+                        <td className="px-3.5 py-3">
+                          {booking.documents && booking.documents.length > 0 ? (
+                            <div className="flex flex-wrap gap-1 min-w-[130px]">
+                              {booking.documents.map((doc) => (
+                                <button
+                                  key={doc.field}
+                                  type="button"
+                                  onClick={() =>
+                                    setDocPreview({
+                                      guestName: booking.fullName,
+                                      doc,
+                                    })
+                                  }
+                                  title={`View ${doc.label} (${doc.fileName})`}
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#E5E7EB] bg-[#F8FAFC] px-2 py-1 text-[11px] font-medium text-[#A84D5F] transition hover:border-[#C9687A] hover:bg-[#FDF2F4] whitespace-nowrap"
                                 >
-                                  <span className="font-mono font-bold text-[#C9687A]">
-                                    {item.quantity}×
-                                  </span>
-                                  <span>{item.item_name}</span>
-                                </span>
+                                  <FileText className="h-3 w-3 shrink-0" />
+                                  {doc.label}
+                                </button>
                               ))}
                             </div>
-                            <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-[#4B5563]">
-                              <span className="font-medium text-[#A84D5F]">
-                                {ORDER_STATUS_LABELS[order.status]}
-                              </span>
-                              {order.note && (
-                                <span className="truncate text-[#6B7280]">
-                                  Note: {order.note}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
+                          ) : (
+                            <span className="text-xs text-[#6B7280]">None</span>
+                          )}
+                        </td>
+                      )}
 
-                {/* Card Footer / Check-In & Check-Out Actions */}
-                <div className="mt-auto border-t border-[#E5E7EB] bg-[#F8FAFC]/80 px-4 py-3.5 sm:px-5">
-                  {isCheckedOut ? (
-                    <div className="space-y-2 text-xs text-[#4B5563]">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-[#111827]">
-                          <LogOut className="h-3.5 w-3.5 text-[#C9687A]" />
-                          Latest out{" "}
-                          {booking.checkedOutAt
-                            ? formatClubTime(booking.checkedOutAt)
-                            : ""}
-                        </span>
-                        {booking.checkedOutByName && (
-                          <span className="text-[11px]">
-                            by {booking.checkedOutByName}
+                      {/* Compact Food Orders Summary */}
+                      <td className="px-3.5 py-3">
+                        {booking.foodOrders.length === 0 ? (
+                          <span className="text-xs text-[#6B7280] whitespace-nowrap">
+                            No orders
                           </span>
-                        )}
-                      </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-[11px] text-[#6B7280]">
-                          {booking.checkedInAt
-                            ? `Entered at ${formatClubTime(booking.checkedInAt)}`
-                            : "Visit recorded"}
-                          {(checkedOutStats.counts.get(booking.userId) ?? 1) > 1
-                            ? ` · ${checkedOutStats.counts.get(booking.userId)} total visits`
-                            : ""}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => setHistoryMember(booking)}
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#F0B8C2] bg-[#FFFFFF] px-2.5 py-1 text-[11px] font-semibold text-[#A84D5F] transition hover:bg-[#FDF2F4]"
-                        >
-                          <History className="h-3 w-3" />
-                          View all times
-                        </button>
-                      </div>
-                    </div>
-                  ) : isCheckedIn ? (
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2 text-xs text-[#A84D5F]">
-                        <span className="inline-flex items-center gap-1.5 font-semibold">
-                          {isOnBreak ? <Coffee className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
-                          {isOnBreak ? "Break started" : "Checked in"} {formatClubTime(isOnBreak ? booking.breaks?.find((pause) => !pause.endedAt)?.startedAt : booking.checkedInAt)}
-                        </span>
-                        {booking.checkedInByName && (
-                          <span className="text-[11px] text-[#4B5563]">
-                            by {booking.checkedInByName}
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center justify-between rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 text-xs shadow-2xs">
-                        <span className="font-medium text-[#4B5563]">
-                          {isOnBreak
-                            ? "Play timer paused"
-                            : "Total playing time"}
-                        </span>
-                        <BookingPlayTimer booking={booking} />
-                      </div>
-                      {(booking.breaks?.length ?? 0) > 0 && (
-                        <div className="flex flex-wrap gap-1.5">
-                          {booking.breaks?.map((pause, index) => (
-                            <span
-                              key={pause.id}
-                              className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-medium text-amber-800"
-                            >
-                              <Coffee className="h-2.5 w-2.5 shrink-0" />
-                              B{index + 1}: {formatClubTime(pause.startedAt)} – {pause.endedAt ? formatClubTime(pause.endedAt) : "now"}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                      {(() => {
-                        const alloc = tokenAllocations[booking.id];
-                        if (alloc) {
-                          return (
-                            <div className="flex items-center justify-between rounded-lg border border-[#F0B8C2] bg-[#FDF2F4] px-2.5 py-1.5 text-[11px]">
-                              <span className="inline-flex items-center gap-1 font-semibold text-[#A84D5F]">
-                                <Coins className="h-3.5 w-3.5" />
-                                {alloc.tokensAllocated} tokens allocated
+                        ) : (
+                          <div className="min-w-[150px] max-w-[220px] space-y-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="inline-flex items-center gap-1 rounded-md border border-[#F0B8C2] bg-[#FDF2F4] px-2 py-0.5 text-[11px] font-semibold text-[#A84D5F]">
+                                <Coffee className="h-3 w-3" />
+                                {booking.foodOrders.length}{" "}
+                                {booking.foodOrders.length === 1 ? "order" : "orders"}
                               </span>
-                              <span className="font-mono font-semibold text-[#111827]">
-                                ₹{alloc.amountInr.toLocaleString("en-IN")}
+                              <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                                Free
                               </span>
                             </div>
-                          );
-                        }
-                        if (isReceptionist) {
-                          return (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="w-full border-[#F0B8C2] bg-[#F8FAFC] text-[#A84D5F]"
-                              leftIcon={<Coins className="h-3.5 w-3.5" />}
-                              onClick={() =>
-                                setTokenModalBooking({
-                                  bookingId: booking.id,
-                                  playerName: booking.fullName,
-                                  tableLabel: booking.tableName,
-                                  zone: booking.zone,
-                                  chairs: booking.chairs,
-                                  checkedInAt:
-                                    booking.checkedInAt ||
-                                    new Date().toISOString(),
-                                })
-                              }
+                            <p className="truncate text-[11px] text-[#4B5563]">
+                              {booking.foodOrders
+                                .flatMap((o) =>
+                                  o.items.map((i) => `${i.quantity}× ${i.item_name}`)
+                                )
+                                .join(", ")}
+                            </p>
+                          </div>
+                        )}
+                      </td>
+
+                      {/* Time / Timer / Visits */}
+                      <td className="px-3.5 py-3 whitespace-nowrap">
+                        {isCheckedOut ? (
+                          <div className="space-y-0.5 text-xs">
+                            <p className="font-mono font-semibold text-[#111827]">
+                              Out{" "}
+                              {booking.checkedOutAt
+                                ? formatClubTime(booking.checkedOutAt)
+                                : "—"}
+                            </p>
+                            <p className="text-[11px] text-[#6B7280]">
+                              {booking.checkedInAt
+                                ? `In ${formatClubTime(booking.checkedInAt)}`
+                                : "Recorded"}
+                              {totalVisits > 1 ? ` · ${totalVisits} visits` : ""}
+                            </p>
+                          </div>
+                        ) : isCheckedIn ? (
+                          <div className="space-y-0.5 text-xs">
+                            <div className="flex items-center gap-1.5">
+                              <BookingPlayTimer booking={booking} />
+                            </div>
+                            <p className="text-[11px] text-[#6B7280]">
+                              {isOnBreak ? "Paused · " : "In "}
+                              {formatClubTime(booking.checkedInAt)}
+                            </p>
+                            {alloc && (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#A84D5F]">
+                                <Coins className="h-3 w-3" />
+                                {alloc.tokensAllocated} chips · ₹
+                                {alloc.amountInr.toLocaleString("en-IN")}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="space-y-0.5 text-xs">
+                            <p className="font-mono text-[#111827]">
+                              {new Date(booking.requestedAt).toLocaleTimeString([], {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </p>
+                            <p className="text-[11px] text-[#6B7280]">Requested</p>
+                          </div>
+                        )}
+                      </td>
+
+                      {/* Actions */}
+                      {(canManageCheckIn || filter === "CHECKED_OUT") && (
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {isCheckedOut ? (
+                            <button
+                              type="button"
+                              onClick={() => setHistoryMember(booking)}
+                              className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-[#F0B8C2] bg-white px-2.5 text-xs font-semibold text-[#A84D5F] transition hover:bg-[#FDF2F4]"
                             >
-                              Allocate Tokens (₹100 = 1)
+                              <History className="h-3.5 w-3.5" />
+                              View all times
+                            </button>
+                          ) : isCheckedIn ? (
+                            <>
+                              {!alloc && canManageCheckIn && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="border-[#F0B8C2] px-2.5 text-[#A84D5F]"
+                                  leftIcon={<Coins className="h-3.5 w-3.5" />}
+                                  onClick={() =>
+                                    setTokenModalBooking({
+                                      bookingId: booking.id,
+                                      playerName: booking.fullName,
+                                      tableLabel: booking.tableName,
+                                      zone: booking.zone,
+                                      chairs: booking.chairs,
+                                      checkedInAt:
+                                        booking.checkedInAt ||
+                                        new Date().toISOString(),
+                                    })
+                                  }
+                                >
+                                  Chips
+                                </Button>
+                              )}
+                              {canManageCheckIn && (
+                                <>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="px-2.5"
+                                    isLoading={isBusy}
+                                    disabled={Boolean(actingId)}
+                                    leftIcon={<Coffee className="h-3.5 w-3.5" />}
+                                    onClick={() =>
+                                      void handleBreakToggle(booking, isOnBreak)
+                                    }
+                                  >
+                                    {isOnBreak ? "Resume" : "Break"}
+                                  </Button>
+                                  <Button
+                                    variant="primary"
+                                    size="sm"
+                                    className="px-2.5"
+                                    isLoading={isBusy}
+                                    disabled={Boolean(actingId)}
+                                    leftIcon={<LogOut className="h-3.5 w-3.5" />}
+                                    onClick={() => setCheckOutTarget(booking)}
+                                  >
+                                    Check Out
+                                  </Button>
+                                </>
+                              )}
+                            </>
+                          ) : isPendingTable ? (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="gold"
+                                className="px-2.5"
+                                isLoading={isBusy}
+                                disabled={Boolean(actingId)}
+                                leftIcon={<Check className="h-3.5 w-3.5" />}
+                                onClick={() =>
+                                  void handleReviewBooking(booking, "APPROVED")
+                                }
+                              >
+                                Approve
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="px-2.5"
+                                disabled={Boolean(actingId)}
+                                leftIcon={<X className="h-3.5 w-3.5 text-[#C9687A]" />}
+                                onClick={() =>
+                                  void handleReviewBooking(booking, "REJECTED")
+                                }
+                              >
+                                Decline
+                              </Button>
+                            </>
+                          ) : (
+                            <Button
+                              variant="gold"
+                              size="sm"
+                              className="px-3"
+                              isLoading={isBusy}
+                              disabled={Boolean(actingId)}
+                              leftIcon={<UserCheck className="h-3.5 w-3.5" />}
+                              onClick={() => void handleCheckIn(booking)}
+                            >
+                              Check In
                             </Button>
-                          );
-                        }
-                        return null;
-                      })()}
-                      {isReceptionist && (
-                        <div className="grid grid-cols-2 gap-2 pt-0.5">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="w-full"
-                            isLoading={isBusy}
-                            disabled={Boolean(actingId)}
-                            leftIcon={<Coffee className="h-3.5 w-3.5" />}
-                            onClick={() => void handleBreakToggle(booking, isOnBreak)}
-                          >
-                            {isOnBreak ? "Resume Play" : "Start Break"}
-                          </Button>
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            className="w-full"
-                            isLoading={isBusy}
-                            disabled={Boolean(actingId)}
-                            leftIcon={<LogOut className="h-3.5 w-3.5" />}
-                            onClick={() => setCheckOutTarget(booking)}
-                          >
-                            Check Out
-                          </Button>
+                          )}
                         </div>
+                      </td>
                       )}
-                    </div>
-                  ) : isSuperAdmin ? (
-                    <p className="text-center text-xs font-medium text-[#4B5563]">
-                      {isPendingTable
-                        ? "Awaiting Receptionist table approval"
-                        : "Ready for Receptionist door check-in"}
-                    </p>
-                  ) : isPendingTable ? (
-                    <div className="flex items-center gap-2">
-                      <Button
-                        size="sm"
-                        variant="gold"
-                        className="flex-1"
-                        isLoading={isBusy}
-                        disabled={Boolean(actingId)}
-                        leftIcon={<Check className="h-3.5 w-3.5" />}
-                        onClick={() => void handleReviewBooking(booking, "APPROVED")}
-                      >
-                        Approve Table
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={Boolean(actingId)}
-                        leftIcon={<X className="h-3.5 w-3.5 text-[#C9687A]" />}
-                        onClick={() => void handleReviewBooking(booking, "REJECTED")}
-                      >
-                        Decline
-                      </Button>
-                    </div>
-                  ) : (
-                    <Button
-                      variant="gold"
-                      size="sm"
-                      className="w-full"
-                      isLoading={isBusy}
-                      disabled={Boolean(actingId)}
-                      leftIcon={<UserCheck className="h-4 w-4" />}
-                      onClick={() => void handleCheckIn(booking)}
-                    >
-                      Mark Checked-In / Entered
-                    </Button>
-                  )}
-                </div>
-              </article>
-            );
-          })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
-
-      <AttendanceLeaderboard compact={isSuperAdmin} />
 
       {/* Table Waiting List Queue */}
       {waitlist.length > 0 && (
@@ -1317,45 +1341,78 @@ export function ReceptionDashboardView() {
         </Card>
       )}
 
-      {/* Check-In Audit Log */}
-      <Card className="border-[#E5E7EB] bg-white shadow-xs">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <History className="h-4 w-4 text-[#A84D5F]" />
-            Recent Door &amp; Check-In Activity
-          </CardTitle>
-          <CardDescription>
-            Recent door check-ins and guest confirmations.
-          </CardDescription>
+      {/* Compact Check-In & Check-Out Notifications Preview */}
+      <Card className="border-[#F6D8DD] bg-white shadow-xs">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] bg-[#F8FAFC] py-3.5">
+          <div>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <History className="h-4 w-4 text-[#A84D5F]" />
+              Check-In &amp; Check-Out Notifications
+            </CardTitle>
+            <CardDescription>
+              Latest door check-ins and check-outs with exact IST date &amp; time.
+            </CardDescription>
+          </div>
+          <Link
+            href="/reception/activity"
+            className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-[#F0B8C2] bg-white px-3 text-xs font-semibold text-[#A84D5F] transition hover:bg-[#C9687A] hover:text-white"
+          >
+            View Full Log ({auditLogs.length})
+          </Link>
         </CardHeader>
-        <CardContent>
+        <CardContent className="p-3 sm:p-4">
           {auditLogs.length === 0 ? (
-            <p className="text-xs text-[#4B5563]">
-              Check-in and booking approval timestamps will appear here.
+            <p className="py-4 text-center text-xs text-[#4B5563]">
+              Check-in and check-out notifications will appear here live.
             </p>
           ) : (
-            <ul className="divide-y divide-[#FDF2F4]">
-              {auditLogs.map((log) => (
-                <li
-                  key={log.id}
-                  className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
-                >
-                  <div className="flex items-center gap-2">
-                    <ShieldCheck className="h-3.5 w-3.5 text-[#C9687A]" />
-                    <span className="font-semibold text-[#111827]">
-                      {log.action.replaceAll("_", " ")}
+            <ul className="space-y-2">
+              {auditLogs.slice(0, 6).map((log) => {
+                const meta = activityVisualMeta(log.action);
+                const Icon = meta.icon;
+                return (
+                  <li
+                    key={log.id}
+                    className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 text-xs ${meta.rowAccent}`}
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span
+                        className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg border ${meta.iconClass}`}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${meta.badgeClass}`}
+                          >
+                            {meta.label}
+                          </span>
+                          <span className="truncate font-medium text-[#111827]">
+                            {log.details}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-[#6B7280]">
+                          by {log.actorName}
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 font-sans text-[11px] font-bold tabular-nums ${meta.timeClass}`}
+                    >
+                      <Clock3 className="h-3 w-3" />
+                      {new Intl.DateTimeFormat("en-IN", {
+                        timeZone: "Asia/Kolkata",
+                        day: "2-digit",
+                        month: "short",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        hour12: true,
+                      }).format(new Date(log.createdAt))}
                     </span>
-                    <span className="text-[#4B5563]">{log.details}</span>
-                  </div>
-                  <span className="font-mono text-[11px] text-[#6B7280]">
-                    {log.actorName} ·{" "}
-                    {new Date(log.createdAt).toLocaleTimeString([], {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </span>
-                </li>
-              ))}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </CardContent>
@@ -1539,7 +1596,7 @@ export function ReceptionDashboardView() {
       )}
 
       {/* Document Inline Preview Modal — Super Admin only */}
-      {isSuperAdmin && docPreview && (
+      {canViewDocuments && docPreview && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           role="dialog"

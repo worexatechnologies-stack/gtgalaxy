@@ -15,6 +15,7 @@ enum UserRole {
   DEALER
   RECEPTIONIST
   CHIP_RUNNER
+  GAME_RUNNER
   KITCHEN_STAFF
   LEADERBOARD
   PLAYER
@@ -110,6 +111,8 @@ model User {
   dealerTokenTx           TokenTransaction[]     @relation("DealerTokenTransactions")
   cashierTokenTx          TokenTransaction[]     @relation("CashierTokenTransactions")
   counterpartyTokenTx     TokenTransaction[]     @relation("CounterpartyTokenTransactions")
+  notifications           Notification[]         @relation("UserNotifications")
+  notificationReads       NotificationRead[]     @relation("UserNotificationReads")
 }
 
 model OtpCode {
@@ -472,5 +475,44 @@ model TokenTransaction {
   @@index([tableId, createdAt])
   @@index([allocationId])
   @@index([type, createdAt])
+  @@index([createdAt])
+}
+
+model Notification {
+  id              String             @id @default(uuid()) @db.Uuid
+  recipientUserId String?            @db.Uuid
+  recipientRole   UserRole?
+  category        String
+  type            String
+  title           String
+  message         String
+  href            String?
+  orderId         String?            @db.Uuid
+  createdAt       DateTime           @default(now())
+  recipientUser   User?              @relation("UserNotifications", fields: [recipientUserId], references: [id], onDelete: Cascade)
+  reads           NotificationRead[]
+
+  @@index([recipientUserId, createdAt])
+  @@index([recipientRole, createdAt])
+  @@index([createdAt])
+}
+
+model NotificationRead {
+  notificationId String       @db.Uuid
+  userId         String       @db.Uuid
+  readAt         DateTime     @default(now())
+  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  user           User         @relation("UserNotificationReads", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([notificationId, userId])
+  @@index([userId, readAt])
+}
+
+model MenuSnapshot {
+  version   String   @id
+  items     Json
+  itemCount Int
+  createdAt DateTime @default(now())
+
   @@index([createdAt])
 }

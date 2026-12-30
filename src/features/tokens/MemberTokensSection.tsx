@@ -4,7 +4,7 @@ import * as React from "react";
 import { ChevronDown, ChevronUp, History } from "lucide-react";
 import { Card, CardContent, StatusBadge } from "@/components/ui";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
-import { PokerChipIcon, type ChipTone } from "./ChipTokenVisual";
+import { CoinChipLegend, PokerChipIcon, type ChipTone } from "./ChipTokenVisual";
 import {
   TOKEN_CONVERSION_RATE_INR,
   TOKEN_TX_META,
@@ -111,42 +111,42 @@ export function MemberTokensSection() {
   ];
 
   return (
-    <Card className="mx-auto w-full max-w-4xl overflow-hidden border-[#F6D8DD] bg-white shadow-[0_8px_24px_-10px_rgba(15,23,42,0.12)]">
+    <Card className="w-full overflow-hidden rounded-2xl border-[#F6D8DD] bg-white shadow-[0_6px_22px_-10px_rgba(15,23,42,0.10)]">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] bg-[#C9687A] px-4 py-3 text-white sm:px-5">
-        <div className="flex items-center gap-2.5">
-          <PokerChipIcon tone="gold" label="₹100" size="sm" className="h-9 w-9" />
-          <div>
-            <h2 className="font-serif text-base font-semibold leading-tight">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#E5E7EB]/80 bg-[#C9687A] px-4 py-3 text-white sm:px-5 sm:py-3.5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <PokerChipIcon tone="gold" label="₹100" size="sm" className="h-9 w-9 shrink-0" />
+          <div className="min-w-0">
+            <h2 className="font-serif text-base font-semibold leading-tight sm:text-lg">
               My Chip Tokens
             </h2>
-            <p className="text-[11px] text-white/80">
-              1 Chip Token = ₹{TOKEN_CONVERSION_RATE_INR} · Live synced with Reception &amp; Dealer
+            <p className="truncate text-[11px] text-white/85">
+              1 Token = ₹{TOKEN_CONVERSION_RATE_INR} · Live synced with Reception, Cashier &amp; GR
             </p>
           </div>
         </div>
 
         {latestAllocation ? (
-          <span className="rounded-full bg-white/18 px-3 py-1 font-mono text-[11px] font-semibold text-white">
+          <span className="shrink-0 rounded-full bg-white/18 px-3 py-1 text-[11px] font-semibold text-white tabular-nums">
             Last added: {latestAllocation.tokensAllocated} chips (₹
             {latestAllocation.amountInr.toLocaleString("en-IN")})
           </span>
         ) : (
-          <span className="rounded-full bg-white/15 px-3 py-1 text-[11px] font-semibold text-white/90">
+          <span className="shrink-0 rounded-full bg-white/18 px-3 py-1 text-[11px] font-semibold text-white/95 tabular-nums">
             ₹10,000 = 100 Chips
           </span>
         )}
       </div>
 
-      <CardContent className="space-y-4 p-4 sm:p-5">
+      <CardContent className="space-y-3.5 p-4 sm:space-y-4 sm:p-5">
         {/* 4 Physical Chip Token Cards */}
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
           {chipCards.map((card) => (
             <div
               key={card.title}
-              className={`flex flex-col items-center gap-2 rounded-2xl border p-3.5 text-center transition ${
+              className={`flex flex-col items-center justify-between gap-2 rounded-2xl border px-3 py-3.5 text-center transition sm:p-4 ${
                 card.highlight
-                  ? "border-[#C9687A] bg-[#FDF2F4]"
+                  ? "border-[#C9687A] bg-[#FDF2F4]/80"
                   : "border-[#E5E7EB] bg-[#F8FAFC]"
               }`}
             >
@@ -155,14 +155,14 @@ export function MemberTokensSection() {
                 label={card.count > 999 ? "★" : card.count}
                 size="md"
               />
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-[#4B5563]">
+              <div className="w-full space-y-1">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#4B5563] sm:text-[11px]">
                   {card.title}
                 </p>
-                <p className="mt-0.5 font-mono text-2xl font-extrabold leading-none text-[#111827] tabular-nums">
-                  {card.count}
+                <p className="font-sans text-2xl font-extrabold leading-none text-[#111827] tabular-nums sm:text-[26px]">
+                  {card.count.toLocaleString("en-IN")}
                 </p>
-                <p className="mt-1 text-[10px] font-medium text-[#6B7280]">
+                <p className="text-[10px] font-medium text-[#6B7280] tabular-nums sm:text-[11px]">
                   {card.subtitle}
                 </p>
               </div>
@@ -219,6 +219,9 @@ export function MemberTokensSection() {
             Reception adds your chip tokens right after check-in (example: ₹10,000 = 100 chips).
           </div>
         )}
+
+        {/* Official Club Coin Colors & Prices (Purple ₹25,000 Big Coin) */}
+        <CoinChipLegend compact />
 
         {/* Expandable Plain-English History */}
         <button
@@ -288,11 +291,11 @@ export function MemberTokensSection() {
                         </p>
                       </div>
                     </div>
-                    <div className="shrink-0 text-right font-mono">
+                    <div className="shrink-0 text-right font-sans">
                       <p className="font-bold text-[#111827] tabular-nums">
                         {tx.quantity} chips
                       </p>
-                      <p className="text-[10px] text-[#4B5563]">
+                      <p className="text-[10px] text-[#4B5563] tabular-nums">
                         ₹
                         {(
                           tx.amountInr || tx.quantity * TOKEN_CONVERSION_RATE_INR

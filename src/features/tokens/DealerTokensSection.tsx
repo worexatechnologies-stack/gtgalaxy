@@ -5,7 +5,10 @@ import {
   ArrowDownToLine,
   ArrowLeftRight,
   ArrowUpFromLine,
+  ChevronDown,
+  ChevronUp,
   Flame,
+  HelpCircle,
   History,
   RefreshCw,
   RotateCcw,
@@ -26,7 +29,7 @@ import {
 } from "@/components/ui";
 import { useAuthStore } from "@/store";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
-import { ChipTokenPill, PokerChipIcon } from "./ChipTokenVisual";
+import { ChipTokenPill, CoinChipLegend, PokerChipIcon } from "./ChipTokenVisual";
 import {
   TOKEN_CONVERSION_RATE_INR,
   TOKEN_TX_META,
@@ -87,9 +90,16 @@ const ACTION_LABELS: Record<
   },
 };
 
-export function DealerTokensSection() {
+export function CashierFloorTokensSection({
+  mode = "cashier",
+}: {
+  mode?: "cashier" | "gr";
+}) {
   const user = useAuthStore((s) => s.user);
-  const canMutate = user?.role === "DEALER";
+  const isCashier = user?.role === "CASHIER";
+  const isGameRunner = user?.role === "GAME_RUNNER";
+  const canMutate = mode === "gr" ? isGameRunner : isCashier;
+  const canUseAndReturn = isCashier && mode === "cashier";
 
   const [players, setPlayers] = React.useState<DealerPlayerTokenRow[]>([]);
   const [tableTotals, setTableTotals] = React.useState<TableTokenTotalRow[]>([]);
@@ -99,6 +109,11 @@ export function DealerTokensSection() {
 
   const [selectedTableId, setSelectedTableId] = React.useState<string>("ALL");
   const [searchQuery, setSearchQuery] = React.useState("");
+  const [showGuide, setShowGuide] = React.useState(true);
+  const [historyFilter, setHistoryFilter] = React.useState<string>("ALL");
+  const [historySearch, setHistorySearch] = React.useState("");
+  const [historyPage, setHistoryPage] = React.useState(1);
+  const HISTORY_PAGE_SIZE = 12;
 
   const [actionTarget, setActionTarget] = React.useState<{
     player: DealerPlayerTokenRow;
@@ -112,7 +127,7 @@ export function DealerTokensSection() {
   const [reversingId, setReversingId] = React.useState<string | null>(null);
 
   const loadDealerTokens = React.useCallback(async () => {
-    const response = await fetch("/api/tokens/dealer", { cache: "no-store" });
+    const response = await fetch("/api/tokens/floor", { cache: "no-store" });
     if (!response.ok) return;
     const data = (await response.json()) as {
       players?: DealerPlayerTokenRow[];
@@ -162,7 +177,7 @@ export function DealerTokensSection() {
 
     setSubmitting(true);
     try {
-      const response = await fetch("/api/tokens/dealer/transaction", {
+      const response = await fetch("/api/tokens/floor/transaction", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -202,13 +217,13 @@ export function DealerTokensSection() {
     if (!canMutate) return;
     setReversingId(tx.id);
     try {
-      const response = await fetch("/api/tokens/dealer/transaction", {
+      const response = await fetch("/api/tokens/floor/transaction", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           type: "REVERSAL",
           reversalOfId: tx.id,
-          note: `Dealer reversed ${TOKEN_TX_META[tx.type].label}`,
+          note: `Cashier reversed ${TOKEN_TX_META[tx.type].label}`,
         }),
       });
       const result = (await response.json()) as {
@@ -230,7 +245,7 @@ export function DealerTokensSection() {
   };
 
   const canReverse = (tx: TokenTransactionRecord) =>
-    canMutate &&
+    canUseAndReturn &&
     !tx.isReversed &&
     ["MOVE_TO_TABLE", "CHIPS_RECEIVED", "CHIPS_USED", "CHIPS_RETURNED"].includes(
       tx.type
@@ -263,8 +278,121 @@ export function DealerTokensSection() {
     });
   }, [players, selectedTableId, searchQuery]);
 
+  const filteredTransactions = React.useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    return transactions.filter((tx) => {
+      if (historyFilter !== "ALL") {
+        if (historyFilter === "TRANSFER") {
+          if (tx.type !== "TRANSFER_OUT" && tx.type !== "TRANSFER_IN") return false;
+        } else if (tx.type !== historyFilter) {
+          return false;
+        }
+      }
+      if (!q) return true;
+      return (
+        (tx.playerName ?? "").toLowerCase().includes(q) ||
+        (tx.tableLabel ?? "").toLowerCase().includes(q) ||
+        (tx.dealerName ?? "").toLowerCase().includes(q) ||
+        (tx.receptionistName ?? "").toLowerCase().includes(q) ||
+        (tx.cashierName ?? "").toLowerCase().includes(q) ||
+        (tx.note ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [transactions, historyFilter, historySearch]);
+
+  const historyTotalPages = Math.max(
+    1,
+    Math.ceil(filteredTransactions.length / HISTORY_PAGE_SIZE)
+  );
+  const currentHistoryPage = Math.min(historyPage, historyTotalPages);
+  const pagedTransactions = React.useMemo(() => {
+    const start = (currentHistoryPage - 1) * HISTORY_PAGE_SIZE;
+    return filteredTransactions.slice(start, start + HISTORY_PAGE_SIZE);
+  }, [filteredTransactions, currentHistoryPage]);
+
   return (
     <div className="space-y-5">
+      {/* Simple 4-Step Visual Token Process Guide */}
+      <section className="overflow-hidden rounded-2xl border border-[#F6D8DD] bg-white shadow-[0_6px_18px_-12px_rgba(15,23,42,0.10)]">
+        <button
+          type="button"
+          onClick={() => setShowGuide((prev) => !prev)}
+          className="flex w-full items-center justify-between gap-3 bg-[#FDF2F4]/70 px-4 py-3 text-left transition hover:bg-[#FDF2F4] sm:px-5 cursor-pointer"
+        >
+          <div className="flex items-center gap-2.5">
+            <HelpCircle className="h-4 w-4 shrink-0 text-[#C9687A]" />
+            <div>
+              <p className="text-xs font-bold text-[#111827] sm:text-sm">
+                How Chip Tokens Work (Simple 4-Step Guide)
+              </p>
+              <p className="text-[11px] text-[#4B5563]">
+                1 Chip Token = ₹100 · Example: ₹10,000 paid at Reception = 100 chips
+              </p>
+            </div>
+          </div>
+          {showGuide ? (
+            <ChevronUp className="h-4 w-4 shrink-0 text-[#A84D5F]" />
+          ) : (
+            <ChevronDown className="h-4 w-4 shrink-0 text-[#A84D5F]" />
+          )}
+        </button>
+
+        {showGuide && (
+          <div className="grid gap-2.5 border-t border-[#F6D8DD] p-4 sm:grid-cols-2 lg:grid-cols-4 sm:p-5">
+            {[
+              {
+                step: "1",
+                title: "Reception Adds Chips",
+                desc: "When a player checks in, Reception enters the amount (₹10,000 = 100 chips). Chips go to the player's Ready Wallet.",
+                tone: "bg-emerald-50 border-emerald-200 text-emerald-800",
+                dot: "bg-emerald-600",
+              },
+              {
+                step: "2",
+                title: "Give Chips to Table",
+                desc: "Tap “Give to Table” to move chips from Ready Wallet → On Table when the player sits down to play.",
+                tone: "bg-amber-50 border-amber-200 text-amber-900",
+                dot: "bg-amber-500",
+              },
+              {
+                step: "3",
+                title: "Track Play & Moves",
+                desc: "Use “Used” when played, “Take Back” to return chips to Wallet, or “Move” to transfer chips to another player.",
+                tone: "bg-blue-50 border-blue-200 text-blue-900",
+                dot: "bg-blue-600",
+              },
+              {
+                step: "4",
+                title: "Return & Reconcile",
+                desc: "Tap “Return” when chips are handed back to Cage. Mistakes? Use “Reverse” in History below — balances never go negative.",
+                tone: "bg-[#FDF2F4] border-[#F0B8C2] text-[#A84D5F]",
+                dot: "bg-[#C9687A]",
+              },
+            ].map((item) => (
+              <div
+                key={item.step}
+                className={`rounded-xl border p-3.5 ${item.tone}`}
+              >
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] font-bold text-white ${item.dot}`}
+                  >
+                    {item.step}
+                  </span>
+                  <p className="text-xs font-bold">{item.title}</p>
+                </div>
+                <p className="mt-1.5 text-[11px] leading-relaxed opacity-90">
+                  {item.desc}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Official Club Coin Colors & Prices (Purple ₹25,000 Big Coin) */}
+      <CoinChipLegend />
+
       {/* Top 4 Live Chip KPI Cards */}
       <section
         aria-label="Live chip summary"
@@ -275,25 +403,25 @@ export function DealerTokensSection() {
             <p className="text-[11px] font-semibold uppercase tracking-wide text-[#6B7280]">
               Players Checked-In
             </p>
-            <p className="mt-1 font-mono text-2xl font-extrabold text-[#111827] tabular-nums">
+            <p className="mt-1 font-sans text-2xl font-extrabold text-[#111827] tabular-nums">
               {totals.players}
             </p>
-            <p className="text-[11px] text-[#4B5563]">Active at floor</p>
+            <p className="text-[11px] text-[#4B5563]">Active on floor</p>
           </div>
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#FDF2F4] text-[#A84D5F]">
             <Users className="h-5 w-5" />
           </span>
         </div>
 
-        <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#F0B8C2] bg-[#FDF2F4] p-4 shadow-[0_6px_18px_-10px_rgba(15,23,42,0.10)]">
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 shadow-[0_6px_18px_-10px_rgba(15,23,42,0.10)]">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-[#A84D5F]">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-800">
               Ready In Wallets
             </p>
-            <p className="mt-1 font-mono text-2xl font-extrabold text-[#A84D5F] tabular-nums">
-              {totals.totalAvailable}
+            <p className="mt-1 font-sans text-2xl font-extrabold text-emerald-900 tabular-nums">
+              {totals.totalAvailable.toLocaleString("en-IN")}
             </p>
-            <p className="text-[11px] text-[#4B5563]">
+            <p className="text-[11px] text-emerald-800/80 tabular-nums">
               ₹{(totals.totalAvailable * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}
             </p>
           </div>
@@ -309,10 +437,10 @@ export function DealerTokensSection() {
             <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-900">
               On Tables Now
             </p>
-            <p className="mt-1 font-mono text-2xl font-extrabold text-amber-950 tabular-nums">
-              {totals.totalAtTable}
+            <p className="mt-1 font-sans text-2xl font-extrabold text-amber-950 tabular-nums">
+              {totals.totalAtTable.toLocaleString("en-IN")}
             </p>
-            <p className="text-[11px] text-amber-900/80">
+            <p className="text-[11px] text-amber-900/80 tabular-nums">
               ₹{(totals.totalAtTable * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}
             </p>
           </div>
@@ -323,15 +451,15 @@ export function DealerTokensSection() {
           />
         </div>
 
-        <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-[0_6px_18px_-10px_rgba(15,23,42,0.10)]">
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#F0B8C2] bg-[#FDF2F4]/70 p-4 shadow-[0_6px_18px_-10px_rgba(15,23,42,0.10)]">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-[#6B7280]">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-[#A84D5F]">
               Total Chips Issued
             </p>
-            <p className="mt-1 font-mono text-2xl font-extrabold text-[#111827] tabular-nums">
-              {totals.totalAllocated}
+            <p className="mt-1 font-sans text-2xl font-extrabold text-[#111827] tabular-nums">
+              {totals.totalAllocated.toLocaleString("en-IN")}
             </p>
-            <p className="text-[11px] text-[#4B5563]">
+            <p className="text-[11px] text-[#4B5563] tabular-nums">
               ₹{(totals.totalAllocated * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}
             </p>
           </div>
@@ -395,6 +523,18 @@ export function DealerTokensSection() {
               className="h-9 w-48 rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] pl-8 pr-3 text-xs text-[#111827] outline-none focus:border-[#C9687A] focus:bg-white"
             />
           </div>
+          <Button
+            variant="outline"
+            size="sm"
+            leftIcon={<History className="h-3.5 w-3.5" />}
+            onClick={() =>
+              document
+                .getElementById("chip-movement-history")
+                ?.scrollIntoView({ behavior: "smooth", block: "start" })
+            }
+          >
+            History ({transactions.length})
+          </Button>
           <Button
             variant="outline"
             size="sm"
@@ -475,23 +615,47 @@ export function DealerTokensSection() {
                   </div>
                 </div>
 
-                {/* 4 Crisp Physical Chip Counters */}
-                <div className="grid grid-cols-4 gap-1.5 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-2.5 text-center">
-                  <div className="flex flex-col items-center gap-1">
+                {/* 4 Crisp Physical Chip Counters with Rupee Value */}
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-1.5 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-2.5 text-center">
+                  <div className="flex flex-col items-center gap-0.5 rounded-lg bg-white px-1.5 py-2 border border-[#E5E7EB]/80">
                     <PokerChipIcon tone="emerald" label={p.allocatedTokens > 999 ? "★" : p.allocatedTokens} size="sm" />
-                    <span className="text-[10px] font-medium text-[#6B7280]">Total</span>
+                    <span className="mt-0.5 font-sans text-xs font-extrabold text-[#111827] tabular-nums">
+                      {p.allocatedTokens.toLocaleString("en-IN")}
+                    </span>
+                    <span className="text-[9px] font-semibold uppercase tracking-wide text-[#6B7280]">Total</span>
+                    <span className="text-[9px] text-[#6B7280] tabular-nums">
+                      ₹{(p.allocatedTokens * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}
+                    </span>
                   </div>
-                  <div className="flex flex-col items-center gap-1">
+                  <div className="flex flex-col items-center gap-0.5 rounded-lg bg-emerald-50/70 px-1.5 py-2 border border-emerald-200/80">
                     <PokerChipIcon tone="green" label={p.availableTokens > 999 ? "★" : p.availableTokens} size="sm" />
-                    <span className="text-[10px] font-semibold text-[#A84D5F]">Ready</span>
+                    <span className="mt-0.5 font-sans text-xs font-extrabold text-emerald-900 tabular-nums">
+                      {p.availableTokens.toLocaleString("en-IN")}
+                    </span>
+                    <span className="text-[9px] font-semibold uppercase tracking-wide text-emerald-800">Ready</span>
+                    <span className="text-[9px] text-emerald-700 tabular-nums">
+                      ₹{(p.availableTokens * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}
+                    </span>
                   </div>
-                  <div className="flex flex-col items-center gap-1">
+                  <div className="flex flex-col items-center gap-0.5 rounded-lg bg-amber-50/80 px-1.5 py-2 border border-amber-200/80">
                     <PokerChipIcon tone="gold" label={p.tokensAtTable > 999 ? "★" : p.tokensAtTable} size="sm" />
-                    <span className="text-[10px] font-semibold text-amber-900">Table</span>
+                    <span className="mt-0.5 font-sans text-xs font-extrabold text-amber-950 tabular-nums">
+                      {p.tokensAtTable.toLocaleString("en-IN")}
+                    </span>
+                    <span className="text-[9px] font-semibold uppercase tracking-wide text-amber-900">On Table</span>
+                    <span className="text-[9px] text-amber-800 tabular-nums">
+                      ₹{(p.tokensAtTable * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}
+                    </span>
                   </div>
-                  <div className="flex flex-col items-center gap-1">
+                  <div className="flex flex-col items-center gap-0.5 rounded-lg bg-white px-1.5 py-2 border border-[#E5E7EB]/80">
                     <PokerChipIcon tone="slate" label={p.tokensUsed > 999 ? "★" : p.tokensUsed} size="sm" />
-                    <span className="text-[10px] font-medium text-[#4B5563]">Used</span>
+                    <span className="mt-0.5 font-sans text-xs font-extrabold text-[#111827] tabular-nums">
+                      {p.tokensUsed.toLocaleString("en-IN")}
+                    </span>
+                    <span className="text-[9px] font-semibold uppercase tracking-wide text-[#4B5563]">Used</span>
+                    <span className="text-[9px] text-[#6B7280] tabular-nums">
+                      ₹{(p.tokensUsed * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}
+                    </span>
                   </div>
                 </div>
 
@@ -519,42 +683,51 @@ export function DealerTokensSection() {
                           Take Back
                         </Button>
                       </div>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="w-full px-2"
-                          leftIcon={<Flame className="h-3 w-3" />}
-                          onClick={() => openAction(p, "CHIPS_USED")}
-                        >
-                          Used
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="w-full px-2"
-                          leftIcon={<RotateCcw className="h-3 w-3" />}
-                          onClick={() => openAction(p, "CHIPS_RETURNED")}
-                        >
-                          Return
-                        </Button>
+                      {canUseAndReturn ? (
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="w-full px-2"
+                            leftIcon={<Flame className="h-3 w-3" />}
+                            onClick={() => openAction(p, "CHIPS_USED")}
+                          >
+                            Used
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="w-full px-2"
+                            leftIcon={<RotateCcw className="h-3 w-3" />}
+                            onClick={() => openAction(p, "CHIPS_RETURNED")}
+                          >
+                            Return
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            className="w-full px-2"
+                            disabled={players.length < 2}
+                            leftIcon={<ArrowLeftRight className="h-3 w-3" />}
+                            onClick={() => openAction(p, "TRANSFER")}
+                          >
+                            Move
+                          </Button>
+                        </div>
+                      ) : (
                         <Button
                           variant="secondary"
                           size="sm"
-                          className="w-full px-2"
+                          className="w-full"
                           disabled={players.length < 2}
-                          leftIcon={<ArrowLeftRight className="h-3 w-3" />}
+                          leftIcon={<ArrowLeftRight className="h-3.5 w-3.5" />}
                           onClick={() => openAction(p, "TRANSFER")}
                         >
-                          Move
+                          Move Between Players
                         </Button>
-                      </div>
+                      )}
                     </>
-                  ) : (
-                    <p className="rounded-lg bg-[#F8FAFC] py-2 text-center text-[11px] font-medium text-[#6B7280]">
-                      Super Admin monitor view · Sign in as Dealer to record movements
-                    </p>
-                  )}
+                  ) : null}
                 </div>
               </div>
             </article>
@@ -562,95 +735,188 @@ export function DealerTokensSection() {
         </div>
       )}
 
-      {/* Immutable Chip Transaction History */}
-      <Card className="overflow-hidden border-[#E5E7EB] bg-white shadow-2xs">
-        <CardHeader className="border-b border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3 sm:px-5">
+      {/* Immutable Chip Transaction History — Kept Below Player Cards */}
+      <Card
+        id="chip-movement-history"
+        className="mt-6 scroll-mt-20 overflow-hidden border-[#F6D8DD] bg-white shadow-[0_6px_20px_-12px_rgba(15,23,42,0.12)]"
+      >
+        <CardHeader className="space-y-3 border-b border-[#E5E7EB] bg-[#F8FAFC] px-4 py-4 sm:px-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle className="flex items-center gap-2 text-sm text-[#111827]">
-              <History className="h-4 w-4 text-[#C9687A]" />
-              Chip Movement History ({transactions.length})
-            </CardTitle>
+            <div>
+              <CardTitle className="flex items-center gap-2 text-base text-[#111827]">
+                <History className="h-4.5 w-4.5 text-[#C9687A]" />
+                Chip Movement History ({filteredTransactions.length})
+              </CardTitle>
+              <p className="mt-0.5 text-[11px] text-[#4B5563]">
+                Permanent audit ledger of every allocation, table move, transfer, return, and reversal.
+              </p>
+            </div>
             <div className="flex flex-wrap items-center gap-2 text-[10px]">
               <ChipTokenPill count={1} label="= ₹100" tone="emerald" />
             </div>
           </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: "ALL", label: "All" },
+                  { id: "ALLOCATION", label: "Allocated" },
+                  { id: "MOVE_TO_TABLE", label: "To Table" },
+                  { id: "CHIPS_RECEIVED", label: "To Wallet" },
+                  { id: "CHIPS_USED", label: "Used" },
+                  { id: "CHIPS_RETURNED", label: "Returned" },
+                  { id: "TRANSFER", label: "Transfers" },
+                  { id: "REVERSAL", label: "Reversals" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setHistoryFilter(tab.id);
+                    setHistoryPage(1);
+                  }}
+                  className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                    historyFilter === tab.id
+                      ? "border-[#C9687A] bg-[#C9687A] text-white"
+                      : "border-[#E5E7EB] bg-white text-[#4B5563] hover:border-[#C9687A]"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative w-full sm:w-56">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#6B7280]" />
+              <input
+                type="search"
+                value={historySearch}
+                onChange={(e) => {
+                  setHistorySearch(e.target.value);
+                  setHistoryPage(1);
+                }}
+                placeholder="Search history…"
+                className="h-8.5 w-full rounded-lg border border-[#E5E7EB] bg-white pl-8 pr-3 text-xs text-[#111827] outline-none focus:border-[#C9687A]"
+              />
+            </div>
+          </div>
         </CardHeader>
         <CardContent className="p-0">
-          {transactions.length === 0 ? (
-            <p className="px-4 py-8 text-center text-xs text-[#4B5563]">
-              Every token allocation, table move, transfer, return, and reversal is permanently recorded here.
+          {filteredTransactions.length === 0 ? (
+            <p className="px-4 py-10 text-center text-xs text-[#4B5563]">
+              {transactions.length === 0
+                ? "Every token allocation, table move, transfer, return, and reversal is permanently recorded here."
+                : "No chip movement entries match your current filter."}
             </p>
           ) : (
-            <div className="max-h-80 overflow-auto">
-              <table className="w-full min-w-[700px] text-left text-xs">
-                <thead className="sticky top-0 border-b border-[#E5E7EB] bg-[#F8FAFC] text-[10px] font-semibold uppercase tracking-wider text-[#4B5563]">
-                  <tr>
-                    <th className="px-4 py-2.5">Time</th>
-                    <th className="px-3 py-2.5">Player</th>
-                    <th className="px-3 py-2.5">Action</th>
-                    <th className="px-3 py-2.5">Table</th>
-                    <th className="px-3 py-2.5 text-right">Chips</th>
-                    <th className="px-3 py-2.5">Recorded By / Note</th>
-                    {canMutate && <th className="px-4 py-2.5 text-right">Undo</th>}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E5E7EB] bg-white">
-                  {transactions.map((tx) => {
-                    const meta = TOKEN_TX_META[tx.type];
-                    return (
-                      <tr key={tx.id} className="hover:bg-[#F8FAFC]">
-                        <td className="px-4 py-2.5 font-mono text-[10px] text-[#4B5563] whitespace-nowrap">
-                          {new Date(tx.createdAt).toLocaleString("en-IN", {
-                            day: "2-digit",
-                            month: "short",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </td>
-                        <td className="px-3 py-2.5 font-semibold text-[#111827]">
-                          {tx.playerName || "—"}
-                        </td>
-                        <td className="px-3 py-2.5">
-                          <StatusBadge label={meta.label} variant={meta.variant} />
-                          {tx.isReversed && (
-                            <span className="ml-1.5 text-[10px] font-semibold text-[#6B7280]">
-                              (Reversed)
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2.5 text-[#4B5563]">
-                          {tx.tableLabel || "—"}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono font-bold text-[#A84D5F] tabular-nums">
-                          {tx.quantity}
-                        </td>
-                        <td className="px-3 py-2.5 text-[11px] text-[#4B5563]">
-                          {tx.dealerName || tx.receptionistName || tx.cashierName || "—"}
-                          {tx.note ? ` · ${tx.note}` : ""}
-                        </td>
-                        {canMutate && (
-                          <td className="px-4 py-2.5 text-right">
-                            {canReverse(tx) ? (
-                              <button
-                                type="button"
-                                disabled={reversingId === tx.id}
-                                onClick={() => void handleReverse(tx)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2 py-1 text-[10px] font-semibold text-[#111827] hover:border-[#C9687A] hover:text-[#A84D5F] cursor-pointer disabled:opacity-50"
-                              >
-                                <Undo2 className="h-3 w-3" />
-                                Reverse
-                              </button>
-                            ) : (
-                              <span className="text-[10px] text-[#6B7280]">—</span>
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[720px] text-left text-xs">
+                  <thead className="border-b border-[#E5E7EB] bg-[#F8FAFC] text-[10px] font-semibold uppercase tracking-wider text-[#4B5563]">
+                    <tr>
+                      <th className="px-4 py-2.5">Time</th>
+                      <th className="px-3 py-2.5">Player</th>
+                      <th className="px-3 py-2.5">Action</th>
+                      <th className="px-3 py-2.5">Table</th>
+                      <th className="px-3 py-2.5 text-right">Chips / Value</th>
+                      <th className="px-3 py-2.5">Recorded By / Note</th>
+                      {canUseAndReturn && <th className="px-4 py-2.5 text-right">Undo</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E5E7EB] bg-white">
+                    {pagedTransactions.map((tx) => {
+                      const meta = TOKEN_TX_META[tx.type];
+                      return (
+                        <tr key={tx.id} className="hover:bg-[#FDF2F4]/35">
+                          <td className="px-4 py-3 font-mono text-[10px] text-[#4B5563] whitespace-nowrap">
+                            {new Date(tx.createdAt).toLocaleString("en-IN", {
+                              day: "2-digit",
+                              month: "short",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </td>
+                          <td className="px-3 py-3 font-semibold text-[#111827]">
+                            {tx.playerName || "—"}
+                          </td>
+                          <td className="px-3 py-3">
+                            <StatusBadge label={meta.label} variant={meta.variant} />
+                            {tx.isReversed && (
+                              <span className="ml-1.5 text-[10px] font-semibold text-[#6B7280]">
+                                (Reversed)
+                              </span>
                             )}
                           </td>
-                        )}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                          <td className="px-3 py-3 text-[#4B5563]">
+                            {tx.tableLabel || "—"}
+                          </td>
+                          <td className="px-3 py-3 text-right whitespace-nowrap">
+                            <span className="font-sans font-bold text-[#A84D5F] tabular-nums">
+                              {tx.quantity.toLocaleString("en-IN")} chips
+                            </span>
+                            <span className="block text-[10px] text-[#6B7280] tabular-nums">
+                              ₹{(tx.quantity * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}
+                            </span>
+                          </td>
+                          <td className="px-3 py-3 text-[11px] text-[#4B5563]">
+                            {tx.dealerName || tx.receptionistName || tx.cashierName || "—"}
+                            {tx.note ? ` · ${tx.note}` : ""}
+                          </td>
+                          {canUseAndReturn && (
+                            <td className="px-4 py-3 text-right">
+                              {canReverse(tx) ? (
+                                <button
+                                  type="button"
+                                  disabled={reversingId === tx.id}
+                                  onClick={() => void handleReverse(tx)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2 py-1 text-[10px] font-semibold text-[#111827] hover:border-[#C9687A] hover:text-[#A84D5F] cursor-pointer disabled:opacity-50"
+                                >
+                                  <Undo2 className="h-3 w-3" />
+                                  Reverse
+                                </button>
+                              ) : (
+                                <span className="text-[10px] text-[#6B7280]">—</span>
+                              )}
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {historyTotalPages > 1 && (
+                <div className="flex items-center justify-between gap-2 border-t border-[#E5E7EB] bg-[#F8FAFC] px-4 py-2.5 text-xs text-[#4B5563] sm:px-5">
+                  <span>
+                    Page <strong className="text-[#111827]">{currentHistoryPage}</strong> of{" "}
+                    <strong className="text-[#111827]">{historyTotalPages}</strong>
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={currentHistoryPage <= 1}
+                      onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
+                    >
+                      Prev
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={currentHistoryPage >= historyTotalPages}
+                      onClick={() =>
+                        setHistoryPage((p) => Math.min(historyTotalPages, p + 1))
+                      }
+                    >
+                      Next
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </CardContent>
       </Card>
@@ -698,14 +964,80 @@ export function DealerTokensSection() {
                 {ACTION_LABELS[actionTarget.kind].description}
               </p>
 
-              <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#F6D8DD] bg-[#F8FAFC] p-3 text-center">
+              <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-[#F6D8DD] bg-[#F8FAFC] p-3 text-center">
                 <div className="flex flex-col items-center gap-1">
-                  <PokerChipIcon tone="green" label={actionTarget.player.availableTokens} size="md" />
-                  <p className="text-[10px] font-semibold text-[#A84D5F]">Ready Wallet</p>
+                  <PokerChipIcon
+                    tone="green"
+                    label={actionTarget.player.availableTokens > 999 ? "★" : actionTarget.player.availableTokens}
+                    size="md"
+                  />
+                  <p className="text-[10px] font-semibold text-emerald-800">Ready Wallet</p>
+                  <p className="font-sans text-xs font-bold text-[#111827] tabular-nums">
+                    {actionTarget.player.availableTokens.toLocaleString("en-IN")} chips
+                    {(() => {
+                      const q = Number.isInteger(Number(quantity)) && Number(quantity) > 0 ? Number(quantity) : 0;
+                      if (!q) return null;
+                      if (actionTarget.kind === "MOVE_TO_TABLE") {
+                        return (
+                          <span className="block text-[10px] font-semibold text-emerald-700">
+                            → {Math.max(0, actionTarget.player.availableTokens - q).toLocaleString("en-IN")} after
+                          </span>
+                        );
+                      }
+                      if (actionTarget.kind === "CHIPS_RECEIVED") {
+                        return (
+                          <span className="block text-[10px] font-semibold text-emerald-700">
+                            → {(actionTarget.player.availableTokens + q).toLocaleString("en-IN")} after
+                          </span>
+                        );
+                      }
+                      if (source === "WALLET" && ["CHIPS_USED", "CHIPS_RETURNED", "TRANSFER"].includes(actionTarget.kind)) {
+                        return (
+                          <span className="block text-[10px] font-semibold text-orange-700">
+                            → {Math.max(0, actionTarget.player.availableTokens - q).toLocaleString("en-IN")} after
+                          </span>
+                        );
+                      }
+                      return null;
+                    })()}
+                  </p>
                 </div>
                 <div className="flex flex-col items-center gap-1">
-                  <PokerChipIcon tone="gold" label={actionTarget.player.tokensAtTable} size="md" />
+                  <PokerChipIcon
+                    tone="gold"
+                    label={actionTarget.player.tokensAtTable > 999 ? "★" : actionTarget.player.tokensAtTable}
+                    size="md"
+                  />
                   <p className="text-[10px] font-semibold text-amber-900">On Table</p>
+                  <p className="font-sans text-xs font-bold text-[#111827] tabular-nums">
+                    {actionTarget.player.tokensAtTable.toLocaleString("en-IN")} chips
+                    {(() => {
+                      const q = Number.isInteger(Number(quantity)) && Number(quantity) > 0 ? Number(quantity) : 0;
+                      if (!q) return null;
+                      if (actionTarget.kind === "MOVE_TO_TABLE") {
+                        return (
+                          <span className="block text-[10px] font-semibold text-amber-700">
+                            → {(actionTarget.player.tokensAtTable + q).toLocaleString("en-IN")} after
+                          </span>
+                        );
+                      }
+                      if (actionTarget.kind === "CHIPS_RECEIVED") {
+                        return (
+                          <span className="block text-[10px] font-semibold text-amber-700">
+                            → {Math.max(0, actionTarget.player.tokensAtTable - q).toLocaleString("en-IN")} after
+                          </span>
+                        );
+                      }
+                      if (source === "TABLE" && ["CHIPS_USED", "CHIPS_RETURNED", "TRANSFER"].includes(actionTarget.kind)) {
+                        return (
+                          <span className="block text-[10px] font-semibold text-orange-700">
+                            → {Math.max(0, actionTarget.player.tokensAtTable - q).toLocaleString("en-IN")} after
+                          </span>
+                        );
+                      }
+                      return null;
+                    })()}
+                  </p>
                 </div>
               </div>
 
@@ -759,7 +1091,11 @@ export function DealerTokensSection() {
 
               <div className="space-y-1.5">
                 <label className="block text-xs font-semibold text-[#111827]">
-                  Chip Token Quantity (1 chip = ₹100)
+                  Chip Quantity (1 chip = ₹100
+                  {Number.isInteger(Number(quantity)) && Number(quantity) > 0
+                    ? ` · Value: ₹${(Number(quantity) * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}`
+                    : ""}
+                  )
                 </label>
                 <div className="grid grid-cols-4 gap-1.5">
                   {[5, 10, 25, 50].map((preset) => (
@@ -819,3 +1155,5 @@ export function DealerTokensSection() {
     </div>
   );
 }
+
+export { CashierFloorTokensSection as DealerTokensSection };

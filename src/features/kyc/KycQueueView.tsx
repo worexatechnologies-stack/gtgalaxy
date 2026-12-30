@@ -69,7 +69,7 @@ export function KycQueueView() {
   if (!canViewKyc) return <div className="rounded-2xl border border-[#E5E7EB] bg-white p-8 text-center text-sm text-[#4B5563]">Super Admin or Receptionist access is required to inspect member KYC status.</div>;
 
   return <div className="space-y-6">
-    <PageHeader title="KYC Verification" description="Review member identity details and documents before granting club access." breadcrumbs={[{ label: "Front Desk & Floor" }, { label: "KYC Verification" }]} badge={<StatusBadge label={`${pending} awaiting review`} variant={pending ? "gold" : "success"} />} actions={<Button variant="outline" size="sm" disabled={refreshing} isLoading={refreshing} leftIcon={<RefreshCw className="h-3.5 w-3.5" />} onClick={() => void refresh()}>Refresh</Button>} />
+    <PageHeader title="KYC Verification" description="Reception reviews and approves member identity submissions." breadcrumbs={[{ label: "Front Desk & Floor" }, { label: "KYC Verification" }]} badge={<StatusBadge label={`${pending} awaiting review`} variant={pending ? "gold" : "success"} />} actions={<Button variant="outline" size="sm" disabled={refreshing} isLoading={refreshing} leftIcon={<RefreshCw className="h-3.5 w-3.5" />} onClick={() => void refresh()}>Refresh</Button>} />
 
     <section aria-label="Verification summary" className="grid grid-cols-2 gap-3 sm:grid-cols-3">
       <SummaryCard title="Needs review" value={pending} subtitle={pending > 0 ? "Action required now" : "All caught up"} icon={<Clock3 className="h-4 w-4" />} accent="gold" loading={loading} className={pending > 0 ? "border-[#C9687A] bg-[#F8FAFC]" : ""} />
@@ -80,7 +80,7 @@ export function KycQueueView() {
     <section className="overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-sm">
       <div className="border-b border-[#E5E7EB] p-4 sm:p-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div><h2 className="font-semibold text-[#111827]">Member applications</h2><p className="mt-1 text-sm text-[#4B5563]">Open a submission to inspect documents and record a decision.</p></div>
+          <div><h2 className="font-semibold text-[#111827]">Member applications</h2><p className="mt-1 text-sm text-[#4B5563]">{user?.role === "RECEPTIONIST" ? "Open a submission to inspect documents and approve or decline." : "View submitted documents, approval status, and updates made by Reception."}</p></div>
           <Input value={search} onChange={(event) => setSearch(event.target.value)} leftIcon={<Search className="h-4 w-4" />} placeholder="Search name, mobile, email, or PAN" aria-label="Search KYC applications" containerClassName="w-full lg:max-w-sm" />
         </div>
         <div className="mt-4 flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Filter applications">
@@ -88,7 +88,7 @@ export function KycQueueView() {
         </div>
       </div>
       <div className="divide-y divide-[#E5E7EB]">
-        {loading ? <QueueSkeleton /> : filtered.length ? filtered.map((application) => <ApplicationRow key={application.id} application={application} canReview={user?.role === "SUPER_ADMIN"} />) : <div className="px-5 py-14 text-center"><div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FDF2F4] text-[#A84D5F]"><FileSearch className="h-5 w-5" /></div><p className="mt-3 text-sm font-semibold text-[#111827]">{applications.length ? "No applications match this filter" : "No member applications yet"}</p><p className="mt-1 text-sm text-[#4B5563]">{applications.length ? "Try another status or search term." : "New member submissions will appear here automatically."}</p></div>}
+        {loading ? <QueueSkeleton /> : filtered.length ? filtered.map((application) => <ApplicationRow key={application.id} application={application} canReview={user?.role === "RECEPTIONIST"} />) : <div className="px-5 py-14 text-center"><div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FDF2F4] text-[#A84D5F]"><FileSearch className="h-5 w-5" /></div><p className="mt-3 text-sm font-semibold text-[#111827]">{applications.length ? "No applications match this filter" : "No member applications yet"}</p><p className="mt-1 text-sm text-[#4B5563]">{applications.length ? "Try another status or search term." : "New member submissions will appear here automatically."}</p></div>}
       </div>
     </section>
   </div>;
@@ -98,10 +98,10 @@ function ApplicationRow({ application, canReview }: { application: MemberKycAppl
   const docs = Object.entries(application.documents ?? {}) as [KycDocumentField, NonNullable<MemberKycApplication["documents"]>[KycDocumentField]][];
   const status = application.status === "APPROVED" ? { label: "Approved", variant: "success" as const } : application.status === "REJECTED" ? { label: "Declined", variant: "danger" as const } : { label: "Needs review", variant: "gold" as const };
   return <article className="flex flex-col gap-4 p-4 sm:p-5 xl:flex-row xl:items-center xl:justify-between">
-    <div className="flex min-w-0 items-start gap-3"><ViewProfilePhotoButton src={application.profilePhotoUrl} name={application.fullName} size="lg" rounded="xl" /><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold text-[#111827]">{application.fullName}</h3><StatusBadge label={status.label} variant={status.variant} /></div><p className="mt-1 break-all text-sm text-[#4B5563]">{application.email}</p><p className="mt-1 text-sm text-[#4B5563]">+91 {application.mobileNumber}</p></div></div>
+    <div className="flex min-w-0 items-start gap-3"><ViewProfilePhotoButton src={application.profilePhotoUrl} name={application.fullName} size="lg" rounded="xl" /><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold text-[#111827]">{application.fullName}</h3><StatusBadge label={status.label} variant={status.variant} /></div><p className="mt-1 break-all text-sm text-[#4B5563]">{application.email}</p><p className="mt-1 text-sm text-[#4B5563]">+91 {application.mobileNumber}</p>{application.reviewedAt && <p className="mt-1 text-xs font-medium text-[#A84D5F]">{application.status === "APPROVED" ? "Approved" : "Declined"}{application.reviewedByName ? ` by ${application.reviewedByName}` : ""} · {formatDate(application.reviewedAt)}</p>}</div></div>
     <div className="grid grid-cols-2 gap-3 rounded-xl bg-[#FDF2F4]/55 p-3 text-sm xl:min-w-[290px]"><div><p className="text-[11px] font-semibold uppercase tracking-wide text-[#4B5563]">PAN</p><p className="mt-1 break-all font-mono font-medium text-[#111827]">{application.panNumber || "Not provided"}</p></div><div><p className="text-[11px] font-semibold uppercase tracking-wide text-[#4B5563]">Submitted</p><p className="mt-1 text-[#111827]">{formatDate(application.submittedAt)}</p></div></div>
     <div className="min-w-0 flex-1 xl:max-w-sm"><p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[#4B5563]">Documents ({docs.length})</p>{docs.length ? <div className="flex flex-wrap gap-2">{docs.map(([field]) => <span key={field} className="rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 py-1.5 text-xs font-medium text-[#111827]">{DOCUMENT_LABELS[field]}</span>)}</div> : <span className="text-sm text-[#4B5563]">No files attached</span>}</div>
-    {canReview ? <Link href={`/kyc/${application.id}`} className="shrink-0"><Button className="w-full sm:w-auto" variant="primary" size="sm">Open review</Button></Link> : <StatusBadge label="View Only" variant="neutral" className="shrink-0" />}
+    {canReview ? <Link href={`/kyc/${application.id}`} className="shrink-0"><Button className="w-full sm:w-auto" variant="primary" size="sm">Open review</Button></Link> : <Link href={`/kyc/${application.id}`} className="shrink-0"><Button className="w-full sm:w-auto" variant="outline" size="sm">View details</Button></Link>}
   </article>;
 }
 

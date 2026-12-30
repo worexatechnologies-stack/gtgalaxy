@@ -1,8 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
-import { LogOut, Menu, PanelLeft } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { EyeOff, LogOut, Menu, PanelLeft } from "lucide-react";
 import { toast } from "sonner";
 import { useAuthStore, useLayoutStore } from "@/store";
 import { Breadcrumbs } from "./Breadcrumbs";
@@ -15,6 +15,7 @@ function subscribeRealtime(callback: () => void) {
 }
 
 export function Topbar() {
+  const pathname = usePathname();
   const router = useRouter();
   const logout = useAuthStore((s) => s.logout);
   const realtimeConnected = React.useSyncExternalStore(
@@ -24,6 +25,10 @@ export function Topbar() {
   );
   const toggleSidebar = useLayoutStore((s) => s.toggleSidebar);
   const setMobileSidebarOpen = useLayoutStore((s) => s.setMobileSidebarOpen);
+  const setLeaderboardDisplayMode = useLayoutStore(
+    (s) => s.setLeaderboardDisplayMode
+  );
+  const isLeaderboardPage = pathname === "/leaderboard";
 
   const handleQuickSignOut = async () => {
     const result = await logout();
@@ -77,6 +82,19 @@ export function Topbar() {
           />
           {realtimeConnected ? "Live" : "Syncing"}
         </span>
+
+        {isLeaderboardPage && (
+          <button
+            type="button"
+            onClick={() => setLeaderboardDisplayMode(true)}
+            title="Hide header & sidebar for public TV display"
+            aria-label="Hide header for public display"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#F0B8C2] bg-[#FDF2F4] px-2.5 text-xs font-semibold text-[#A84D5F] transition-colors hover:bg-[#C9687A] hover:text-white sm:px-3 cursor-pointer"
+          >
+            <EyeOff className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Hide Header</span>
+          </button>
+        )}
 
         <NotificationMenu />
         <UserMenu />

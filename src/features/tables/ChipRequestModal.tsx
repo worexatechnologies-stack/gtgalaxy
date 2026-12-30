@@ -14,7 +14,7 @@ import { formatINR } from "@/utils";
 
 const chipRequestSchema = z.object({
   denomination: z.coerce.number().refine(
-    (v) => [100, 500, 1000, 5000].includes(v),
+    (v) => [50, 100, 500, 1000, 5000, 25000].includes(v),
     "Choose a valid denomination"
   ),
   quantity: z.coerce

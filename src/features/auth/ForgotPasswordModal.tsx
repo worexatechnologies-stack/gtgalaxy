@@ -113,12 +113,14 @@ export function ForgotPasswordModal({
             <p>Use the club email assigned to your staff account.</p>
           </div>
           <Input
-            label="Club email"
+            label="Club email or login ID"
             required
-            type="email"
+            type="text"
             autoComplete="email"
+            autoCapitalize="none"
+            spellCheck={false}
             leftIcon={<Mail className="h-4 w-4" />}
-            placeholder="name@yourclub.com"
+            placeholder="e.g. gr@gtgalaxy.com"
             error={errors.identifier?.message}
             {...register("identifier")}
           />

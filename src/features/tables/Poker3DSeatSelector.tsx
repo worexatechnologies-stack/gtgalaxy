@@ -1351,14 +1351,14 @@ export function Poker3DSeatSelector({
               hoveredInfo.status === "MINE" ||
               hoveredInfo.status === "BOOKED_PENDING" ||
               hoveredInfo.status === "MINE_PENDING") && (
-              <div className="mt-2 flex items-center gap-2 border-t border-[#e8dcc5] pt-2">
-                <ViewProfilePhotoButton src={hoveredInfo.bookedByPhotoUrl} name={hoveredInfo.bookedByName || "Club member"} size="sm" rounded="full" className="h-7 w-7 border border-[#d8b66f]" />
+              <div className="mt-2 flex items-center gap-2 border-t border-[#E5E7EB] pt-2">
+                <ViewProfilePhotoButton src={hoveredInfo.bookedByPhotoUrl} name={hoveredInfo.bookedByName || "Club member"} size="sm" rounded="full" className="h-7 w-7 border border-[#F0B8C2]" />
                 <div className="min-w-0">
                   <p className="truncate text-[11px] font-bold text-[#A84D5F]">
                     {hoveredInfo.bookedByName || "Club member"}
                   </p>
-                  <p className="truncate text-[10px] text-[#786a59]">
-                    Click to view details
+                  <p className="truncate text-[10px] text-[#6B7280]">
+                    {canViewFullProfile ? "Click to view details" : "Tap to view profile"}
                   </p>
                 </div>
               </div>
@@ -1370,72 +1370,78 @@ export function Poker3DSeatSelector({
       {/* Member Profile Modal for Booked Chairs */}
       {memberProfile && (
         <div
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-[#15241f]/55 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-[#111827]/50 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
           aria-label={`${memberProfile.name} member profile`}
           onClick={() => setMemberProfile(null)}
         >
           <div
-            className="relative w-full max-w-sm overflow-hidden rounded-3xl border border-[#d8b66f] bg-[#fffaf0] shadow-[0_28px_90px_-25px_rgba(11,27,21,0.7)]"
+            className="relative w-full max-w-sm overflow-hidden rounded-3xl border border-[#F6D8DD] bg-white shadow-[0_28px_90px_-25px_rgba(15,23,42,0.55)]"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="h-24 bg-gradient-to-br from-[#9A4052] via-[#285542] to-[#bd9148]" />
+            <div className="h-24 bg-gradient-to-br from-[#C9687A] via-[#A84D5F] to-[#8F3D4E]" />
             <button
               type="button"
               aria-label="Close member profile"
               onClick={() => setMemberProfile(null)}
-              className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-[#fffaf0]/90 text-[#A84D5F] shadow-md transition hover:rotate-90 hover:bg-white cursor-pointer"
+              className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-white/95 text-[#A84D5F] shadow-md transition hover:rotate-90 hover:bg-white cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
             <div className="px-6 pb-6">
               <div className="-mt-12 flex items-end justify-between">
-                <ViewProfilePhotoButton src={memberProfile.photoUrl} name={memberProfile.name} size="xl" rounded="full" className="h-[88px] w-[88px] border-4 border-[#fffaf0] shadow-lg" />
+                <ViewProfilePhotoButton src={memberProfile.photoUrl} name={memberProfile.name} size="xl" rounded="full" className="h-[88px] w-[88px] border-4 border-white shadow-lg" />
                 <span className="mb-2 rounded-full bg-[#dc2626] px-3 py-1 text-[10px] font-extrabold tracking-wider text-white">
                   SEAT BOOKED
                 </span>
               </div>
-              <p className="mt-4 text-[10px] font-bold uppercase tracking-[0.2em] text-[#96733c]">
-                GT Galaxy member
+              <p className="mt-4 text-[10px] font-bold uppercase tracking-[0.2em] text-[#A84D5F]">
+                GT Galaxy Member
               </p>
-              <h2 className="mt-1 text-2xl font-bold tracking-tight text-[#A84D5F]">
+              <h2 className="mt-1 text-2xl font-bold tracking-tight text-[#111827]">
                 {memberProfile.name}
               </h2>
-              <div className="mt-5 grid grid-cols-2 gap-2 rounded-2xl border border-[#e8dcc5] bg-white/75 p-3 text-sm">
-                <span className="text-[#817766]">Table</span>
-                <span className="text-right font-semibold text-[#A84D5F]">
-                  {memberProfile.tableName}
-                </span>
-                <span className="border-t border-[#eee5d5] pt-2 text-[#817766]">
-                  Seat
-                </span>
-                <span className="border-t border-[#eee5d5] pt-2 text-right font-semibold text-[#A84D5F]">
-                  {memberProfile.chairLabel}
-                </span>
-                <span className="border-t border-[#eee5d5] pt-2 text-[#817766]">
-                  Phone
-                </span>
-                <span className="border-t border-[#eee5d5] pt-2 text-right font-semibold text-[#A84D5F]">
-                  {memberProfile.phone ? (
-                    <a
-                      href={`tel:+91${memberProfile.phone}`}
-                      className="hover:underline"
-                    >
-                      +91 {memberProfile.phone}
-                    </a>
-                  ) : (
-                    "Not provided"
-                  )}
-                </span>
-              </div>
-              {canViewFullProfile && (
-                <Link
-                  href={`/players/${encodeURIComponent(memberProfile.userId)}`}
-                  className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-[#A84D5F] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#9A4052]"
-                >
-                  View full profile
-                </Link>
+              {canViewFullProfile ? (
+                <>
+                  <div className="mt-5 grid grid-cols-2 gap-2 rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] p-3 text-sm">
+                    <span className="text-[#4B5563]">Table</span>
+                    <span className="text-right font-semibold text-[#111827]">
+                      {memberProfile.tableName}
+                    </span>
+                    <span className="border-t border-[#E5E7EB] pt-2 text-[#4B5563]">
+                      Seat
+                    </span>
+                    <span className="border-t border-[#E5E7EB] pt-2 text-right font-semibold text-[#111827]">
+                      {memberProfile.chairLabel}
+                    </span>
+                    <span className="border-t border-[#E5E7EB] pt-2 text-[#4B5563]">
+                      Phone
+                    </span>
+                    <span className="border-t border-[#E5E7EB] pt-2 text-right font-semibold text-[#A84D5F]">
+                      {memberProfile.phone ? (
+                        <a
+                          href={`tel:+91${memberProfile.phone}`}
+                          className="hover:underline"
+                        >
+                          +91 {memberProfile.phone}
+                        </a>
+                      ) : (
+                        "Not provided"
+                      )}
+                    </span>
+                  </div>
+                  <Link
+                    href={`/players/${encodeURIComponent(memberProfile.userId)}`}
+                    className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-[#C9687A] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#A84D5F]"
+                  >
+                    View full profile
+                  </Link>
+                </>
+              ) : (
+                <p className="mt-3 text-xs font-medium text-[#6B7280]">
+                  {memberProfile.tableName} · {memberProfile.chairLabel}
+                </p>
               )}
             </div>
           </div>

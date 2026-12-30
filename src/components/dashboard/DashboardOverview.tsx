@@ -191,7 +191,7 @@ export function DashboardOverview() {
     },
     {
       key: "dealerName",
-      header: "Dealer",
+      header: "Cashier / GR",
       render: (row) => (
         <span className="text-xs text-[#111827]">{row.dealerName}</span>
       ),
@@ -225,7 +225,7 @@ export function DashboardOverview() {
     <div className="space-y-6">
       <PageHeader
         title="Executive Club Operations Dashboard"
-        description="Live Super Admin analytics synchronized across Players, KYC, Club Entry, Lounge, Tables, Chips, Cashier, Dealer, and Settlements."
+        description="Live Super Admin analytics synchronized across Players, KYC, Club Entry, Lounge, Tables, Chips, Cashier, Game Runner (GR), and Settlements."
         breadcrumbs={[{ label: "Overview" }, { label: "Dashboard" }]}
         badge={<StatusBadge label="All Modules Synced" variant="gold" />}
         actions={
@@ -266,7 +266,7 @@ export function DashboardOverview() {
         <SummaryCard
           title="Active Sessions"
           value={analytics.activeSessions}
-          subtitle="Tracked by table dealers"
+          subtitle="Tracked by Cashier & GR"
           icon={<Spade className="h-4.5 w-4.5" />}
         />
         <SummaryCard

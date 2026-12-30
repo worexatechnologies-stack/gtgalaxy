@@ -301,7 +301,7 @@ export function PlayersListingView() {
     {
       key: "actions",
       header: "Actions",
-      width: user?.role === "SUPER_ADMIN" ? "190px" : "96px",
+      width: "96px",
       align: "right",
       render: (row) => (
         <div className="flex justify-end gap-2">
@@ -317,19 +317,6 @@ export function PlayersListingView() {
               Open
             </Button>
           </Link>
-          {user?.role === "SUPER_ADMIN" && (
-            <Button
-              variant="danger"
-              size="sm"
-              leftIcon={<Trash2 className="h-3.5 w-3.5" />}
-              onClick={(event) => {
-                event.stopPropagation();
-                setPendingDelete(row);
-              }}
-            >
-              Delete
-            </Button>
-          )}
         </div>
       ),
     },
@@ -352,17 +339,7 @@ export function PlayersListingView() {
         badge={
           <StatusBadge label={`${players.length} Members`} variant="gold" />
         }
-        actions={
-          user?.role === "SUPER_ADMIN" ? (
-            <Button
-              variant="primary"
-              leftIcon={<UserPlus className="h-4 w-4" />}
-              onClick={() => setAddMemberOpen(true)}
-            >
-              Add member
-            </Button>
-          ) : undefined
-        }
+        actions={undefined}
       />
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">

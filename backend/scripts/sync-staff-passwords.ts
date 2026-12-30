@@ -18,11 +18,11 @@ const accounts = [
     shift: "Front Desk & Check-In",
   },
   {
-    email: "gtgalaxy@dealer",
-    employeeId: "DLR-001",
-    fullName: "Club Dealer",
-    role: "DEALER" as const,
-    shift: "Table Games",
+    email: "gtgalaxy@cashier",
+    employeeId: "CSH-001",
+    fullName: "Club Cashier",
+    role: "CASHIER" as const,
+    shift: "Cage & Table Chips",
   },
   {
     email: "gtgalaxy@leaderboard",

@@ -6,7 +6,9 @@ export interface MenuItem {
   price: number;
   image_url?: string | null;
   is_available: boolean;
+  currently_available?: boolean;
   created_at: string;
+  updated_at?: string;
 }
 
 export interface OrderItem {
@@ -62,6 +64,9 @@ export interface KitchenPrepSummaryItem {
 export interface KitchenOrdersResponse {
   orders: MemberOrder[];
   menuItems: MenuItem[];
+  menuVersion?: string;
+  menuUpdatedAt?: string | null;
+  menuAvailableCount?: number;
   total: number;
   page: number;
   limit: number;

@@ -1,17 +1,20 @@
 import { z } from "zod";
 
+const EMAIL_OR_STAFF_ID =
+  /^(?:[^\s@]+@[^\s@]+|[A-Za-z]{2,10}-\d{1,6})$/;
+
 export const loginSchema = z.object({
   identifier: z
     .string()
     .trim()
-    .min(3, "Enter a valid email or login ID")
+    .min(3, "Enter a valid email or employee ID")
     .refine(
-      (value) => /^[^\s@]+@[^\s@]+$/.test(value),
-      "Enter a valid email or login ID"
+      (value) => EMAIL_OR_STAFF_ID.test(value),
+      "Enter a valid email (e.g. gr@gtgalaxy.com) or employee ID (e.g. GR-001)"
     ),
   password: z
     .string()
-    .min(3, "Enter your password"),
+    .min(1, "Enter your password"),
 });
 
 export type LoginFormValues = z.infer<typeof loginSchema>;
@@ -20,7 +23,10 @@ export const forgotPasswordSchema = z.object({
   identifier: z
     .string()
     .trim()
-    .email("Enter a valid email address"),
+    .refine(
+      (value) => /^[^\s@]+@[^\s@]+$/.test(value),
+      "Enter a valid staff login email"
+    ),
 });
 
 export type ForgotPasswordValues = z.infer<typeof forgotPasswordSchema>;

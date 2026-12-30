@@ -3,6 +3,7 @@ export type UserRole =
   | "RECEPTIONIST"
   | "DEALER"
   | "CHIP_RUNNER"
+  | "GAME_RUNNER"
   | "CASHIER"
   | "KITCHEN_STAFF"
   | "LEADERBOARD";
@@ -28,6 +29,7 @@ export interface MemberKycApplication {
   submittedAt: string;
   reviewedAt?: string;
   reviewedBy?: string;
+  reviewedByName?: string;
 }
 
 export type KycDocumentField =

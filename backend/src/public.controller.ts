@@ -1,6 +1,7 @@
-import { Controller, Get, Header, NotFoundException, Param, StreamableFile } from "@nestjs/common";
+import { Controller, Get, Header, NotFoundException, Param, Query, StreamableFile } from "@nestjs/common";
 import { ensureFloorPlanSeeded } from "./floor-plan";
 import { CacheService } from "./cache.service";
+import { persistMenuSnapshot, type PublicMenuItemPayload } from "./menu-version";
 import { PrismaService } from "./prisma.service";
 
 export const BRANDING_CACHE_KEY = "public:branding";
@@ -21,43 +22,102 @@ export class PublicController {
 
   @Get("menu")
   @Header("Cache-Control", "no-store")
-  async getPublicMenu() {
-    const cached = await this.cache.get<{ menu: unknown[] }>(PUBLIC_MENU_CACHE_KEY);
-    if (cached) return cached;
+  async getPublicMenu(@Query("v") rawVersion?: string) {
+    const requestedVersion = (rawVersion ?? "").trim();
+    const safeVersion =
+      requestedVersion && /^[a-zA-Z0-9_-]{1,32}$/.test(requestedVersion)
+        ? requestedVersion
+        : "";
 
-    const rows = await this.prisma.menuItem.findMany({
-      where: { isAvailable: true },
-      select: {
-        id: true,
-        name: true,
-        description: true,
-        category: true,
-        imageUrl: true,
-        isAvailable: true,
-        createdAt: true,
-      },
-      orderBy: [{ category: "asc" }, { name: "asc" }],
-    });
+    const loadLivePayload = async () => {
+      const cached = await this.cache.get<{
+        menu: PublicMenuItemPayload[];
+        menuVersion: string;
+        menuUpdatedAt: string | null;
+        itemCount: number;
+      }>(PUBLIC_MENU_CACHE_KEY);
+      if (cached && typeof cached.menuVersion === "string") return cached;
 
-    const payload = {
-      menu: rows.map((item) => ({
-        id: item.id,
-        name: item.name,
-        description: item.description,
-        category: item.category,
-        price: 0,
-        image_url: item.imageUrl
-          ? `/api/public/menu/${item.id}/photo?v=${encodeURIComponent(
-              item.imageUrl.split("v=")[1] || "1"
-            )}`
-          : null,
-        is_available: item.isAvailable,
-        created_at: item.createdAt.toISOString(),
-      })),
+      const rows = await this.prisma.menuItem.findMany({
+        where: { isAvailable: true },
+        select: {
+          id: true,
+          name: true,
+          description: true,
+          category: true,
+          imageUrl: true,
+          isAvailable: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+        orderBy: [{ category: "asc" }, { name: "asc" }],
+      });
+
+      const { meta, items } = await persistMenuSnapshot(this.prisma, rows);
+      const payload = {
+        menu: items,
+        ...meta,
+      };
+      await this.cache.set(PUBLIC_MENU_CACHE_KEY, payload, 60);
+      return payload;
     };
 
-    await this.cache.set(PUBLIC_MENU_CACHE_KEY, payload, 60);
-    return payload;
+    const livePayload = await loadLivePayload();
+
+    // Ensure the current live version is always snapshotted even if served from Redis
+    if (!safeVersion) {
+      return {
+        ...livePayload,
+        isSnapshot: false,
+        isOutdated: false,
+        snapshotMissing: false,
+        latestMenuVersion: livePayload.menuVersion,
+      };
+    }
+
+    if (safeVersion === livePayload.menuVersion) {
+      return {
+        ...livePayload,
+        isSnapshot: true,
+        isOutdated: false,
+        snapshotMissing: false,
+        latestMenuVersion: livePayload.menuVersion,
+      };
+    }
+
+    const snapshot = await this.prisma.menuSnapshot.findUnique({
+      where: { version: safeVersion },
+    });
+
+    if (!snapshot) {
+      return {
+        ...livePayload,
+        isSnapshot: false,
+        isOutdated: true,
+        snapshotMissing: true,
+        requestedVersion: safeVersion,
+        latestMenuVersion: livePayload.menuVersion,
+      };
+    }
+
+    const snapshotItems = Array.isArray(snapshot.items)
+      ? (snapshot.items as PublicMenuItemPayload[])
+      : [];
+    const liveIds = new Set(livePayload.menu.map((item) => item.id));
+
+    return {
+      menu: snapshotItems.map((item) => ({
+        ...item,
+        currently_available: liveIds.has(item.id),
+      })),
+      menuVersion: snapshot.version,
+      menuUpdatedAt: snapshot.createdAt.toISOString(),
+      itemCount: snapshot.itemCount,
+      isSnapshot: true,
+      isOutdated: true,
+      snapshotMissing: false,
+      latestMenuVersion: livePayload.menuVersion,
+    };
   }
 
   @Get("menu/:id/photo")

@@ -132,7 +132,14 @@ function nextSettlementId(list: PlayerSettlementRecord[]): string {
 }
 
 function sumCounts(counts: DenominationCounts): number {
-  return counts[100] + counts[500] + counts[1000] + counts[5000];
+  return (
+    (counts[50] ?? 0) +
+    (counts[100] ?? 0) +
+    (counts[500] ?? 0) +
+    (counts[1000] ?? 0) +
+    (counts[5000] ?? 0) +
+    (counts[25000] ?? 0)
+  );
 }
 
 export const useSettlementsStore = create<SettlementsState>()((set, get) => ({
@@ -181,7 +188,7 @@ export const useSettlementsStore = create<SettlementsState>()((set, get) => ({
           additionalChipTransactionsCount:
             input.additionalChipTransactionsCount,
           returnedChipCountTotal: 0,
-          returnedCounts: { 100: 0, 500: 0, 1000: 0, 5000: 0 },
+          returnedCounts: { 50: 0, 100: 0, 500: 0, 1000: 0, 5000: 0, 25000: 0 },
           finalChipValue: 0,
           status: initialStatus,
           createdAt: timestamp,

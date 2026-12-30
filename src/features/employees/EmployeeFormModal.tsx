@@ -10,26 +10,39 @@ export interface StaffAccountRecord {
   fullName: string;
   email: string;
   phone: string;
-  role: "SUPER_ADMIN" | "RECEPTIONIST" | "KITCHEN_STAFF" | "LEADERBOARD" | "DEALER";
+  role:
+    | "SUPER_ADMIN"
+    | "RECEPTIONIST"
+    | "KITCHEN_STAFF"
+    | "LEADERBOARD"
+    | "CASHIER"
+    | "GAME_RUNNER";
   employeeId: string;
   shift: string;
   createdAt: string;
   updatedAt: string;
 }
 
-type ManagedRole = "RECEPTIONIST" | "KITCHEN_STAFF" | "LEADERBOARD" | "DEALER";
+type ManagedRole =
+  | "RECEPTIONIST"
+  | "KITCHEN_STAFF"
+  | "CASHIER"
+  | "GAME_RUNNER"
+  | "LEADERBOARD";
 
 function defaultShiftForRole(role: ManagedRole) {
   if (role === "KITCHEN_STAFF") return "Kitchen Service";
   if (role === "LEADERBOARD") return "Rankings";
-  if (role === "DEALER") return "Table Games";
+  if (role === "CASHIER") return "Cage & Table Chips";
+  if (role === "GAME_RUNNER") return "Table & Chip Runner";
   return "Front Desk & Check-In";
 }
 
 function roleLabelFor(role: ManagedRole) {
   if (role === "KITCHEN_STAFF") return "Kitchen";
   if (role === "LEADERBOARD") return "Leaderboard";
-  if (role === "DEALER") return "Dealer";
+  if (role === "CASHIER") return "Cashier";
+  if (role === "GAME_RUNNER") return "Game Runner (GR)";
   return "Reception";
 }
 
@@ -48,9 +61,11 @@ function StaffAccountFormBody({
       ? "KITCHEN_STAFF"
       : editingEmployee?.role === "LEADERBOARD"
         ? "LEADERBOARD"
-        : editingEmployee?.role === "DEALER"
-          ? "DEALER"
-          : "RECEPTIONIST";
+        : editingEmployee?.role === "CASHIER"
+          ? "CASHIER"
+          : editingEmployee?.role === "GAME_RUNNER"
+            ? "GAME_RUNNER"
+            : "RECEPTIONIST";
   const [role, setRole] = React.useState<ManagedRole>(initialRole);
   const [fullName, setFullName] = React.useState(
     editingEmployee?.fullName ?? ""
@@ -139,7 +154,7 @@ function StaffAccountFormBody({
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+    <form onSubmit={handleSubmit} className="space-y-4" noValidate autoComplete="off">
       {error && (
         <div
           role="alert"
@@ -158,7 +173,8 @@ function StaffAccountFormBody({
           options={[
             { value: "RECEPTIONIST", label: "Reception" },
             { value: "KITCHEN_STAFF", label: "Kitchen Staff" },
-            { value: "DEALER", label: "Dealer" },
+            { value: "CASHIER", label: "Cashier" },
+            { value: "GAME_RUNNER", label: "Game Runner (GR)" },
             { value: "LEADERBOARD", label: "Leaderboard" },
           ]}
         />
@@ -170,9 +186,11 @@ function StaffAccountFormBody({
               ? "e.g. Front Desk"
               : role === "LEADERBOARD"
                 ? "e.g. Leaderboard Display"
-                : role === "DEALER"
-                  ? "e.g. Club Dealer"
-                  : "e.g. Main Kitchen"
+                : role === "CASHIER"
+                  ? "e.g. Club Cashier"
+                  : role === "GAME_RUNNER"
+                    ? "e.g. Floor Game Runner"
+                    : "e.g. Main Kitchen"
           }
           value={fullName}
           onChange={(e) => setFullName(e.target.value)}
@@ -189,10 +207,14 @@ function StaffAccountFormBody({
             ? "e.g. reception@gtgalaxy.com"
             : role === "LEADERBOARD"
               ? "e.g. gtgalaxy@leaderboard"
-              : role === "DEALER"
-                ? "e.g. gtgalaxy@dealer"
-                : "e.g. kitchen@gtgalaxy.com"
+              : role === "CASHIER"
+                ? "e.g. gtgalaxy@cashier"
+                : role === "GAME_RUNNER"
+                  ? "e.g. gr@gtgalaxy.com"
+                  : "e.g. kitchen@gtgalaxy.com"
         }
+        autoCapitalize="none"
+        spellCheck={false}
         value={email}
         onChange={(e) => setEmail(e.target.value)}
       />
@@ -209,6 +231,11 @@ function StaffAccountFormBody({
         }
         value={password}
         onChange={(e) => setPassword(e.target.value)}
+        helperText={
+          password.length > 0 && password !== password.trim()
+            ? "Note: Password starts or ends with a space — make sure that is intentional."
+            : undefined
+        }
         rightElement={
           <button
             type="button"
@@ -276,7 +303,7 @@ export function EmployeeFormModal({
       description={
         editingEmployee
           ? "Update email, role, shift, or set a new password."
-          : "Set a login email and password for Reception, Kitchen, or Leaderboard access at /login."
+          : "Set a login email and password for Reception, Kitchen, Cashier, Game Runner (GR), or Leaderboard access at /login."
       }
       size="md"
     >

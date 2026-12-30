@@ -3,12 +3,13 @@
 import * as React from "react";
 import {
   ChefHat,
+  Coins,
   Edit3,
+  Footprints,
   KeyRound,
   RefreshCw,
   Search,
   ShieldCheck,
-  Spade,
   Trophy,
   Trash2,
   UserCheck,
@@ -43,7 +44,8 @@ const STAFF_ROLE_LABELS: Record<
   SUPER_ADMIN: { label: "Super Admin", variant: "gold" },
   RECEPTIONIST: { label: "Reception", variant: "success" },
   KITCHEN_STAFF: { label: "Kitchen Staff", variant: "neutral" },
-  DEALER: { label: "Dealer", variant: "success" },
+  CASHIER: { label: "Cashier", variant: "success" },
+  GAME_RUNNER: { label: "Game Runner (GR)", variant: "info" },
   LEADERBOARD: { label: "Leaderboard", variant: "info" },
 };
 
@@ -57,7 +59,13 @@ export function EmployeesView() {
   const [refreshing, setRefreshing] = React.useState(false);
   const [search, setSearch] = React.useState("");
   const [roleFilter, setRoleFilter] = React.useState<
-    "ALL" | "RECEPTIONIST" | "KITCHEN_STAFF" | "DEALER" | "LEADERBOARD" | "SUPER_ADMIN"
+    | "ALL"
+    | "RECEPTIONIST"
+    | "KITCHEN_STAFF"
+    | "CASHIER"
+    | "GAME_RUNNER"
+    | "LEADERBOARD"
+    | "SUPER_ADMIN"
   >("ALL");
 
   const [formOpen, setFormOpen] = React.useState(false);
@@ -144,13 +152,15 @@ export function EmployeesView() {
   const stats = React.useMemo(() => {
     const reception = staff.filter((s) => s.role === "RECEPTIONIST").length;
     const kitchen = staff.filter((s) => s.role === "KITCHEN_STAFF").length;
-    const dealer = staff.filter((s) => s.role === "DEALER").length;
+    const cashier = staff.filter((s) => s.role === "CASHIER").length;
+    const gameRunner = staff.filter((s) => s.role === "GAME_RUNNER").length;
     const leaderboard = staff.filter((s) => s.role === "LEADERBOARD").length;
     return {
       total: staff.length,
       reception,
       kitchen,
-      dealer,
+      cashier,
+      gameRunner,
       leaderboard,
     };
   }, [staff]);
@@ -275,7 +285,7 @@ export function EmployeesView() {
     return (
       <LoadingState
         title="Loading Staff Accounts"
-        description="Fetching Reception, Kitchen, and Leaderboard logins from PostgreSQL..."
+        description="Fetching Reception, Kitchen, Cashier, Game Runner (GR), and Leaderboard logins from PostgreSQL..."
       />
     );
   }
@@ -284,10 +294,10 @@ export function EmployeesView() {
     <div className="space-y-6 pb-8">
       <PageHeader
         title="Staff Accounts"
-        description="Create, update, reset passwords, and remove login emails for Reception, Kitchen, and Leaderboard accounts."
+        description="Create, update, reset passwords, and remove login emails for Reception, Kitchen, Cashier, Game Runner (GR), and Leaderboard accounts."
         badge={
           <StatusBadge
-            label={`${stats.reception + stats.kitchen + stats.dealer + stats.leaderboard} Managed Logins`}
+            label={`${stats.reception + stats.kitchen + stats.cashier + stats.gameRunner + stats.leaderboard} Managed Logins`}
             variant="gold"
           />
         }
@@ -317,32 +327,39 @@ export function EmployeesView() {
         }
       />
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
         <SummaryCard
           title="Total Staff Logins"
           value={stats.total}
-          subtitle="All club staff accounts"
+          subtitle="All staff accounts"
           icon={<Users className="h-4 w-4" />}
         />
         <SummaryCard
           title="Reception"
           value={stats.reception}
-          subtitle="Check-in & token allocation"
+          subtitle="Check-in & tokens"
           icon={<UserCheck className="h-4 w-4" />}
           accent="gold"
         />
         <SummaryCard
           title="Kitchen"
           value={stats.kitchen}
-          subtitle="Live orders & free menu"
+          subtitle="Orders & free menu"
           icon={<ChefHat className="h-4 w-4" />}
           accent="gold"
         />
         <SummaryCard
-          title="Dealers"
-          value={stats.dealer}
-          subtitle="Table token management"
-          icon={<Spade className="h-4 w-4" />}
+          title="Cashier"
+          value={stats.cashier}
+          subtitle="Chips & reconcile"
+          icon={<Coins className="h-4 w-4" />}
+          accent="gold"
+        />
+        <SummaryCard
+          title="Game Runner (GR)"
+          value={stats.gameRunner}
+          subtitle="Floor chip moves"
+          icon={<Footprints className="h-4 w-4" />}
           accent="gold"
         />
         <SummaryCard
@@ -378,17 +395,19 @@ export function EmployeesView() {
                     | "ALL"
                     | "RECEPTIONIST"
                     | "KITCHEN_STAFF"
-                    | "DEALER"
+                    | "CASHIER"
+                    | "GAME_RUNNER"
                     | "LEADERBOARD"
                     | "SUPER_ADMIN"
                 )
               }
-              containerClassName="w-44"
+              containerClassName="w-48"
               options={[
                 { value: "ALL", label: "All Roles" },
                 { value: "RECEPTIONIST", label: "Reception" },
                 { value: "KITCHEN_STAFF", label: "Kitchen Staff" },
-                { value: "DEALER", label: "Dealer" },
+                { value: "CASHIER", label: "Cashier" },
+                { value: "GAME_RUNNER", label: "Game Runner (GR)" },
                 { value: "LEADERBOARD", label: "Leaderboard" },
                 { value: "SUPER_ADMIN", label: "Super Admin" },
               ]}

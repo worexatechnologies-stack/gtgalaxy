@@ -1,0 +1,45 @@
+# Production overlay — run on a Linux VPS with:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# Provides automatic HTTPS (Let's Encrypt SSL) via Caddy, WebSocket wss:// support,
+# secure HttpOnly cookies, and NODE_ENV=production.
+
+services:
+  backend:
+    environment:
+      NODE_ENV: production
+      COOKIE_SECURE: "true"
+      DEMO_OTP_CODE: ""
+
+  frontend:
+    environment:
+      NODE_ENV: production
+      COOKIE_SECURE: "true"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?Set APP_DOMAIN in .env (e.g. club.gtgalaxy.in)}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -88,8 +88,9 @@ export function TablesManagementView() {
   const user = useAuthStore((s) => s.user);
   const hydrated = useAuthStore((s) => s.hasHydrated);
   const isSuperAdmin = user?.role === "SUPER_ADMIN";
-  const canManage =
-    isSuperAdmin || user?.role === "RECEPTIONIST";
+  const isReceptionist = user?.role === "RECEPTIONIST";
+  const canManage = isSuperAdmin || isReceptionist;
+  const canEditTables = isReceptionist;
 
   const [tables, setTables] = React.useState<ClubTableRow[]>([]);
   const [floorMap, setFloorMap] = React.useState<Record<string, FloorTable>>({});
@@ -503,12 +504,6 @@ export function TablesManagementView() {
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {isSuperAdmin && (
-              <Button variant="primary" size="sm" leftIcon={<UserPlus className="h-3.5 w-3.5" />} onClick={openStaffBooking}>
-                Book for member
-              </Button>
-            )}
-            {isSuperAdmin && <Button variant="primary" size="sm" leftIcon={<Plus className="h-3.5 w-3.5" />} onClick={openCreateTable}>Add table</Button>}
             <Button
               variant="outline"
               size="sm"
@@ -751,20 +746,18 @@ export function TablesManagementView() {
                     >
                       View Seats
                     </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={Boolean(togglingId || savingTable || deletingTable)}
-                      isLoading={isBusy}
-                      leftIcon={<Power className="h-3.5 w-3.5" />}
-                      onClick={() => void handleToggleTable(table)}
-                    >
-                      {table.active ? "Pause" : "Activate"}
-                    </Button>
-                    {isSuperAdmin && <>
-                      <Button variant="outline" size="sm" disabled={Boolean(togglingId || savingTable || deletingTable)} leftIcon={<Pencil className="h-3.5 w-3.5" />} onClick={() => openEditTable(table)}>Edit</Button>
-                      <Button variant="danger" size="sm" disabled={Boolean(togglingId || savingTable || deletingTable || tables.length <= 1)} leftIcon={<Trash2 className="h-3.5 w-3.5" />} title={tables.length <= 1 ? "Keep at least one table configured" : undefined} onClick={() => setDeleteTable(table)}>Delete</Button>
-                    </>}
+                    {canEditTables && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={Boolean(togglingId || savingTable || deletingTable)}
+                        isLoading={isBusy}
+                        leftIcon={<Power className="h-3.5 w-3.5" />}
+                        onClick={() => void handleToggleTable(table)}
+                      >
+                        {table.active ? "Pause" : "Activate"}
+                      </Button>
+                    )}
                   </div>
                 </CardContent>
               </Card>
@@ -902,7 +895,7 @@ export function TablesManagementView() {
                             }
                             variant={occupant?.checkedIn ? "success" : "gold"}
                           />
-                          {isSuperAdmin && occupant?.userId && previewFloorTable?.chairs.some((chair) => chair.label === label) && (
+                          {canEditTables && occupant?.userId && previewFloorTable?.chairs.some((chair) => chair.label === label) && (
                             <button
                               type="button"
                               onClick={() => {
@@ -1112,7 +1105,7 @@ export function TablesManagementView() {
               <Link href={`/players/${encodeURIComponent(memberProfile.userId)}`} className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-[#A84D5F] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#9A4052] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c99a4c]">
                 View full profile
               </Link>
-              {isSuperAdmin && (
+              {canEditTables && (
                 <div className="mt-2 grid grid-cols-1 gap-2">
                   <button
                     type="button"

@@ -3,6 +3,7 @@ import {
   Body,
   ConflictException,
   Controller,
+  Delete,
   Get,
   NotFoundException,
   Param,
@@ -20,6 +21,8 @@ import { memoryStorage } from "multer";
 import type { MemberOrder, OrderStatus } from "@prisma/client";
 import { AuthRequest, Roles, RolesGuard, SessionGuard } from "./security";
 import { CacheService } from "./cache.service";
+import { computeMenuVersion, persistMenuSnapshot } from "./menu-version";
+import { NotificationsService } from "./notifications.service";
 import { PrismaService } from "./prisma.service";
 import { RealtimeService } from "./realtime.service";
 
@@ -38,6 +41,7 @@ const MENU_PUBLIC_SELECT = {
   imageUrl: true,
   isAvailable: true,
   createdAt: true,
+  updatedAt: true,
 } as const;
 
 type SerializedOrderItem = {
@@ -84,7 +88,8 @@ export class OrdersController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly cache: CacheService,
-    private readonly realtime: RealtimeService
+    private readonly realtime: RealtimeService,
+    private readonly notifications: NotificationsService
   ) {}
 
   @Get("orders")
@@ -328,9 +333,14 @@ export class OrdersController {
       ? filtered.slice((page - 1) * limit, page * limit)
       : filtered.slice(0, 500);
 
+    const menuVersionMeta = computeMenuVersion(menuItems);
+
     return {
       orders: sliced.map((order) => this.serializeOrder(order)),
       menuItems: menuItems.map((item) => this.serializeMenu(item)),
+      menuVersion: menuVersionMeta.menuVersion,
+      menuUpdatedAt: menuVersionMeta.menuUpdatedAt,
+      menuAvailableCount: menuVersionMeta.itemCount,
       total,
       page,
       limit,
@@ -348,7 +358,7 @@ export class OrdersController {
   }
 
   @Patch("orders/bulk-status")
-  @Roles("KITCHEN_STAFF", "SUPER_ADMIN")
+  @Roles("KITCHEN_STAFF")
   async bulkUpdateOrderStatus(
     @Body() body: { ids?: string[]; status?: string },
     @Req() request: AuthRequest
@@ -366,6 +376,10 @@ export class OrdersController {
     }
     const previousStatus = ORDER_FLOW[nextIndex - 1];
     const now = new Date();
+    const eligibleOrders = await this.prisma.memberOrder.findMany({
+      where: { id: { in: ids }, status: previousStatus },
+      select: { id: true, userId: true, ticketNumber: true, tableLabel: true },
+    });
     const changed = await this.prisma.memberOrder.updateMany({
       where: { id: { in: ids }, status: previousStatus },
       data: {
@@ -379,6 +393,25 @@ export class OrdersController {
         `No selected orders were in ${previousStatus} status.`
       );
     }
+    if (eligibleOrders.length > 0) {
+      const stageMeta =
+        targetStatus === "PREPARING"
+          ? { title: "Order Preparing", verb: "Kitchen started preparing your order" }
+          : targetStatus === "SERVED"
+            ? { title: "Order Served", verb: "Your food & drinks are being served" }
+            : { title: "Order Completed", verb: "Order completed — enjoy your complimentary meal" };
+      await this.notifications.createMany(
+        eligibleOrders.map((entry) => ({
+          recipientUserId: entry.userId,
+          category: "ORDERS",
+          type: `ORDER_${targetStatus}`,
+          title: `${stageMeta.title} · #${entry.ticketNumber}`,
+          message: `${stageMeta.verb} for ${entry.tableLabel}.`,
+          href: "/menu",
+          orderId: entry.id,
+        }))
+      );
+    }
     await this.cache.del("reception:bookings");
     this.realtime.publish("orders.updated");
     this.realtime.publish("booking.updated");
@@ -386,7 +419,7 @@ export class OrdersController {
   }
 
   @Patch("orders/:id")
-  @Roles("KITCHEN_STAFF", "SUPER_ADMIN")
+  @Roles("KITCHEN_STAFF")
   async updateOrder(
     @Param("id") id: string,
     @Body() body: { status?: string },
@@ -412,6 +445,20 @@ export class OrdersController {
     if (!changed.count) {
       throw new ConflictException("Order status changed. Refresh and try again.");
     }
+    const stageMeta =
+      nextStatus === "PREPARING"
+        ? { title: "Order Preparing", verb: "Kitchen started preparing your order" }
+        : nextStatus === "SERVED"
+          ? { title: "Order Served", verb: "Your food & drinks are being served" }
+          : { title: "Order Completed", verb: "Order completed — enjoy your complimentary meal" };
+    await this.notifications.notifyUser(order.userId, {
+      category: "ORDERS",
+      type: `ORDER_${nextStatus}`,
+      title: `${stageMeta.title} · #${order.ticketNumber}`,
+      message: `${stageMeta.verb} for ${order.tableLabel}.`,
+      href: "/menu",
+      orderId: order.id,
+    });
     await this.cache.del("reception:bookings");
     this.realtime.publish("orders.updated");
     this.realtime.publish("booking.updated");
@@ -426,8 +473,8 @@ export class OrdersController {
     "ADMIN",
     "RECEPTIONIST",
     "MANAGER",
-    "DEALER",
     "CHIP_RUNNER",
+    "GAME_RUNNER",
     "CASHIER"
   )
   async getMenuItemPhoto(@Param("id") id: string) {
@@ -445,7 +492,7 @@ export class OrdersController {
   }
 
   @Post("menu-items")
-  @Roles("KITCHEN_STAFF", "SUPER_ADMIN")
+  @Roles("KITCHEN_STAFF")
   @UseInterceptors(
     FileInterceptor("photo", {
       storage: memoryStorage(),
@@ -509,13 +556,21 @@ export class OrdersController {
         })
       : created;
 
+    const versionMeta = await this.getMenuVersionMeta();
+    await this.notifications.notifyRole("KITCHEN_STAFF", {
+      category: "MENU",
+      type: "MENU_ADDED",
+      title: `Menu Item Added · v.${versionMeta.menuVersion}`,
+      message: `${item.name} was added to the complimentary menu. QR code auto-regenerated.`,
+      href: "/kitchen?tab=MENU",
+    });
     await this.cache.del(...MENU_CACHE_KEYS);
     this.realtime.publish("menu.updated");
-    return { item: this.serializeMenu(item) };
+    return { item: this.serializeMenu(item), ...versionMeta };
   }
 
   @Patch("menu-items/:id/photo")
-  @Roles("KITCHEN_STAFF", "SUPER_ADMIN")
+  @Roles("KITCHEN_STAFF")
   @UseInterceptors(
     FileInterceptor("photo", {
       storage: memoryStorage(),
@@ -556,28 +611,139 @@ export class OrdersController {
       },
       select: MENU_PUBLIC_SELECT,
     });
+    const versionMeta = await this.getMenuVersionMeta();
     await this.cache.del(...MENU_CACHE_KEYS);
     this.realtime.publish("menu.updated");
-    return { item: this.serializeMenu(item) };
+    return { item: this.serializeMenu(item), ...versionMeta };
   }
 
   @Patch("menu-items/:id")
-  @Roles("KITCHEN_STAFF", "SUPER_ADMIN")
+  @Roles("KITCHEN_STAFF")
   async updateMenuItem(
     @Param("id") id: string,
-    @Body() body: { isAvailable?: boolean }
-  ) {
-    if (typeof body.isAvailable !== "boolean") {
-      throw new BadRequestException("Invalid menu update.");
+    @Body()
+    body: {
+      name?: string;
+      description?: string;
+      category?: "FOOD" | "DRINK";
+      isAvailable?: boolean;
     }
-    const changed = await this.prisma.menuItem.updateMany({
+  ) {
+    const updateData: {
+      name?: string;
+      description?: string;
+      category?: "FOOD" | "DRINK";
+      isAvailable?: boolean;
+    } = {};
+
+    if (body.name !== undefined) {
+      const name = typeof body.name === "string" ? body.name.trim() : "";
+      if (!name || name.length > 100) {
+        throw new BadRequestException("Enter a valid item name (1–100 characters).");
+      }
+      updateData.name = name;
+    }
+
+    if (body.description !== undefined) {
+      const description =
+        typeof body.description === "string" ? body.description.trim() : "";
+      if (description.length > 300) {
+        throw new BadRequestException("Description must be 300 characters or fewer.");
+      }
+      updateData.description = description;
+    }
+
+    if (body.category !== undefined) {
+      const category =
+        typeof body.category === "string" ? body.category.trim().toUpperCase() : "";
+      if (!["FOOD", "DRINK"].includes(category)) {
+        throw new BadRequestException("Category must be Food or Drink.");
+      }
+      updateData.category = category as "FOOD" | "DRINK";
+    }
+
+    if (body.isAvailable !== undefined) {
+      if (typeof body.isAvailable !== "boolean") {
+        throw new BadRequestException("Invalid availability value.");
+      }
+      updateData.isAvailable = body.isAvailable;
+    }
+
+    if (Object.keys(updateData).length === 0) {
+      throw new BadRequestException("No menu changes provided.");
+    }
+
+    const existing = await this.prisma.menuItem.findUnique({
       where: { id },
-      data: { isAvailable: body.isAvailable },
+      select: { id: true },
     });
-    if (!changed.count) throw new ConflictException("Menu item not found.");
+    if (!existing) throw new NotFoundException("Menu item not found.");
+
+    const updated = await this.prisma.menuItem.update({
+      where: { id },
+      data: updateData,
+      select: MENU_PUBLIC_SELECT,
+    });
+    const versionMeta = await this.getMenuVersionMeta();
+    await this.notifications.notifyRole("KITCHEN_STAFF", {
+      category: "MENU",
+      type: "MENU_UPDATED",
+      title: `Menu Updated · v.${versionMeta.menuVersion}`,
+      message: `${updated.name} was updated${
+        updateData.isAvailable === false
+          ? " (marked out of stock)"
+          : updateData.isAvailable === true
+            ? " (back in stock)"
+            : ""
+      }. QR code auto-regenerated.`,
+      href: "/kitchen?tab=MENU",
+    });
     await this.cache.del(...MENU_CACHE_KEYS);
     this.realtime.publish("menu.updated");
-    return { success: true };
+    return { success: true, item: this.serializeMenu(updated), ...versionMeta };
+  }
+
+  @Delete("menu-items/:id")
+  @Roles("KITCHEN_STAFF")
+  async deleteMenuItem(@Param("id") id: string) {
+    const existing = await this.prisma.menuItem.findUnique({
+      where: { id },
+      select: { id: true, name: true },
+    });
+    if (!existing) {
+      throw new NotFoundException("Menu item not found.");
+    }
+
+    await this.prisma.menuItem.delete({ where: { id } });
+    const versionMeta = await this.getMenuVersionMeta();
+    await this.notifications.notifyRole("KITCHEN_STAFF", {
+      category: "MENU",
+      type: "MENU_DELETED",
+      title: `Menu Item Removed · v.${versionMeta.menuVersion}`,
+      message: `${existing.name} was deleted from the live menu. QR code auto-regenerated.`,
+      href: "/kitchen?tab=MENU",
+    });
+    await this.cache.del(...MENU_CACHE_KEYS);
+    this.realtime.publish("menu.updated");
+    return { success: true, deletedId: existing.id, ...versionMeta };
+  }
+
+  private async getMenuVersionMeta() {
+    const items = await this.prisma.menuItem.findMany({
+      where: { isAvailable: true },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        category: true,
+        imageUrl: true,
+        isAvailable: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+    const { meta } = await persistMenuSnapshot(this.prisma, items);
+    return meta;
   }
 
   private serializeMenu(item: {
@@ -589,6 +755,7 @@ export class OrdersController {
     imageUrl: string | null;
     isAvailable: boolean;
     createdAt: Date;
+    updatedAt?: Date;
   }) {
     return {
       id: item.id,
@@ -599,6 +766,7 @@ export class OrdersController {
       image_url: item.imageUrl ?? null,
       is_available: item.isAvailable,
       created_at: item.createdAt.toISOString(),
+      updated_at: (item.updatedAt ?? item.createdAt).toISOString(),
     };
   }
 

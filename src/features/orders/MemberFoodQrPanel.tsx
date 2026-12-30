@@ -1,13 +1,11 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import QRCode from "qrcode";
 import {
   Check,
   Copy,
   Download,
-  ExternalLink,
   Printer,
   QrCode,
   ScanLine,
@@ -15,6 +13,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button, Card, CardContent } from "@/components/ui";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { useBrandingStore } from "@/store";
 import { buildMenuQrUrl } from "./menuQr";
 
@@ -36,6 +35,54 @@ export function MemberFoodQrPanel({
   );
   const [qrDataUrl, setQrDataUrl] = React.useState<string | null>(null);
   const [copied, setCopied] = React.useState(false);
+  const [menuMeta, setMenuMeta] = React.useState<{
+    menuVersion: string;
+    menuUpdatedAt: string | null;
+    itemCount: number;
+  } | null>(null);
+  const [justUpdated, setJustUpdated] = React.useState(false);
+  const prevVersionRef = React.useRef<string>("");
+
+  const loadMenuVersion = React.useCallback(async (silent = false) => {
+    try {
+      const res = await fetch("/api/public/menu", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        menu?: unknown[];
+        menuVersion?: string;
+        menuUpdatedAt?: string | null;
+        itemCount?: number;
+      };
+      if (!data.menuVersion) return;
+      setMenuMeta({
+        menuVersion: data.menuVersion,
+        menuUpdatedAt: data.menuUpdatedAt ?? null,
+        itemCount:
+          typeof data.itemCount === "number"
+            ? data.itemCount
+            : data.menu?.length ?? 0,
+      });
+      if (!silent && prevVersionRef.current && prevVersionRef.current !== data.menuVersion) {
+        setJustUpdated(true);
+        toast.info("Menu updated — QR code regenerated automatically.");
+        window.setTimeout(() => setJustUpdated(false), 2600);
+      }
+      prevVersionRef.current = data.menuVersion;
+    } catch {
+      // Keep last known QR cleanly
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void loadMenuVersion(true);
+  }, [loadMenuVersion]);
+
+  useRealtimeRefresh(
+    ["menu.updated"],
+    React.useCallback(() => {
+      void loadMenuVersion(false);
+    }, [loadMenuVersion])
+  );
 
   React.useEffect(() => {
     setSelectedTable(bookedTableLabel);
@@ -49,14 +96,13 @@ export function MemberFoodQrPanel({
 
   const menuUrl = React.useMemo(() => {
     if (typeof window === "undefined") return "/menu";
-    return buildMenuQrUrl(window.location.origin, selectedTable, activeSeat);
-  }, [selectedTable, activeSeat]);
-
-  const relativeMenuHref = selectedTable
-    ? activeSeat
-      ? `/menu?table=${encodeURIComponent(selectedTable)}&seat=${encodeURIComponent(activeSeat)}`
-      : `/menu?table=${encodeURIComponent(selectedTable)}`
-    : "/menu";
+    return buildMenuQrUrl(
+      window.location.origin,
+      selectedTable,
+      activeSeat,
+      menuMeta?.menuVersion
+    );
+  }, [selectedTable, activeSeat, menuMeta?.menuVersion]);
 
   React.useEffect(() => {
     let active = true;
@@ -65,7 +111,7 @@ export function MemberFoodQrPanel({
       margin: 2,
       errorCorrectionLevel: "M",
       color: {
-        dark: "#A84D5F",
+        dark: "#000000",
         light: "#FFFFFF",
       },
     })
@@ -111,7 +157,7 @@ export function MemberFoodQrPanel({
       (await QRCode.toDataURL(menuUrl, {
         width: 560,
         margin: 2,
-        color: { dark: "#A84D5F", light: "#FFFFFF" },
+        color: { dark: "#000000", light: "#FFFFFF" },
       }));
 
     await new Promise<void>((resolve, reject) => {
@@ -149,8 +195,17 @@ export function MemberFoodQrPanel({
     ctx.fillText(
       "Free food & drinks delivered fresh to your seat",
       canvas.width / 2,
-      882
+      876
     );
+    if (menuMeta?.menuVersion) {
+      ctx.fillStyle = "#A84D5F";
+      ctx.font = "600 14px ui-monospace, SFMono-Regular, monospace";
+      ctx.fillText(
+        `v.${menuMeta.menuVersion} · ${menuMeta.itemCount} items`,
+        canvas.width / 2,
+        902
+      );
+    }
 
     return canvas.toDataURL("image/png");
   };
@@ -267,6 +322,24 @@ export function MemberFoodQrPanel({
                     : selectedTable
                   : "All Tables & Lounge"}
               </span>
+
+              {menuMeta?.menuVersion && (
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold transition ${
+                    justUpdated
+                      ? "border-[#C9687A] bg-[#C9687A] text-white"
+                      : "border-[#E5E7EB] bg-[#F8FAFC] text-[#4B5563]"
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      justUpdated ? "bg-white animate-ping" : "bg-[#C9687A]"
+                    }`}
+                  />
+                  {justUpdated ? "Updated · " : "Live · "}v.
+                  {menuMeta.menuVersion} · {menuMeta.itemCount} items
+                </span>
+              )}
             </div>
 
             {/* Instructions + Scanner & QR Actions */}
@@ -325,7 +398,7 @@ export function MemberFoodQrPanel({
                 Open QR Scanner
               </Button>
 
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="grid grid-cols-3 gap-2">
                 <Button
                   variant="outline"
                   size="sm"
@@ -356,13 +429,6 @@ export function MemberFoodQrPanel({
                 >
                   {copied ? "Copied" : "Copy"}
                 </Button>
-                <Link
-                  href={relativeMenuHref}
-                  className="inline-flex h-8.5 items-center justify-center gap-1.5 rounded-lg border border-[#F0B8C2] bg-[#FDF2F4] px-3 text-xs font-semibold text-[#A84D5F] transition hover:bg-[#C9687A] hover:text-white"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  <span>Menu</span>
-                </Link>
               </div>
             </div>
           </div>

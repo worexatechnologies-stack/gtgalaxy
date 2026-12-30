@@ -31,14 +31,12 @@ export const INITIAL_CLUB_SETTINGS: ClubSettingsStateData = {
     preventDoubleSeating: true,
   },
   chipDenominations: {
-    100: { enabled: true, label: "₹100 Chip", colorName: "Slate / Navy" },
-    500: { enabled: true, label: "₹500 Chip", colorName: "Emerald / Gold" },
-    1000: { enabled: true, label: "₹1,000 Chip", colorName: "Crimson / Gold" },
-    5000: {
-      enabled: true,
-      label: "₹5,000 Plaque",
-      colorName: "Rose Gold / Espresso",
-    },
+    50: { enabled: true, label: "₹50 Chip", colorName: "Black" },
+    100: { enabled: true, label: "₹100 Chip", colorName: "White" },
+    500: { enabled: true, label: "₹500 Chip", colorName: "Blue" },
+    1000: { enabled: true, label: "₹1,000 Chip", colorName: "Green" },
+    5000: { enabled: true, label: "₹5,000 Chip", colorName: "Pink" },
+    25000: { enabled: true, label: "₹25,000 Big Coin", colorName: "Purple" },
   },
   appConfig: {
     enableToastAlerts: true,

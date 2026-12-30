@@ -36,6 +36,7 @@ interface KitchenOrdersTableProps {
   sortDirection: "asc" | "desc";
   isLoading: boolean;
   isCompletedTab: boolean;
+  readOnly?: boolean;
   nowMs: number;
   updatingOrderId: string | null;
   bulkUpdating: boolean;
@@ -107,6 +108,7 @@ export function KitchenOrdersTable({
   sortDirection,
   isLoading,
   isCompletedTab,
+  readOnly = false,
   nowMs,
   updatingOrderId,
   bulkUpdating,
@@ -140,7 +142,7 @@ export function KitchenOrdersTable({
 
   const columns: DataTableColumn<MemberOrder>[] = [];
 
-  if (!isCompletedTab) {
+  if (!isCompletedTab && !readOnly) {
     columns.push({
       key: "select",
       width: "40px",
@@ -323,7 +325,7 @@ export function KitchenOrdersTable({
       render: (row) => {
         const nextStatus = nextOrderStatus(row.status);
         const label = nextOrderActionLabel(row.status);
-        if (!nextStatus || !label) {
+        if (readOnly || !nextStatus || !label) {
           return (
             <Button
               variant="ghost"
@@ -367,7 +369,7 @@ export function KitchenOrdersTable({
   const combinedToolbar = (
     <div className="flex w-full flex-col gap-3">
       {toolbar}
-      {!isCompletedTab && selectedIds.length > 0 && (
+      {!isCompletedTab && !readOnly && selectedIds.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#F0B8C2] bg-[#FDF2F4] px-3 py-2 text-xs">
           <span className="font-semibold text-[#111827]">
             {selectedIds.length} selected
@@ -489,7 +491,7 @@ export function KitchenOrdersTable({
               </div>
             </div>
 
-            {nextStatus && label && (
+            {!readOnly && nextStatus && label && (
               <Button
                 size="sm"
                 isLoading={updatingOrderId === row.id}

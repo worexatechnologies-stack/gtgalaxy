@@ -6,9 +6,14 @@ import {
   Bell,
   Check,
   CheckCheck,
+  ChefHat,
+  Clock3,
+  Coins,
   ExternalLink,
-  RotateCcw,
+  RefreshCw,
   Search,
+  Spade,
+  Utensils,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -19,96 +24,157 @@ import {
   Input,
   LoadingState,
   PageHeader,
-  Select,
   StatusBadge,
   SummaryCard,
 } from "@/components/ui";
-import { useNotificationsStore } from "@/store";
-import type { NotificationCategory, NotificationEventType } from "@/types";
+import { useAuthStore } from "@/store";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { cn } from "@/utils";
+import type { LiveNotificationItem } from "./LiveNotificationBell";
 
-const EVENT_TYPE_OPTIONS: { value: "ALL" | NotificationEventType; label: string }[] =
-  [
-    { value: "ALL", label: "All Event Types" },
-    { value: "PLAYER_REGISTERED", label: "Player Registered" },
-    { value: "KYC_APPROVED", label: "KYC Approved" },
-    { value: "PLAYER_ENTERED", label: "Player Entered" },
-    { value: "PLAYER_WAITING_SEATING", label: "Waiting for Seating" },
-    { value: "SEAT_ASSIGNED", label: "Seat Assigned" },
-    { value: "CHIP_REQUEST_RECEIVED", label: "Chip Request Received" },
-    { value: "CHIP_REQUEST_APPROVED", label: "Chip Request Approved" },
-    { value: "SETTLEMENT_SUBMITTED", label: "Settlement Submitted" },
-    { value: "SETTLEMENT_APPROVED", label: "Settlement Approved" },
-    { value: "PAYMENT_READY", label: "Payment Ready" },
-    { value: "PAYMENT_COLLECTED", label: "Payment Collected" },
-  ];
+function categoryIcon(category: string) {
+  if (category === "KITCHEN") return ChefHat;
+  if (category === "ORDERS" || category === "MENU") return Utensils;
+  if (category === "TOKENS") return Coins;
+  if (category === "SEATING") return Spade;
+  return Bell;
+}
 
-const CATEGORY_OPTIONS: ("ALL" | NotificationCategory)[] = [
-  "ALL",
-  "Players & KYC",
-  "Entry & Lounge",
-  "Tables & Seats",
-  "Chips & Cashier",
-  "Settlements",
-];
+function formatIstDateTime(iso: string) {
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  }).format(new Date(iso));
+}
 
 export function NotificationsView() {
-  const notifications = useNotificationsStore((s) => s.notifications);
-  const hasHydrated = useNotificationsStore((s) => s.hasHydrated);
-  const markAsRead = useNotificationsStore((s) => s.markAsRead);
-  const markAllAsRead = useNotificationsStore((s) => s.markAllAsRead);
-  const resetDemoNotifications = useNotificationsStore(
-    (s) => s.resetDemoNotifications
-  );
-
+  const user = useAuthStore((s) => s.user);
+  const [items, setItems] = React.useState<LiveNotificationItem[]>([]);
+  const [unreadCount, setUnreadCount] = React.useState(0);
+  const [loading, setLoading] = React.useState(true);
+  const [refreshing, setRefreshing] = React.useState(false);
   const [readFilter, setReadFilter] = React.useState<"ALL" | "UNREAD" | "READ">(
     "ALL"
   );
-  const [categoryFilter, setCategoryFilter] = React.useState<
-    "ALL" | NotificationCategory
-  >("ALL");
-  const [eventFilter, setEventFilter] = React.useState<
-    "ALL" | NotificationEventType
-  >("ALL");
+  const [categoryFilter, setCategoryFilter] = React.useState<string>("ALL");
   const [search, setSearch] = React.useState("");
 
-  const unreadCount = notifications.filter((n) => n.unread).length;
+  const loadNotifications = React.useCallback(async (manual = false) => {
+    if (manual) setRefreshing(true);
+    try {
+      const response = await fetch("/api/notifications", { cache: "no-store" });
+      if (!response.ok) return;
+      const data = (await response.json()) as {
+        notifications?: LiveNotificationItem[];
+        unreadCount?: number;
+      };
+      const next = data.notifications ?? [];
+      setItems(next);
+      setUnreadCount(
+        typeof data.unreadCount === "number"
+          ? data.unreadCount
+          : next.filter((n) => n.unread).length
+      );
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void loadNotifications(false);
+    const timer = window.setInterval(() => void loadNotifications(false), 20_000);
+    return () => window.clearInterval(timer);
+  }, [loadNotifications]);
+
+  useRealtimeRefresh(
+    [
+      "notifications.updated",
+      "tokens.updated",
+      "checkin.updated",
+      "orders.updated",
+      "menu.updated",
+      "waitlist.updated",
+    ],
+    React.useCallback(() => {
+      void loadNotifications(false);
+    }, [loadNotifications])
+  );
+
+  const markRead = async (id: string) => {
+    setItems((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, unread: false } : n))
+    );
+    setUnreadCount((prev) => Math.max(0, prev - 1));
+    try {
+      await fetch(`/api/notifications/${id}/read`, { method: "POST" });
+    } catch {
+      void loadNotifications(false);
+    }
+  };
+
+  const markAllRead = async () => {
+    setItems((prev) => prev.map((n) => ({ ...n, unread: false })));
+    setUnreadCount(0);
+    try {
+      await fetch("/api/notifications/read-all", { method: "POST" });
+      toast.success("All notifications marked as read.");
+    } catch {
+      void loadNotifications(false);
+    }
+  };
+
+  const categories = React.useMemo(() => {
+    const unique = Array.from(new Set(items.map((n) => n.category)));
+    return ["ALL", ...unique];
+  }, [items]);
 
   const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase();
-    return notifications.filter((n) => {
-      const matchesRead =
+    return items.filter((n) => {
+      const matchRead =
         readFilter === "ALL" ||
         (readFilter === "UNREAD" ? n.unread : !n.unread);
-      const matchesCategory =
+      const matchCategory =
         categoryFilter === "ALL" || n.category === categoryFilter;
-      const matchesEvent =
-        eventFilter === "ALL" || n.eventType === eventFilter;
-      const matchesSearch =
+      const matchSearch =
         !q ||
         n.title.toLowerCase().includes(q) ||
-        n.message.toLowerCase().includes(q) ||
-        (n.actorName ?? "").toLowerCase().includes(q);
-      return matchesRead && matchesCategory && matchesEvent && matchesSearch;
+        n.message.toLowerCase().includes(q);
+      return matchRead && matchCategory && matchSearch;
     });
-  }, [notifications, readFilter, categoryFilter, eventFilter, search]);
+  }, [items, readFilter, categoryFilter, search]);
 
-  if (!hasHydrated) {
+  if (loading) {
     return (
       <LoadingState
-        title="Loading Notification Center"
-        description="Synchronizing live club event stream..."
+        title="Loading Notifications"
+        description="Connecting to live club notifications..."
       />
     );
   }
 
+  const isCashier = user?.role === "CASHIER";
+  const isGameRunner = user?.role === "GAME_RUNNER";
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 pb-8">
       <PageHeader
-        title="Notification Center"
-        description="Real-time operational feed across Player Registration, KYC, Club Entry, Lounge, Seating, Chips, Cashier, and Settlements."
+        title="Notifications"
+        description={
+          isCashier
+            ? "Live floor alerts for newly checked-in players and chip token allocations from Reception."
+            : isGameRunner
+              ? "Live floor alerts for checked-in players and chip movements across tables."
+              : "Live club notifications across orders, menu QR updates, check-ins, and chip tokens."
+        }
         breadcrumbs={[
-          { label: "Administration" },
+          { label: isCashier ? "Cashier" : isGameRunner ? "Game Runner (GR)" : "Club Operations" },
           { label: "Notifications" },
         ]}
         badge={
@@ -118,205 +184,205 @@ export function NotificationsView() {
           />
         }
         actions={
-          <>
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
               size="sm"
-              leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
-              onClick={() => {
-                resetDemoNotifications();
-                toast.info("Demo notifications restored.");
-              }}
+              isLoading={refreshing}
+              leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+              onClick={() => void loadNotifications(true)}
             >
-              Reset Demo
+              Refresh
             </Button>
             <Button
               variant="primary"
               size="sm"
               disabled={unreadCount === 0}
               leftIcon={<CheckCheck className="h-4 w-4" />}
-              onClick={() => {
-                markAllAsRead();
-                toast.success("All notifications marked as read.");
-              }}
+              onClick={() => void markAllRead()}
             >
-              Mark All as Read
+              Mark All Read
             </Button>
-          </>
+          </div>
         }
       />
 
-      {/* Summary Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <SummaryCard
-          title="Total Notifications"
-          value={notifications.length}
-          subtitle="Club activity events logged"
+          title="Total Alerts"
+          value={items.length}
+          subtitle="Live notifications"
           icon={<Bell className="h-4.5 w-4.5" />}
         />
         <SummaryCard
-          title="Unread Alerts"
+          title="Unread"
           value={unreadCount}
-          subtitle="Requiring acknowledgement"
+          subtitle="Needs attention"
           icon={<Bell className="h-4.5 w-4.5" />}
           accent="gold"
         />
         <SummaryCard
-          title="Chips & Cashier"
-          value={
-            notifications.filter((n) => n.category === "Chips & Cashier").length
-          }
-          subtitle="Requests & payment approvals"
-          icon={<Check className="h-4.5 w-4.5" />}
+          title="Chip Tokens"
+          value={items.filter((n) => n.category === "TOKENS").length}
+          subtitle="Allocations & updates"
+          icon={<Coins className="h-4.5 w-4.5" />}
         />
         <SummaryCard
-          title="Settlements"
-          value={
-            notifications.filter((n) => n.category === "Settlements").length
-          }
-          subtitle="Submissions, payouts & collections"
-          icon={<CheckCheck className="h-4.5 w-4.5" />}
+          title="Floor / Seating"
+          value={items.filter((n) => n.category === "SEATING").length}
+          subtitle="Check-ins & seats"
+          icon={<Spade className="h-4.5 w-4.5" />}
           accent="gold"
         />
       </div>
 
-      {/* Category Pills & Filters */}
-      <Card>
-        <CardContent className="space-y-4">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {CATEGORY_OPTIONS.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setCategoryFilter(cat)}
-                className={cn(
-                  "rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
-                  categoryFilter === cat
-                    ? "border-[#A84D5F] bg-[#A84D5F] text-white"
-                    : "border-[#F6D8DD] bg-[#FEF2F2] text-[#4B5563] hover:bg-[#FDF2F4]"
-                )}
-              >
-                {cat === "ALL" ? "All Categories" : cat}
-              </button>
-            ))}
-          </div>
-
+      {/* Filters */}
+      <Card className="border-[#E5E7EB] bg-white">
+        <CardContent className="space-y-3 p-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               leftIcon={<Search className="h-4 w-4" />}
-              placeholder="Search notifications by message, player, or staff..."
+              placeholder="Search notifications..."
               containerClassName="w-full sm:max-w-sm"
             />
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <Select
-                aria-label="Filter by read status"
-                value={readFilter}
-                onChange={(e) =>
-                  setReadFilter(e.target.value as "ALL" | "UNREAD" | "READ")
-                }
-                containerClassName="w-36"
-                options={[
-                  { value: "ALL", label: "All Status" },
-                  { value: "UNREAD", label: "Unread Only" },
-                  { value: "READ", label: "Read Only" },
-                ]}
-              />
-
-              <Select
-                aria-label="Filter by event type"
-                value={eventFilter}
-                onChange={(e) =>
-                  setEventFilter(
-                    e.target.value as "ALL" | NotificationEventType
-                  )
-                }
-                containerClassName="w-52"
-                options={EVENT_TYPE_OPTIONS}
-              />
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(["ALL", "UNREAD", "READ"] as const).map((status) => (
+                <button
+                  key={status}
+                  type="button"
+                  onClick={() => setReadFilter(status)}
+                  className={cn(
+                    "h-8 rounded-lg border px-3 text-xs font-semibold transition cursor-pointer",
+                    readFilter === status
+                      ? "border-[#C9687A] bg-[#C9687A] text-white"
+                      : "border-[#E5E7EB] bg-[#F8FAFC] text-[#4B5563] hover:border-[#F0B8C2] hover:bg-[#FDF2F4]"
+                  )}
+                >
+                  {status === "ALL"
+                    ? "All"
+                    : status === "UNREAD"
+                      ? `Unread (${unreadCount})`
+                      : "Read"}
+                </button>
+              ))}
             </div>
           </div>
+
+          {categories.length > 2 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {categories.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCategoryFilter(cat)}
+                  className={cn(
+                    "rounded-full border px-3 py-1 text-[11px] font-semibold transition cursor-pointer",
+                    categoryFilter === cat
+                      ? "border-[#A84D5F] bg-[#A84D5F] text-white"
+                      : "border-[#F6D8DD] bg-[#FDF2F4]/60 text-[#4B5563] hover:bg-[#FDF2F4]"
+                  )}
+                >
+                  {cat === "ALL" ? "All Categories" : cat}
+                </button>
+              ))}
+            </div>
+          )}
         </CardContent>
       </Card>
 
-      {/* Notification Feed */}
+      {/* Feed */}
       {filtered.length === 0 ? (
         <EmptyState
           icon={<Bell className="h-5 w-5 text-[#A84D5F]" />}
-          title="No notifications match your filters"
-          description="Clear filters or interact with club modules to generate live notifications."
-          action={
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setReadFilter("ALL");
-                setCategoryFilter("ALL");
-                setEventFilter("ALL");
-                setSearch("");
-              }}
-            >
-              Reset Filters
-            </Button>
+          title="No notifications yet"
+          description={
+            isCashier || isGameRunner
+              ? "When Reception checks in a player or adds chip tokens, live notifications appear here automatically."
+              : "No notifications match your current filters."
           }
         />
       ) : (
-        <Card>
-          <ul className="divide-y divide-[#FDF2F4]">
-            {filtered.map((item) => (
-              <li
-                key={item.id}
-                className={cn(
-                  "flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between transition-colors",
-                  item.unread ? "bg-[#F8FAFC]/50" : "bg-[#FEF2F2] hover:bg-[#FDF2F4]/60"
-                )}
-              >
-                <div className="space-y-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {item.unread && (
-                      <span className="h-2 w-2 rounded-full bg-[#C9687A] shrink-0" />
-                    )}
-                    <p className="text-sm font-semibold text-[#111827]">
-                      {item.title}
-                    </p>
-                    <StatusBadge
-                      label={item.category}
-                      variant={item.unread ? "gold" : "neutral"}
-                      dot={false}
-                    />
-                  </div>
-                  <p className="text-xs text-[#4B5563]">{item.message}</p>
-                  <p className="text-[11px] text-[#6B7280]">
-                    <span className="font-mono">{item.timestamp}</span>
-                    {item.actorName ? ` · Actor: ${item.actorName}` : ""}
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  {item.unread && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      leftIcon={<Check className="h-3.5 w-3.5" />}
-                      onClick={() => markAsRead(item.id)}
-                    >
-                      Mark Read
-                    </Button>
+        <Card className="overflow-hidden border-[#E5E7EB] bg-white">
+          <ul className="divide-y divide-[#E5E7EB]/70">
+            {filtered.map((item) => {
+              const Icon = categoryIcon(item.category);
+              return (
+                <li
+                  key={item.id}
+                  className={cn(
+                    "flex flex-col gap-3 px-4 py-3.5 transition-colors sm:flex-row sm:items-center sm:justify-between sm:px-5",
+                    item.unread ? "bg-[#FDF2F4]/35" : "bg-white hover:bg-[#F8FAFC]"
                   )}
-                  <Link href={item.href} onClick={() => markAsRead(item.id)}>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      rightIcon={<ExternalLink className="h-3.5 w-3.5" />}
+                >
+                  <div className="flex min-w-0 items-start gap-3">
+                    <span
+                      className={cn(
+                        "mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl border",
+                        item.unread
+                          ? "border-[#F0B8C2] bg-[#FDF2F4] text-[#A84D5F]"
+                          : "border-[#E5E7EB] bg-[#F8FAFC] text-[#6B7280]"
+                      )}
                     >
-                      Open
-                    </Button>
-                  </Link>
-                </div>
-              </li>
-            ))}
+                      <Icon className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {item.unread && (
+                          <span className="h-2 w-2 shrink-0 rounded-full bg-[#C9687A]" />
+                        )}
+                        <p className="text-sm font-semibold text-[#111827]">
+                          {item.title}
+                        </p>
+                        <StatusBadge
+                          label={item.category}
+                          variant={item.unread ? "gold" : "neutral"}
+                          dot={false}
+                        />
+                      </div>
+                      <p className="text-xs leading-relaxed text-[#4B5563]">
+                        {item.message}
+                      </p>
+                      <p className="inline-flex items-center gap-1 text-[11px] font-medium text-[#6B7280]">
+                        <Clock3 className="h-3 w-3" />
+                        {formatIstDateTime(item.createdAt)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2 pl-12 sm:pl-0">
+                    {item.unread && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        leftIcon={<Check className="h-3.5 w-3.5" />}
+                        onClick={() => void markRead(item.id)}
+                      >
+                        Mark Read
+                      </Button>
+                    )}
+                    {item.href && (
+                      <Link
+                        href={item.href}
+                        onClick={() => {
+                          if (item.unread) void markRead(item.id);
+                        }}
+                      >
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          rightIcon={<ExternalLink className="h-3.5 w-3.5" />}
+                        >
+                          Open
+                        </Button>
+                      </Link>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </Card>
       )}

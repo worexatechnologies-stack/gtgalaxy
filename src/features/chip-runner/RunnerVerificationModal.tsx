@@ -46,10 +46,12 @@ function RunnerVerificationBody({
   );
 
   const [counts, setCounts] = React.useState<DenominationCounts>({
+    50: 0,
     100: 0,
     500: 0,
     1000: 0,
     5000: 0,
+    25000: 0,
   });
   const [notes, setNotes] = React.useState("");
   const [confirmMode, setConfirmMode] = React.useState<
@@ -164,12 +166,15 @@ function RunnerVerificationBody({
             type="button"
             onClick={() =>
               setCounts({
+                50: transaction.denomination === 50 ? transaction.quantity : 0,
                 100: transaction.denomination === 100 ? transaction.quantity : 0,
                 500: transaction.denomination === 500 ? transaction.quantity : 0,
                 1000:
                   transaction.denomination === 1000 ? transaction.quantity : 0,
                 5000:
                   transaction.denomination === 5000 ? transaction.quantity : 0,
+                25000:
+                  transaction.denomination === 25000 ? transaction.quantity : 0,
               })
             }
             className="text-[11px] font-medium text-[#A84D5F] hover:underline cursor-pointer"
@@ -178,7 +183,7 @@ function RunnerVerificationBody({
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           {CHIP_DENOMINATIONS.map((denom) => (
             <div
               key={denom}

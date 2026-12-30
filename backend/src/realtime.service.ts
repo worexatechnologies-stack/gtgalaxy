@@ -1,13 +1,14 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, OnModuleDestroy } from "@nestjs/common";
 import type { Server as HttpServer } from "node:http";
 import { JwtService } from "@nestjs/jwt";
 import { WebSocket, WebSocketServer } from "ws";
 import { PrismaService } from "./prisma.service";
 
 type RealtimeMessage = { type: string; at: string };
+type TrackedSocket = WebSocket & { isAlive?: boolean };
 
 @Injectable()
-export class RealtimeService {
+export class RealtimeService implements OnModuleDestroy {
   private server?: WebSocketServer;
   private heartbeatTimer?: ReturnType<typeof setInterval>;
 
@@ -19,7 +20,16 @@ export class RealtimeService {
   attach(httpServer: HttpServer) {
     if (this.server) return;
     this.server = new WebSocketServer({ server: httpServer, path: "/api/events" });
-    this.server.on("connection", async (socket, request) => {
+    this.server.on("connection", async (rawSocket, request) => {
+      const socket = rawSocket as TrackedSocket;
+      socket.isAlive = true;
+      socket.on("pong", () => {
+        socket.isAlive = true;
+      });
+      socket.on("error", () => {
+        socket.terminate();
+      });
+
       const authHeader = request.headers.authorization;
       const headerMatch = authHeader ? /^Bearer\s+(.+)$/i.exec(authHeader.trim()) : null;
       let queryToken: string | undefined;
@@ -50,17 +60,25 @@ export class RealtimeService {
       } catch {
         return socket.close(1008, "Session expired");
       }
-      socket.send(
-        JSON.stringify({
-          type: "connected",
-          at: new Date().toISOString(),
-        } satisfies RealtimeMessage)
-      );
+      if (socket.readyState === WebSocket.OPEN) {
+        socket.send(
+          JSON.stringify({
+            type: "connected",
+            at: new Date().toISOString(),
+          } satisfies RealtimeMessage)
+        );
+      }
     });
 
     this.heartbeatTimer = setInterval(() => {
       if (!this.server) return;
-      for (const socket of this.server.clients) {
+      for (const rawSocket of this.server.clients) {
+        const socket = rawSocket as TrackedSocket;
+        if (socket.isAlive === false) {
+          socket.terminate();
+          continue;
+        }
+        socket.isAlive = false;
         if (socket.readyState === WebSocket.OPEN) {
           socket.ping();
         }
@@ -75,8 +93,18 @@ export class RealtimeService {
       at: new Date().toISOString(),
     } satisfies RealtimeMessage);
     for (const socket of this.server.clients) {
-      if (socket.readyState === WebSocket.OPEN) socket.send(message);
+      if (socket.readyState === WebSocket.OPEN) {
+        try {
+          socket.send(message);
+        } catch {
+          socket.terminate();
+        }
+      }
     }
+  }
+
+  async onModuleDestroy() {
+    await this.close();
   }
 
   async close() {
@@ -85,6 +113,9 @@ export class RealtimeService {
       this.heartbeatTimer = undefined;
     }
     if (!this.server) return;
+    for (const socket of this.server.clients) {
+      socket.terminate();
+    }
     await new Promise<void>((resolve, reject) =>
       this.server!.close((error) => (error ? reject(error) : resolve()))
     );
