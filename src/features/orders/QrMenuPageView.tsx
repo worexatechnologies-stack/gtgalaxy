@@ -79,11 +79,8 @@ export function QrMenuPageView() {
     const menuEndpoint = qrVersion
       ? `/api/public/menu?v=${encodeURIComponent(qrVersion)}`
       : "/api/public/menu";
-    const [menuRes, overviewRes] = await Promise.all([
-      fetch(menuEndpoint, { cache: "no-store" }),
-      fetch("/api/public/overview", { cache: "no-store" }),
-    ]);
-    const menuData = (await menuRes.json()) as {
+    const menuRes = await fetch(menuEndpoint, { cache: "no-store" });
+    let menuData: {
       menu?: MenuItem[];
       menuVersion?: string;
       menuUpdatedAt?: string | null;
@@ -94,10 +91,18 @@ export function QrMenuPageView() {
       latestMenuVersion?: string;
       error?: string;
     };
+    try {
+      menuData = (await menuRes.json()) as typeof menuData;
+    } catch {
+      throw new Error("The menu service returned an unreadable response.");
+    }
     if (!menuRes.ok) {
       throw new Error(menuData.error || "Could not load food menu.");
     }
-    setMenu(menuData.menu ?? []);
+    if (!Array.isArray(menuData.menu)) {
+      throw new Error("The menu service returned invalid menu data.");
+    }
+    setMenu(menuData.menu);
     if (menuData.menuVersion) setMenuVersion(menuData.menuVersion);
     setSnapshotInfo({
       isSnapshot: Boolean(menuData.isSnapshot),
@@ -108,45 +113,79 @@ export function QrMenuPageView() {
       menuUpdatedAt: menuData.menuUpdatedAt ?? null,
     });
 
-    if (overviewRes.ok) {
-      const ov = (await overviewRes.json()) as {
-        tables?: Array<{ name: string }>;
-      };
-      const names = (ov.tables ?? []).map((t) => t.name);
-      if (!names.includes("Lounge / Bar")) names.push("Lounge / Bar");
-      setTableOptions(names);
-    }
+    // Table suggestions load independently. A slow floor-plan lookup should
+    // never delay the public menu, and its failure should not hide the menu.
     setLoadError("");
+    void fetch("/api/public/overview", { cache: "no-store" })
+      .then(async (overviewRes) => {
+        if (!overviewRes.ok) throw new Error("Could not load table suggestions.");
+        const ov = (await overviewRes.json()) as {
+          tables?: Array<{ name?: unknown }>;
+        };
+        const names = Array.isArray(ov.tables)
+          ? ov.tables
+              .map((table) => table?.name)
+              .filter(
+                (name): name is string =>
+                  typeof name === "string" && name.trim() !== ""
+              )
+          : [];
+        if (!names.includes("Lounge / Bar")) names.push("Lounge / Bar");
+        setTableOptions(names);
+      })
+      .catch(() => setTableOptions(["Lounge / Bar"]));
   }, [qrVersion]);
 
   const loadPlayerContext = React.useCallback(async () => {
     if (!isApprovedPlayer) {
       setOrders([]);
+      setBookedTable("");
+      setBookedSeat("");
       return;
     }
-    const [ordersRes, floorRes] = await Promise.all([
+    const [ordersResult, floorResult] = await Promise.allSettled([
       fetch("/api/member/orders", { cache: "no-store" }),
       fetch("/api/bookings/floor-plan", { cache: "no-store" }),
     ]);
-    if (ordersRes.ok) {
-      const oData = (await ordersRes.json()) as { orders?: MemberOrder[] };
-      setOrders(oData.orders ?? []);
+    if (ordersResult.status === "fulfilled" && ordersResult.value.ok) {
+      try {
+        const oData = (await ordersResult.value.json()) as { orders?: unknown };
+        setOrders(
+          Array.isArray(oData.orders) ? (oData.orders as MemberOrder[]) : []
+        );
+      } catch {
+        setOrders([]);
+      }
     }
-    if (floorRes.ok) {
-      const fData = (await floorRes.json()) as {
-        myBookings?: Array<{ tableLabel: string; chairs: string[] }>;
-      };
-      const first = fData.myBookings?.[0];
-      if (first) {
-        setBookedTable(first.tableLabel);
-        setBookedSeat(first.chairs.join(", "));
+    if (floorResult.status === "fulfilled" && floorResult.value.ok) {
+      try {
+        const fData = (await floorResult.value.json()) as {
+          myBookings?: Array<{ tableLabel?: unknown; chairs?: unknown }>;
+        };
+        const first = Array.isArray(fData.myBookings)
+          ? fData.myBookings[0]
+          : null;
+        if (first && typeof first.tableLabel === "string") {
+          const chairs = Array.isArray(first.chairs)
+            ? first.chairs.filter((chair): chair is string => typeof chair === "string")
+            : [];
+          setBookedTable(first.tableLabel);
+          setBookedSeat(chairs.join(", "));
+        } else {
+          setBookedTable("");
+          setBookedSeat("");
+        }
+      } catch {
+        setBookedTable("");
+        setBookedSeat("");
       }
     }
   }, [isApprovedPlayer]);
 
   React.useEffect(() => {
     let active = true;
-    void loadMenu()
+    void Promise.resolve()
+      .then(() => loadMenu())
       .then(() => {
         if (active) return loadPlayerContext();
       })
