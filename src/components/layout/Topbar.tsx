@@ -104,8 +104,8 @@ export function Topbar() {
           {realtimeConnected ? "Live" : "Syncing"}
         </span>
 
-        {/* Hide notifications bell for Super Admin, Dealer & Bouncer (dedicated single-screen views) */}
-        {role !== "SUPER_ADMIN" && role !== "DEALER" && role !== "BOUNCER" && (
+        {/* Dealer & Bouncer use dedicated single-screen views. */}
+        {role !== "DEALER" && role !== "BOUNCER" && (
           <NotificationMenu />
         )}
         <UserMenu />

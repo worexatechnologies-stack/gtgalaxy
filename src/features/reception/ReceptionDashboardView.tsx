@@ -442,7 +442,7 @@ export function ReceptionDashboardView() {
   const isReceptionist = user?.role === "RECEPTIONIST";
   const isSuperAdmin = user?.role === "SUPER_ADMIN";
   const canView = isReceptionist || isSuperAdmin;
-  const canManageCheckIn = isReceptionist;
+  const canManageCheckIn = isReceptionist || isSuperAdmin;
   const canViewDocuments = isReceptionist || isSuperAdmin;
 
   const [bookings, setBookings] = React.useState<ReceptionBooking[]>([]);

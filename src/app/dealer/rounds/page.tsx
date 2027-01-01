@@ -137,7 +137,7 @@ function triggerLoudBuzzer(ctx: AudioContext, testOnly = false) {
 
 export default function DealerRoundsBuzzerPage() {
   const user = useAuthStore((s) => s.user);
-  const isDealer = user?.role === "DEALER";
+  const isDealer = user?.role === "DEALER" || user?.role === "SUPER_ADMIN";
 
   const [tables, setTables] = React.useState<TableOption[]>([]);
   const [selectedTableId, setSelectedTableId] = React.useState<string>("");

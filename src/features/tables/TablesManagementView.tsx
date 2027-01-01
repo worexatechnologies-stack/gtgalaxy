@@ -90,7 +90,7 @@ export function TablesManagementView() {
   const isSuperAdmin = user?.role === "SUPER_ADMIN";
   const isReceptionist = user?.role === "RECEPTIONIST";
   const canManage = isSuperAdmin || isReceptionist;
-  const canEditTables = isReceptionist;
+  const canEditTables = isSuperAdmin;
 
   const [tables, setTables] = React.useState<ClubTableRow[]>([]);
   const [floorMap, setFloorMap] = React.useState<Record<string, FloorTable>>({});

@@ -61,8 +61,6 @@ function SettingsTabsContent({
 }: {
   initialSettings: ClubSettingsStateData;
 }) {
-  const user = useAuthStore((s) => s.user);
-  const isReadOnly = user?.role === "SUPER_ADMIN";
   const updateClubProfile = useSettingsStore((s) => s.updateClubProfile);
   const logoUrl = useBrandingStore((s) => s.logoUrl);
   const setBranding = useBrandingStore((s) => s.setBranding);
@@ -261,16 +259,14 @@ function SettingsTabsContent({
         ]}
         badge={<StatusBadge label="Persisted Locally" variant="gold" />}
         actions={
-          !isReadOnly ? (
-            <Button
-              variant="danger"
-              size="sm"
-              leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
-              onClick={() => setResetAllOpen(true)}
-            >
-              Reset All Demo Data
-            </Button>
-          ) : undefined
+          <Button
+            variant="danger"
+            size="sm"
+            leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+            onClick={() => setResetAllOpen(true)}
+          >
+            Reset All Demo Data
+          </Button>
         }
       />
 
@@ -306,11 +302,7 @@ function SettingsTabsContent({
       </div>
 
       <fieldset
-        disabled={isReadOnly}
-        className={cn(
-          "m-0 min-w-0 border-0 p-0 space-y-6",
-          isReadOnly && "[&_button]:hidden [&_label_input[type=file]]:hidden"
-        )}
+        className="m-0 min-w-0 border-0 p-0 space-y-6"
       >
       {/* 1. CLUB PROFILE */}
       {activeTab === "profile" && (
@@ -832,7 +824,6 @@ function SettingsTabsContent({
       )}
       </fieldset>
 
-      {!isReadOnly && (
       <ConfirmDialog
         open={resetAllOpen}
         onClose={() => setResetAllOpen(false)}
@@ -842,7 +833,6 @@ function SettingsTabsContent({
         description="This restores demo transactions, logs, notifications, employees, and settings. Existing player registrations are kept."
         confirmLabel="Reset Demo Operations"
       />
-      )}
     </div>
   );
 }

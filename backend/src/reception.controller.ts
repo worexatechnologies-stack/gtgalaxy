@@ -236,9 +236,6 @@ export class ReceptionController {
     @Req() request: AuthRequest,
     @Body() body: { fullName?: string; mobileNumber?: string; email?: string }
   ) {
-    if (request.user.role === "SUPER_ADMIN") {
-      throw new ForbiddenException("Super Admin has view-only access outside Employees.");
-    }
     const fullName = typeof body?.fullName === "string" ? body.fullName.trim() : "";
     const phoneInput = typeof body?.mobileNumber === "string" ? body.mobileNumber.trim() : "";
     const emailInput = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";

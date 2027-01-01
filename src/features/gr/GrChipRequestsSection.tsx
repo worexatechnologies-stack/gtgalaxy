@@ -175,7 +175,7 @@ export function GrChipRequestsSection({
   mode?: "all" | "form" | "history";
 }) {
   const user = useAuthStore((s) => s.user);
-  const isGameRunner = user?.role === "GAME_RUNNER";
+  const isGameRunner = user?.role === "GAME_RUNNER" || user?.role === "SUPER_ADMIN";
   const showForm = (mode === "all" || mode === "form") && isGameRunner;
   const showHistory = mode === "all" || mode === "history" || !isGameRunner;
 

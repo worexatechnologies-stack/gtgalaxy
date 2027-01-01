@@ -127,8 +127,8 @@ export function CashierChipCustodyPanel({
   const showIssues = mode === "all" || mode === "issues";
   const user = useAuthStore((s) => s.user);
   const role = user?.role as string | undefined;
-  const isCashier = role === "CASHIER";
-  const isSupervisor = role === "MANAGER" || role === "ADMIN";
+  const isCashier = role === "CASHIER" || role === "SUPER_ADMIN";
+  const isSupervisor = role === "MANAGER" || role === "ADMIN" || role === "SUPER_ADMIN";
 
   const [summary, setSummary] = React.useState<CustodySummary>(EMPTY_SUMMARY);
   const [cashRedemptionEnabled, setCashRedemptionEnabled] = React.useState(false);

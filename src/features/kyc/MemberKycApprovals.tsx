@@ -56,7 +56,7 @@ export function MemberKycApprovals() {
   useRealtimeRefresh(["member.kyc.updated", "profile.photo.updated"], loadApplications);
 
   const canView = user?.role === "RECEPTIONIST" || user?.role === "SUPER_ADMIN";
-  const canReview = user?.role === "RECEPTIONIST";
+  const canReview = user?.role === "RECEPTIONIST" || user?.role === "SUPER_ADMIN";
 
   React.useEffect(() => {
     if (!hasHydrated || !canView) return;

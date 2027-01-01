@@ -106,7 +106,7 @@ const PLAYERS_PER_PAGE = 15; // 5 rows x 3 columns on desktop
 
 export default function GrReturnsPage() {
   const user = useAuthStore((s) => s.user);
-  const isGr = user?.role === "GAME_RUNNER";
+  const isGr = user?.role === "GAME_RUNNER" || user?.role === "SUPER_ADMIN";
   const custody = useCustodyData();
   const [selectedBookingId, setSelectedBookingId] = React.useState("");
   const [playerSearch, setPlayerSearch] = React.useState("");

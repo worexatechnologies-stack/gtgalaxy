@@ -101,9 +101,9 @@ export function CashierFloorTokensSection({
   mode?: "cashier" | "dealer" | "gr";
 }) {
   const user = useAuthStore((s) => s.user);
-  const isCashier = user?.role === "CASHIER";
-  const isDealer = user?.role === "DEALER";
-  const isGameRunner = user?.role === "GAME_RUNNER";
+  const isCashier = user?.role === "CASHIER" || user?.role === "SUPER_ADMIN";
+  const isDealer = user?.role === "DEALER" || user?.role === "SUPER_ADMIN";
+  const isGameRunner = user?.role === "GAME_RUNNER" || user?.role === "SUPER_ADMIN";
   const canMutate =
     mode === "gr" ? isGameRunner : mode === "dealer" ? isDealer : isCashier;
   const canRecordUsed = (isCashier && mode === "cashier") || (isDealer && mode === "dealer");

@@ -41,6 +41,7 @@ function SidebarContent({
   );
   const [liveUnreadCount, setLiveUnreadCount] = React.useState(0);
   const useLiveUnread =
+    user?.role === "SUPER_ADMIN" ||
     user?.role === "CASHIER" ||
     // user?.role === "DEALER" || // Dealer commented out
     user?.role === "GAME_RUNNER" ||
@@ -80,30 +81,7 @@ function SidebarContent({
   const visibleItems = React.useMemo(() => {
     if (!user) return [];
     const allowed = NAV_ITEMS.filter((item) => canAccessRoute(user.role, item.href));
-    if (user.role === "SUPER_ADMIN") {
-      // Dealer commented out; Super Admin sees live Cashier & GR dashboards with zero notifications
-      const primary = new Set([
-        "/reception",
-        "/reception/activity",
-        "/players",
-        "/leaderboard",
-        "/kyc",
-        "/tables",
-        "/gr",
-        "/dealer-rounds",
-        "/cashier",
-        "/cashier/amount",
-        "/cashier/reference",
-        "/cashier/remarks",
-        "/cashier/balance",
-        "/kitchen",
-        "/superadmin/sheet",
-        "/employees",
-        "/reports",
-        "/settings",
-      ]);
-      return allowed.filter((item) => primary.has(item.href));
-    }
+    if (user.role === "SUPER_ADMIN") return allowed;
     if (user.role === "RECEPTIONIST") {
       const primary = new Set([
         "/reception",

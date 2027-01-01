@@ -14,7 +14,7 @@ export function ClubTableManagement() {
   const user = useAuthStore((state) => state.user);
   const hydrated = useAuthStore((state) => state.hasHydrated);
   const canView = user?.role === "SUPER_ADMIN" || user?.role === "RECEPTIONIST";
-  const canEdit = user?.role === "RECEPTIONIST";
+  const canEdit = user?.role === "SUPER_ADMIN";
   const [tables, setTables] = React.useState<ClubTable[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [working, setWorking] = React.useState("");

@@ -639,9 +639,6 @@ export class BookingsController {
     @Req() request: AuthRequest,
     @Body() body: { memberId?: string; chairIds?: string[] }
   ) {
-    if (request.user.role === "SUPER_ADMIN") {
-      throw new ForbiddenException("Super Admin has view-only access outside Employees.");
-    }
     const memberId = typeof body?.memberId === "string" ? body.memberId.trim() : "";
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(memberId)) {
       throw new BadRequestException("Select a valid member.");
@@ -834,7 +831,7 @@ export class BookingsController {
   }
 
   @Post("waitlist")
-  @Roles("PLAYER")
+  @Roles("PLAYER", "SUPER_ADMIN")
   async joinWaitlist(
     @Req() request: AuthRequest,
     @Body() body: { tableId?: string; chairId?: string; memberId?: string }
@@ -1022,7 +1019,7 @@ export class BookingsController {
   }
 
   @Delete("waitlist/:id")
-  @Roles("PLAYER", "RECEPTIONIST")
+  @Roles("PLAYER", "SUPER_ADMIN")
   async leaveWaitlist(@Param("id") id: string, @Req() request: AuthRequest) {
     if (
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
@@ -1031,9 +1028,7 @@ export class BookingsController {
     ) {
       throw new NotFoundException("Waiting list entry was not found.");
     }
-    const isStaff =
-      request.user.role === "SUPER_ADMIN" ||
-      request.user.role === "RECEPTIONIST";
+    const isStaff = request.user.role === "SUPER_ADMIN";
     const existing = await this.prisma.tableWaitlistEntry.findUnique({
       where: { id },
     });
@@ -1057,7 +1052,7 @@ export class BookingsController {
   }
 
   @Delete(":id")
-  @Roles("PLAYER")
+  @Roles("PLAYER", "SUPER_ADMIN")
   async cancelBooking(@Param("id") id: string, @Req() request: AuthRequest) {
     const staffCanManage = request.user.role === "SUPER_ADMIN";
     const now = new Date();
@@ -1145,9 +1140,6 @@ export class BookingsController {
     @Param("chairId") chairId: string,
     @Req() request: AuthRequest
   ) {
-    if (request.user.role === "SUPER_ADMIN") {
-      throw new ForbiddenException("Super Admin has view-only access outside Employees.");
-    }
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
       throw new BadRequestException("Select a valid booking.");
     }

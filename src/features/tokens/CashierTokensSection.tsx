@@ -40,7 +40,7 @@ const EMPTY_SUMMARY: CashierTokenSummary = {
 
 export function CashierTokensSection() {
   const user = useAuthStore((s) => s.user);
-  const canReconcile = user?.role === "CASHIER";
+  const canReconcile = user?.role === "CASHIER" || user?.role === "SUPER_ADMIN";
 
   const [summary, setSummary] = React.useState<CashierTokenSummary>(EMPTY_SUMMARY);
   const [records, setRecords] = React.useState<CashierTokenRecord[]>([]);

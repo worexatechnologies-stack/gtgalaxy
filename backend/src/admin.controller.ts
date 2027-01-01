@@ -472,9 +472,6 @@ export class AdminController {
 
   @Delete("members/:id")
   async deleteMember(@Param("id", new ParseUUIDPipe({ version: "4" })) id: string, @Req() request: AuthRequest) {
-    if (request.user.role === "SUPER_ADMIN") {
-      throw new ForbiddenException("Super Admin has view-only access outside Employees.");
-    }
     const member = await this.prisma.user.findUnique({ where: { id }, select: { role: true } });
     if (!member || member.role !== "PLAYER") throw new NotFoundException("Member profile was not found.");
 
@@ -510,9 +507,6 @@ export class AdminController {
     @UploadedFile() file: UploadedLogoFile | undefined,
     @Req() request: AuthRequest
   ) {
-    if (request.user.role === "SUPER_ADMIN") {
-      throw new ForbiddenException("Super Admin has view-only access outside Employees.");
-    }
     if (!file || !file.buffer?.length) {
       throw new BadRequestException("Select a PNG, JPG, or WebP logo image to upload.");
     }
@@ -559,9 +553,6 @@ export class AdminController {
 
   @Delete("branding/logo")
   async removeClubLogo(@Req() request: AuthRequest) {
-    if (request.user.role === "SUPER_ADMIN") {
-      throw new ForbiddenException("Super Admin has view-only access outside Employees.");
-    }
     const updated = await this.prisma.clubBranding.upsert({
       where: { id: "default" },
       create: {
@@ -596,9 +587,6 @@ export class AdminController {
     @Body() body: { clubName?: string },
     @Req() request: AuthRequest
   ) {
-    if (request.user.role === "SUPER_ADMIN") {
-      throw new ForbiddenException("Super Admin has view-only access outside Employees.");
-    }
     const clubName = body.clubName?.trim() ?? "";
     if (clubName.length < 2 || clubName.length > 80) {
       throw new BadRequestException("Club name must be between 2 and 80 characters.");

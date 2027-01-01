@@ -167,7 +167,7 @@ function getLocalDateBounds(
 export function KitchenDashboardView() {
   const user = useAuthStore((state) => state.user);
   const hasHydrated = useAuthStore((state) => state.hasHydrated);
-  const isReadOnly = user?.role === "SUPER_ADMIN";
+  const isReadOnly = user?.role !== "KITCHEN_STAFF" && user?.role !== "SUPER_ADMIN";
 
   const [orders, setOrders] = React.useState<MemberOrder[]>([]);
   const [menuItems, setMenuItems] = React.useState<MenuItem[]>([]);

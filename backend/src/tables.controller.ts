@@ -69,9 +69,6 @@ export class TablesController {
   @Post("club-tables")
   @Roles("SUPER_ADMIN")
   async createTable(@Body() body: { name?: string; zone?: string; game?: string; stakes?: string; seats?: number }, @Req() request: AuthRequest) {
-    if (request.user.role === "SUPER_ADMIN") {
-      throw new ForbiddenException("Super Admin has view-only access outside Employees.");
-    }
     const name = typeof body.name === "string" ? body.name.trim() : "";
     const game = typeof body.game === "string" ? body.game.trim() : "";
     const stakes = typeof body.stakes === "string" ? body.stakes.trim() : "";
@@ -116,7 +113,7 @@ export class TablesController {
   }
 
   @Patch("club-tables/:id")
-  @Roles("RECEPTIONIST")
+  @Roles("SUPER_ADMIN")
   async updateTable(
     @Param("id") id: string,
     @Body() body: { active?: boolean; name?: string; zone?: string; game?: string; stakes?: string; seats?: number },
@@ -195,9 +192,6 @@ export class TablesController {
   @Delete("club-tables/:id")
   @Roles("SUPER_ADMIN")
   async deleteTable(@Param("id") id: string, @Req() request: AuthRequest) {
-    if (request.user.role === "SUPER_ADMIN") {
-      throw new ForbiddenException("Super Admin has view-only access outside Employees.");
-    }
     const result = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "ClubTable" ORDER BY id FOR UPDATE`;
       const table = await tx.clubTable.findUnique({ where: { id } });
@@ -266,7 +260,7 @@ export class TablesController {
   }
 
   @Patch("table-requests/:id")
-  @Roles("RECEPTIONIST")
+  @Roles("SUPER_ADMIN")
   async reviewRequest(@Param("id") id: string, @Body() body: { status?: string }, @Req() request: AuthRequest) {
     if (!["APPROVED", "REJECTED"].includes(body.status ?? "")) throw new BadRequestException("Invalid table request review.");
     const pending = await this.prisma.tableRequest.findUnique({ where: { id }, include: { table: true, user: { select: { id: true, fullName: true } } } });

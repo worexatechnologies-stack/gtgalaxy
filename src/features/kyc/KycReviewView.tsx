@@ -30,7 +30,7 @@ export function KycReviewView({ playerId }: { playerId: string }) {
   }, [playerId]);
 
   const canView = user?.role === "RECEPTIONIST" || user?.role === "SUPER_ADMIN";
-  const canReview = user?.role === "RECEPTIONIST";
+  const canReview = user?.role === "RECEPTIONIST" || user?.role === "SUPER_ADMIN";
 
   React.useEffect(() => {
     if (!canView) return;
@@ -89,9 +89,9 @@ export function KycReviewView({ playerId }: { playerId: string }) {
           <div className="border-t border-[#E5E7EB] pt-4"><p className="text-xs font-semibold uppercase tracking-wide text-[#4B5563]">PAN number</p><p className="mt-1 font-mono font-semibold tracking-wider text-[#111827]">{application.panNumber || "Not provided"}</p></div>
           <div><p className="text-xs font-semibold uppercase tracking-wide text-[#4B5563]">Submitted</p><p className="mt-1 text-[#111827]">{formatDate(application.submittedAt)}</p></div>
         </CardContent></Card>
-        <Card><CardHeader><CardTitle>{canReview ? "Review decision" : "Verification status"}</CardTitle><CardDescription>{canReview ? "Approve or decline this member's access decision. Approval unlocks their dashboard and table bookings." : "Super Admin has view-only access. Approvals and updates are handled exclusively by Reception."}</CardDescription></CardHeader><CardContent className="space-y-3">
+        <Card><CardHeader><CardTitle>{canReview ? "Review decision" : "Verification status"}</CardTitle><CardDescription>{canReview ? "Approve or decline this member's access decision. Approval unlocks their dashboard and table bookings." : "Submitted documents and verification status."}</CardDescription></CardHeader><CardContent className="space-y-3">
           <div className="space-y-1 rounded-xl bg-[#FDF2F4] p-3 text-sm text-[#111827]"><div className="flex items-center gap-2 font-medium"><ShieldCheck className="h-4 w-4 shrink-0 text-[#A84D5F]" />Current status: {status.label}</div>{application.reviewedAt ? <p className="pl-6 text-xs text-[#4B5563]">Updated{application.reviewedByName ? ` by ${application.reviewedByName}` : ""} · {formatDate(application.reviewedAt)}</p> : <p className="pl-6 text-xs text-[#4B5563]">Awaiting Reception review</p>}</div>
-          {canReview ? <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-1"><Button className="w-full" disabled={saving || application.status === "APPROVED"} leftIcon={<CheckCircle2 className="h-4 w-4" />} onClick={() => setDecision("APPROVED")}>Approve member</Button><Button className="w-full" disabled={saving || application.status === "REJECTED"} variant="outline" leftIcon={<ShieldX className="h-4 w-4" />} onClick={() => setDecision("REJECTED")}>Decline application</Button></div> : <p className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5 text-xs font-medium text-[#4B5563]">No approval or edit controls are available for Super Admin on KYC records.</p>}
+          {canReview && <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-1"><Button className="w-full" disabled={saving || application.status === "APPROVED"} leftIcon={<CheckCircle2 className="h-4 w-4" />} onClick={() => setDecision("APPROVED")}>Approve member</Button><Button className="w-full" disabled={saving || application.status === "REJECTED"} variant="outline" leftIcon={<ShieldX className="h-4 w-4" />} onClick={() => setDecision("REJECTED")}>Decline application</Button></div>}
         </CardContent></Card>
       </div>
     </div>

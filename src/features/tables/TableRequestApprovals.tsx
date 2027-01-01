@@ -33,7 +33,8 @@ type RequestRow = {
 export function TableRequestApprovals() {
   const user = useAuthStore((state) => state.user);
   const hydrated = useAuthStore((state) => state.hasHydrated);
-  const canReview = user?.role === "RECEPTIONIST";
+  const canView = user?.role === "RECEPTIONIST" || user?.role === "SUPER_ADMIN";
+  const canReview = user?.role === "SUPER_ADMIN";
   const [requests, setRequests] = React.useState<RequestRow[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [working, setWorking] = React.useState("");
@@ -53,7 +54,7 @@ export function TableRequestApprovals() {
   useRealtimeRefresh(["table.requests.updated", "club.tables.updated"], load);
 
   React.useEffect(() => {
-    if (!hydrated || !canReview) return;
+    if (!hydrated || !canView) return;
     let active = true;
     void Promise.resolve()
       .then(load)
@@ -73,7 +74,7 @@ export function TableRequestApprovals() {
       active = false;
       window.clearInterval(timer);
     };
-  }, [canReview, hydrated, load]);
+  }, [canView, hydrated, load]);
 
   const decide = async (request: RequestRow, status: "APPROVED" | "REJECTED") => {
     if (!canReview) return;
@@ -105,7 +106,7 @@ export function TableRequestApprovals() {
     }
   };
 
-  if (!hydrated || !canReview) return null;
+  if (!hydrated || !canView) return null;
   if (loading) {
     return (
       <LoadingState
@@ -140,7 +141,9 @@ export function TableRequestApprovals() {
               )}
             </CardTitle>
             <CardDescription className="mt-1">
-              Review player table requests and approve or decline seats.
+              {canReview
+                ? "Review player table requests and approve or decline seats."
+                : "View player table requests and their current status."}
             </CardDescription>
           </div>
           <div className="flex items-center gap-2">
@@ -212,7 +215,7 @@ export function TableRequestApprovals() {
                         : "warning"
                   }
                 />
-                {request.status === "PENDING_REVIEW" && (
+                {canReview && request.status === "PENDING_REVIEW" && (
                   <>
                     <Button
                       size="sm"

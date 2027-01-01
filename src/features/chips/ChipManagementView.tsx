@@ -218,8 +218,9 @@ const EMPTY_SUMMARY: VaultSummary = {
 
 export function ChipManagementView() {
   const user = useAuthStore((s) => s.user);
-  const isCashier = user?.role === "CASHIER";
+  const isCashier = user?.role === "CASHIER" || user?.role === "SUPER_ADMIN";
   const canLogRequest =
+    user?.role === "SUPER_ADMIN" ||
     user?.role === "CASHIER" ||
     user?.role === "DEALER" ||
     user?.role === "GAME_RUNNER" ||

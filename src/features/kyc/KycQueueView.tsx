@@ -24,6 +24,7 @@ const DOCUMENT_LABELS: Record<KycDocumentField, string> = {
 
 export function KycQueueView() {
   const user = useAuthStore((state) => state.user);
+  const canReview = user?.role === "RECEPTIONIST" || user?.role === "SUPER_ADMIN";
   const [applications, setApplications] = React.useState<MemberKycApplication[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
@@ -80,7 +81,7 @@ export function KycQueueView() {
     <section className="overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-sm">
       <div className="border-b border-[#E5E7EB] p-4 sm:p-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div><h2 className="font-semibold text-[#111827]">Member applications</h2><p className="mt-1 text-sm text-[#4B5563]">{user?.role === "RECEPTIONIST" ? "Open a submission to inspect documents and approve or decline." : "View submitted documents, approval status, and updates made by Reception."}</p></div>
+          <div><h2 className="font-semibold text-[#111827]">Member applications</h2><p className="mt-1 text-sm text-[#4B5563]">{canReview ? "Open a submission to inspect documents and approve or decline." : "View submitted documents, approval status, and updates made by Reception."}</p></div>
           <Input value={search} onChange={(event) => setSearch(event.target.value)} leftIcon={<Search className="h-4 w-4" />} placeholder="Search name, mobile, email, or PAN" aria-label="Search KYC applications" containerClassName="w-full lg:max-w-sm" />
         </div>
         <div className="mt-4 flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Filter applications">
@@ -88,7 +89,7 @@ export function KycQueueView() {
         </div>
       </div>
       <div className="divide-y divide-[#E5E7EB]">
-        {loading ? <QueueSkeleton /> : filtered.length ? filtered.map((application) => <ApplicationRow key={application.id} application={application} canReview={user?.role === "RECEPTIONIST"} />) : <div className="px-5 py-14 text-center"><div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FDF2F4] text-[#A84D5F]"><FileSearch className="h-5 w-5" /></div><p className="mt-3 text-sm font-semibold text-[#111827]">{applications.length ? "No applications match this filter" : "No member applications yet"}</p><p className="mt-1 text-sm text-[#4B5563]">{applications.length ? "Try another status or search term." : "New member submissions will appear here automatically."}</p></div>}
+        {loading ? <QueueSkeleton /> : filtered.length ? filtered.map((application) => <ApplicationRow key={application.id} application={application} canReview={canReview} />) : <div className="px-5 py-14 text-center"><div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FDF2F4] text-[#A84D5F]"><FileSearch className="h-5 w-5" /></div><p className="mt-3 text-sm font-semibold text-[#111827]">{applications.length ? "No applications match this filter" : "No member applications yet"}</p><p className="mt-1 text-sm text-[#4B5563]">{applications.length ? "Try another status or search term." : "New member submissions will appear here automatically."}</p></div>}
       </div>
     </section>
   </div>;

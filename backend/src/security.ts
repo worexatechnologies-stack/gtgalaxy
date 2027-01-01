@@ -55,7 +55,12 @@ export class RolesGuard implements CanActivate {
     const roles = this.reflector.getAllAndOverride<User["role"][]>(ROLES_KEY, [context.getHandler(), context.getClass()]);
     if (!roles?.length) return true;
     const request = context.switchToHttp().getRequest<AuthRequest>();
-    if (!request.user || !roles.includes(request.user.role)) throw new ForbiddenException("You do not have permission to do that.");
+    const isSuperAdminStaffRoute =
+      request.user?.role === "SUPER_ADMIN" &&
+      roles.some((role) => role !== "PLAYER");
+    if (!request.user || (!roles.includes(request.user.role) && !isSuperAdminStaffRoute)) {
+      throw new ForbiddenException("You do not have permission to do that.");
+    }
     return true;
   }
 }

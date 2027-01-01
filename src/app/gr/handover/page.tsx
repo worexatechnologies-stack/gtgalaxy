@@ -38,7 +38,7 @@ function initials(name: string) {
 
 export default function GrHandoverPage() {
   const user = useAuthStore((s) => s.user);
-  const isGr = user?.role === "GAME_RUNNER";
+  const isGr = user?.role === "GAME_RUNNER" || user?.role === "SUPER_ADMIN";
   const custody = useCustodyData();
   const [refreshing, setRefreshing] = React.useState(false);
   const [busyId, setBusyId] = React.useState<string | null>(null);

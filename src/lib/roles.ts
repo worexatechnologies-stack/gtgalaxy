@@ -33,8 +33,8 @@ export const ROLE_DEFINITIONS: Record<AuthRole, RoleDefinition> = {
   SUPER_ADMIN: {
     role: "SUPER_ADMIN",
     label: "Super Admin",
-    shortDescription: "Full executive oversight across guest check-in, tables, kitchen, staff, and view-only KYC.",
-    permissionsSummary: "Reception Check-In, Players, Tables, Kitchen, Staff, Reports, Settings, and View-Only KYC",
+    shortDescription: "Full access to all club operations, member records, staff, and configuration.",
+    permissionsSummary: "All club modules, member and staff actions, operations, reports, and settings",
     defaultRoute: "/reception",
     allowedRoutes: [...ALL_MODULE_ROUTES, "/superadmin"],
     badgeVariant: "gold",

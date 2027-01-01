@@ -44,7 +44,7 @@ interface BonusPlayerOption {
 
 export default function CashierBonusPage() {
   const user = useAuthStore((s) => s.user);
-  const isCashier = user?.role === "CASHIER";
+  const isCashier = user?.role === "CASHIER" || user?.role === "SUPER_ADMIN";
   const [bonuses, setBonuses] = React.useState<BonusRow[]>([]);
   const [players, setPlayers] = React.useState<BonusPlayerOption[]>([]);
   const [summary, setSummary] = React.useState({ count: 0, totalBonusInr: 0 });

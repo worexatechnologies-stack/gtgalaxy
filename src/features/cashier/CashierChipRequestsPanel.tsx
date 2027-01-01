@@ -66,7 +66,7 @@ export function CashierChipRequestsPanel({
   mode?: "all" | "requests" | "issue";
 }) {
   const user = useAuthStore((s) => s.user);
-  const isCashier = user?.role === "CASHIER";
+  const isCashier = user?.role === "CASHIER" || user?.role === "SUPER_ADMIN";
 
   const [summary, setSummary] = React.useState<ChipRequestSummary>(EMPTY_SUMMARY);
   const [requests, setRequests] = React.useState<ChipRequestRecord[]>([]);
