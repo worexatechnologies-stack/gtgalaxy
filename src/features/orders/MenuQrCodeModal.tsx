@@ -139,6 +139,15 @@ export function MenuQrCodeModal({
     );
   }, [selectedTable, activeSeat, activeVersion]);
 
+  const relativeMenuHref = React.useMemo(() => {
+    const qs = new URLSearchParams();
+    if (selectedTable) qs.set("table", selectedTable);
+    if (activeSeat) qs.set("seat", activeSeat);
+    if (activeVersion) qs.set("v", activeVersion);
+    const query = qs.toString();
+    return query ? `/menu?${query}` : "/menu";
+  }, [selectedTable, activeSeat, activeVersion]);
+
   React.useEffect(() => {
     if (!open) return;
     let active = true;
@@ -307,15 +316,6 @@ export function MenuQrCodeModal({
       toast.error("Could not copy link.");
     }
   };
-
-  const relativeMenuHref = React.useMemo(() => {
-    const qs = new URLSearchParams();
-    if (selectedTable) qs.set("table", selectedTable);
-    if (activeSeat) qs.set("seat", activeSeat);
-    if (activeVersion) qs.set("v", activeVersion);
-    const query = qs.toString();
-    return query ? `/menu?${query}` : "/menu";
-  }, [selectedTable, activeSeat, activeVersion]);
 
   return (
     <div
