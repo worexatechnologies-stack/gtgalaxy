@@ -311,7 +311,7 @@ export const useSettlementsStore = create<SettlementsState>()((set, get) => ({
                       timestamp,
                       notes:
                         notes?.trim() ||
-                        `Recorded ${totalQty} returned chips (₹${totalValue.toLocaleString("en-IN")}).`,
+                        `Recorded ${totalQty} returned chips (${totalValue.toLocaleString("en-IN")}).`,
                     },
                   ],
                 }
@@ -384,7 +384,7 @@ export const useSettlementsStore = create<SettlementsState>()((set, get) => ({
                       timestamp,
                       notes:
                         notes?.trim() ||
-                        `Runner verified ₹${runnerValue.toLocaleString("en-IN")}. Sent to Cashier.`,
+                        `Runner verified ${runnerValue.toLocaleString("en-IN")}. Sent to Cashier.`,
                     },
                   ],
                 }
@@ -440,7 +440,7 @@ export const useSettlementsStore = create<SettlementsState>()((set, get) => ({
                       timestamp,
                       notes:
                         notes?.trim() ||
-                        `Updated chip count to ₹${totalValue.toLocaleString("en-IN")}.`,
+                        `Updated chip count to ${totalValue.toLocaleString("en-IN")}.`,
                     },
                   ],
                 }
@@ -497,7 +497,7 @@ export const useSettlementsStore = create<SettlementsState>()((set, get) => ({
                             actorName: actor.name,
                             actorRole: actor.role,
                             timestamp,
-                            notes: `Ready for demo cash handover of ₹${item.finalChipValue.toLocaleString("en-IN")}.`,
+                            notes: `Ready for demo cash handover of ${item.finalChipValue.toLocaleString("en-IN")}.`,
                           },
                         ]
                       : []),
@@ -521,7 +521,7 @@ export const useSettlementsStore = create<SettlementsState>()((set, get) => ({
             eventType: "PAYMENT_READY",
             category: "Settlements",
             title: "Payment Ready",
-            message: `Demo payout of ₹${s.finalChipValue.toLocaleString("en-IN")} is ready for ${s.playerName} (${s.id}).`,
+            message: `Demo payout of ${s.finalChipValue.toLocaleString("en-IN")} is ready for ${s.playerName} (${s.id}).`,
             href: "/settlements",
             actorName: actor.name,
           });
@@ -608,7 +608,7 @@ export const useSettlementsStore = create<SettlementsState>()((set, get) => ({
                       timestamp,
                       notes:
                         notes?.trim() ||
-                        `${payoutMethod} recorded (Ref: ${payoutReference.trim()}) for ₹${item.finalChipValue.toLocaleString("en-IN")}.`,
+                        `${payoutMethod} recorded (Ref: ${payoutReference.trim()}) for ${item.finalChipValue.toLocaleString("en-IN")}.`,
                     },
                   ],
                 }
@@ -667,7 +667,7 @@ export const useSettlementsStore = create<SettlementsState>()((set, get) => ({
           eventType: "PAYMENT_COLLECTED",
           category: "Settlements",
           title: "Payment Collected",
-          message: `${confirmedBy.trim()} confirmed collection for ${s.id} (₹${s.finalChipValue.toLocaleString("en-IN")}).`,
+          message: `${confirmedBy.trim()} confirmed collection for ${s.id} (${s.finalChipValue.toLocaleString("en-IN")}).`,
           href: "/settlements",
           actorName: actor.name,
         });

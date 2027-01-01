@@ -1,12 +1,14 @@
 export type UserRole =
   | "SUPER_ADMIN"
+  | "MANAGER"
   | "RECEPTIONIST"
   | "DEALER"
   | "CHIP_RUNNER"
   | "GAME_RUNNER"
   | "CASHIER"
   | "KITCHEN_STAFF"
-  | "LEADERBOARD";
+  | "LEADERBOARD"
+  | "BOUNCER";
 
 export type AuthRole = UserRole | "PLAYER";
 

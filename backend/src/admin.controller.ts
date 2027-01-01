@@ -59,8 +59,11 @@ const MANAGED_STAFF_ROLES = [
   "RECEPTIONIST",
   "KITCHEN_STAFF",
   "CASHIER",
+  "DEALER",
   "GAME_RUNNER",
+  "MANAGER",
   "LEADERBOARD",
+  "BOUNCER",
 ] as const;
 type ManagedStaffRole = (typeof MANAGED_STAFF_ROLES)[number];
 
@@ -112,8 +115,10 @@ export class AdminController {
             "RECEPTIONIST",
             "KITCHEN_STAFF",
             "CASHIER",
+            "DEALER",
             "GAME_RUNNER",
             "LEADERBOARD",
+            "BOUNCER",
           ],
         },
       },
@@ -160,9 +165,15 @@ export class AdminController {
           ? "Rankings"
           : role === "CASHIER"
             ? "Cage & Table Chips"
-            : role === "GAME_RUNNER"
-              ? "Table & Chip Runner"
-              : "Kitchen Service");
+            : role === "DEALER"
+              ? "Table Games"
+              : role === "GAME_RUNNER"
+                ? "Table & Chip Runner"
+                : role === "MANAGER"
+                  ? "Floor Supervisor"
+                  : role === "BOUNCER"
+                    ? "Entrance Gate Security"
+                    : "Kitchen Service");
 
     if (fullName.length < 2) {
       throw new BadRequestException("Enter a full name (at least 2 characters).");
@@ -174,7 +185,7 @@ export class AdminController {
       throw new BadRequestException("Password must be between 4 and 128 characters.");
     }
     if (!MANAGED_STAFF_ROLES.includes(role)) {
-      throw new BadRequestException("Role must be Receptionist, Kitchen Staff, Cashier, Game Runner (GR), or Leaderboard.");
+      throw new BadRequestException("Role must be Receptionist, Kitchen Staff, Cashier, Dealer, Game Runner (GR), Manager, Bouncer, or Leaderboard.");
     }
 
     const existingEmail = await this.prisma.user.findUnique({ where: { email } });
@@ -196,9 +207,15 @@ export class AdminController {
           ? "LB"
           : role === "CASHIER"
             ? "CSH"
-            : role === "GAME_RUNNER"
-              ? "GR"
-              : "KIT";
+            : role === "DEALER"
+              ? "DLR"
+              : role === "GAME_RUNNER"
+                ? "GR"
+                : role === "MANAGER"
+                  ? "MGR"
+                  : role === "BOUNCER"
+                    ? "BNC"
+                    : "KIT";
     const employeeId = `${prefix}-${String(count + 1).padStart(3, "0")}`;
     const passwordHash = await hashPassword(password);
 
@@ -283,7 +300,7 @@ export class AdminController {
     if (body.role !== undefined) {
       const role = body.role.trim().toUpperCase() as ManagedStaffRole;
       if (!MANAGED_STAFF_ROLES.includes(role)) {
-        throw new BadRequestException("Role must be Receptionist, Kitchen Staff, Cashier, Game Runner (GR), or Leaderboard.");
+        throw new BadRequestException("Role must be Receptionist, Kitchen Staff, Cashier, Dealer, Game Runner (GR), Bouncer, or Leaderboard.");
       }
       data.role = role;
     }
@@ -448,14 +465,7 @@ export class AdminController {
             : "Your KYC submission was declined by Reception. Please review and resubmit.",
         href: nextStatus === "APPROVED" ? "/member-dashboard" : "/member-kyc",
       },
-      {
-        recipientRole: "SUPER_ADMIN",
-        category: "KYC",
-        type: nextStatus === "APPROVED" ? "KYC_APPROVED" : "KYC_REJECTED",
-        title: nextStatus === "APPROVED" ? `KYC Approved · ${updated.fullName}` : `KYC Declined · ${updated.fullName}`,
-        message: `${actorName} ${nextStatus === "APPROVED" ? "approved" : "declined"} ${updated.fullName}'s KYC application.`,
-        href: `/kyc/${id}`,
-      },
+      // Super Admin monitors KYC live on dashboard without notifications
     ]);
     return { success: true, reviewedByName: actorName };
   }

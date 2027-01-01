@@ -37,6 +37,7 @@ import { readUrlParam, setUrlParams } from "@/hooks/useUrlQueryState";
 import { useAuthStore, usePlayersStore } from "@/store";
 import { formatChairReadable } from "@/features/tables/BookedSeatMap";
 import { ORDER_STATUS_LABELS, ORDER_STATUS_VARIANTS } from "@/features/orders/types";
+import { PlayerFullHistoryPanel } from "./PlayerFullHistoryPanel";
 import type { Player, UploadedMemberDocument } from "@/types";
 import { cn } from "@/utils";
 
@@ -193,6 +194,30 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
   }
 
   if (!player) {
+    // Allow Cashier / GR / Manager to inspect full chip, timing, balance & remark history directly by UUID
+    const canViewHistory =
+      user?.role === "CASHIER" ||
+      user?.role === "GAME_RUNNER" ||
+      user?.role === "MANAGER" ||
+      user?.role === "SUPER_ADMIN";
+    if (canViewHistory && /^[0-9a-f-]{36}$/i.test(playerId)) {
+      return (
+        <div className="space-y-5 pb-8">
+          <PageHeader
+            title="Player Full History"
+            description="Complete profile, check-in vs seat-in timings, round-by-round buy-ins, leftovers, bonuses & remarks."
+            actions={
+              <Link href="/cashier/amount">
+                <Button variant="outline" size="sm" leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}>
+                  Back
+                </Button>
+              </Link>
+            }
+          />
+          <PlayerFullHistoryPanel userId={playerId} />
+        </div>
+      );
+    }
     return (
       <div className="space-y-4">
         <PageHeader title="Member Not Found" />
@@ -703,6 +728,9 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
           </Card>}
         </div>
       )}
+
+      {/* Complete GR ↔ Cashier Chip, Timing, Balance, Bonus & Remark History */}
+      <PlayerFullHistoryPanel userId={player.id} />
 
       {/* Document Inline Preview Modal — Super Admin only */}
       {canViewDocuments && docPreview && (

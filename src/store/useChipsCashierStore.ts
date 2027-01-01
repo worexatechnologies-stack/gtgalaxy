@@ -109,7 +109,7 @@ export const useChipsCashierStore = create<ChipsCashierState>()((set, get) => ({
         if (input.quantity > stock.availableQty) {
           return {
             success: false,
-            error: `Only ${stock.availableQty} × ₹${input.denomination.toLocaleString("en-IN")} chips available in vault.`,
+            error: `Only ${stock.availableQty} × ${input.denomination.toLocaleString("en-IN")} chips available in vault.`,
           };
         }
 
@@ -139,7 +139,7 @@ export const useChipsCashierStore = create<ChipsCashierState>()((set, get) => ({
               actorName: input.requestedBy,
               actorRole: input.requestedByRole ?? "Receptionist",
               timestamp,
-              notes: `Requested ${input.quantity} × ₹${input.denomination.toLocaleString("en-IN")} chips (₹${totalValue.toLocaleString("en-IN")}).`,
+              notes: `Requested ${input.quantity} × ${input.denomination.toLocaleString("en-IN")} chips (${totalValue.toLocaleString("en-IN")}).`,
             },
           ],
         };
@@ -149,7 +149,7 @@ export const useChipsCashierStore = create<ChipsCashierState>()((set, get) => ({
           eventType: "CHIP_REQUEST_RECEIVED",
           category: "Chips & Cashier",
           title: "Chip Request Received",
-          message: `${tx.playerName} requested ${tx.quantity} × ₹${tx.denomination.toLocaleString("en-IN")} (₹${tx.totalValue.toLocaleString("en-IN")}) at Table #${tx.tableNumber}, Seat ${tx.seatNumber}.`,
+          message: `${tx.playerName} requested ${tx.quantity} × ${tx.denomination.toLocaleString("en-IN")} (${tx.totalValue.toLocaleString("en-IN")}) at Table #${tx.tableNumber}, Seat ${tx.seatNumber}.`,
           href: "/cashier",
           actorName: input.requestedBy,
         });
@@ -221,7 +221,7 @@ export const useChipsCashierStore = create<ChipsCashierState>()((set, get) => ({
             eventType: "CHIP_REQUEST_APPROVED",
             category: "Chips & Cashier",
             title: "Chip Request Approved",
-            message: `Cashier approved ${updatedTx.id} (₹${updatedTx.totalValue.toLocaleString("en-IN")} via ${paymentMethod}) for ${updatedTx.playerName}.`,
+            message: `Cashier approved ${updatedTx.id} (${updatedTx.totalValue.toLocaleString("en-IN")} via ${paymentMethod}) for ${updatedTx.playerName}.`,
             href: "/chips",
             actorName: actor.name,
           });
@@ -309,7 +309,7 @@ export const useChipsCashierStore = create<ChipsCashierState>()((set, get) => ({
                       timestamp,
                       notes:
                         notes?.trim() ||
-                        `Verified ${item.quantity} × ₹${item.denomination.toLocaleString("en-IN")} chips from cage.`,
+                        `Verified ${item.quantity} × ${item.denomination.toLocaleString("en-IN")} chips from cage.`,
                     },
                   ],
                 }
@@ -341,7 +341,7 @@ export const useChipsCashierStore = create<ChipsCashierState>()((set, get) => ({
         if (!stock || stock.availableQty < tx.quantity) {
           return {
             success: false,
-            error: `Insufficient vault stock for ₹${tx.denomination.toLocaleString("en-IN")} chips.`,
+            error: `Insufficient vault stock for ${tx.denomination.toLocaleString("en-IN")} chips.`,
           };
         }
 
@@ -376,7 +376,7 @@ export const useChipsCashierStore = create<ChipsCashierState>()((set, get) => ({
                 timestamp,
                 notes:
                   notes?.trim() ||
-                  `Delivered ${item.quantity} × ₹${item.denomination.toLocaleString("en-IN")} chips to ${item.playerName} at Seat ${item.seatNumber}.`,
+                  `Delivered ${item.quantity} × ${item.denomination.toLocaleString("en-IN")} chips to ${item.playerName} at Seat ${item.seatNumber}.`,
               },
             ],
           };

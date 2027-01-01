@@ -35,11 +35,23 @@ export interface OrderRow {
   seat_label: string | null;
   note: string | null;
   total: number;
-  status: "NEW" | "PREPARING" | "SERVED" | "COMPLETED";
+  status:
+    | "NEW"
+    | "ACCEPTED"
+    | "PREPARING"
+    | "READY"
+    | "SERVED"
+    | "COMPLETED"
+    | "CANCELLED";
   created_at: string;
+  accepted_at?: string | null;
   preparing_at?: string | null;
+  ready_at?: string | null;
   served_at?: string | null;
   completed_at?: string | null;
+  cancelled_at?: string | null;
+  cancel_reason?: string | null;
+  prep_duration_seconds?: number | null;
 }
 
 export type MemberOrder = OrderRow & { items: OrderItem[] };
@@ -47,10 +59,15 @@ export type MemberOrder = OrderRow & { items: OrderItem[] };
 export interface KitchenOrderCounts {
   active: number;
   newCount: number;
+  acceptedCount?: number;
   preparingCount: number;
+  readyCount?: number;
   servedCount: number;
   completedCount: number;
+  cancelledCount?: number;
+  historyCount?: number;
   completedTodayCount: number;
+  avgPrepSeconds?: number;
   activeValue: number;
 }
 
@@ -76,8 +93,6 @@ export interface KitchenOrdersResponse {
 
 export function formatClubCurrency(amount: number) {
   return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
     maximumFractionDigits: 2,
   }).format(amount);
 }
@@ -112,40 +127,72 @@ export function parseTableParts(tableLabel: string): {
 
 export const ORDER_STATUS_LABELS: Record<OrderRow["status"], string> = {
   NEW: "New",
+  ACCEPTED: "Accepted",
   PREPARING: "Preparing",
+  READY: "Ready",
   SERVED: "Served",
   COMPLETED: "Completed",
+  CANCELLED: "Cancelled",
 };
 
 export const ORDER_STATUS_VARIANTS: Record<
   OrderRow["status"],
-  "danger" | "warning" | "success" | "neutral"
+  "danger" | "warning" | "success" | "neutral" | "info" | "gold"
 > = {
   NEW: "danger",
+  ACCEPTED: "info",
   PREPARING: "warning",
+  READY: "gold",
   SERVED: "success",
   COMPLETED: "neutral",
+  CANCELLED: "danger",
 };
+
+export function isCancellableOrderStatus(status: OrderRow["status"]): boolean {
+  return (
+    status === "NEW" ||
+    status === "ACCEPTED" ||
+    status === "PREPARING" ||
+    status === "READY"
+  );
+}
 
 export function nextOrderStatus(
   status: OrderRow["status"]
-): "PREPARING" | "SERVED" | "COMPLETED" | null {
-  if (status === "NEW") return "PREPARING";
-  if (status === "PREPARING") return "SERVED";
+): "ACCEPTED" | "PREPARING" | "READY" | "SERVED" | "COMPLETED" | null {
+  if (status === "NEW") return "ACCEPTED";
+  if (status === "ACCEPTED") return "PREPARING";
+  if (status === "PREPARING") return "READY";
+  if (status === "READY") return "SERVED";
   if (status === "SERVED") return "COMPLETED";
   return null;
 }
 
 export function nextOrderActionLabel(status: OrderRow["status"]): string | null {
-  if (status === "NEW") return "Start";
-  if (status === "PREPARING") return "Serve";
-  if (status === "SERVED") return "Done";
+  if (status === "NEW") return "Accept";
+  if (status === "ACCEPTED") return "Prepare";
+  if (status === "PREPARING") return "Ready";
+  if (status === "READY") return "Serve";
+  if (status === "SERVED") return "Complete";
   return null;
 }
 
 export function nextOrderFullActionLabel(status: OrderRow["status"]): string | null {
-  if (status === "NEW") return "Start Preparing";
-  if (status === "PREPARING") return "Mark Served";
+  if (status === "NEW") return "Accept Order";
+  if (status === "ACCEPTED") return "Start Preparing";
+  if (status === "PREPARING") return "Mark Ready";
+  if (status === "READY") return "Mark Served";
   if (status === "SERVED") return "Complete Order";
   return null;
+}
+
+export function formatPrepDuration(seconds?: number | null): string {
+  if (!seconds || seconds <= 0) return "—";
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  if (mins === 0) return `${secs}s`;
+  if (mins < 60) return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  const rem = mins % 60;
+  return rem ? `${hrs}h ${rem}m` : `${hrs}h`;
 }

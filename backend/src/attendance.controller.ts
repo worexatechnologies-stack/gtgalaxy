@@ -46,6 +46,7 @@ type SessionEntry = {
   tableLabel: string;
   seats: string[];
   checkedInAt: Date;
+  seatInAt: Date | null;
   checkedOutAt: Date | null;
   checkedInBy: string | null;
   checkedOutBy: string | null;
@@ -111,6 +112,7 @@ export class AttendanceController {
         tableLabel: booking.table.name || `Table ${booking.table.number}`,
         seats: booking.chairs.map((chair) => chair.chairLabel),
         checkedInAt: booking.checkedInAt,
+        seatInAt: booking.seatInAt,
         checkedOutAt: booking.checkedOutAt,
         breaks: booking.breaks,
       })),
@@ -124,6 +126,7 @@ export class AttendanceController {
           tableLabel: request.table.name || `Table ${request.table.number}`,
           seats: [] as string[],
           checkedInAt: request.checkedInAt,
+          seatInAt: null as Date | null,
           checkedOutAt: request.checkedOutAt,
           breaks: request.breaks,
         })),
@@ -147,11 +150,12 @@ export class AttendanceController {
             : latest
         );
       const breaks = visits.flatMap((visit) => visit.breaks);
+      // Play timer starts strictly from seatInAt (when GR hands physical coins to member)
       const secondsToday = visits.reduce(
         (seconds, visit) =>
           seconds +
           playingSeconds(
-            visit.checkedInAt,
+            visit.seatInAt,
             visit.checkedOutAt,
             visit.breaks,
             now,
@@ -166,11 +170,12 @@ export class AttendanceController {
         tableLabel: current.tableLabel,
         seats: current.seats,
         status: attendanceStatus(
-          current.checkedInAt,
+          current.seatInAt,
           current.checkedOutAt,
           current.breaks
         ),
         checkedInAt: current.checkedInAt?.toISOString() ?? null,
+        seatInAt: current.seatInAt?.toISOString() ?? null,
         checkedOutAt: current.checkedOutAt?.toISOString() ?? null,
         breaks: breaks.map((pause) => ({
           startedAt: pause.startedAt.toISOString(),
@@ -275,6 +280,7 @@ export class AttendanceController {
         tableLabel: booking.table.name || `Table ${booking.table.number}`,
         seats: booking.chairs.map((chair) => chair.chairLabel),
         checkedInAt: booking.checkedInAt!,
+        seatInAt: booking.seatInAt,
         checkedOutAt: booking.checkedOutAt,
         checkedInBy: null,
         checkedOutBy: null,
@@ -290,6 +296,7 @@ export class AttendanceController {
           tableLabel: request.table.name || `Table ${request.table.number}`,
           seats: [] as string[],
           checkedInAt: request.checkedInAt!,
+          seatInAt: null as Date | null,
           checkedOutAt: request.checkedOutAt,
           checkedInBy: null,
           checkedOutBy: null,
@@ -341,7 +348,7 @@ export class AttendanceController {
           (sum, visit) =>
             sum +
             playingSeconds(
-              visit.checkedInAt,
+              visit.seatInAt,
               visit.checkedOutAt,
               visit.breaks,
               now,
@@ -353,7 +360,7 @@ export class AttendanceController {
           (sum, visit) =>
             sum +
             breakSeconds(
-              visit.checkedInAt,
+              visit.seatInAt,
               visit.checkedOutAt,
               visit.breaks,
               now,
@@ -371,14 +378,16 @@ export class AttendanceController {
           seats: current.seats,
           status: active
             ? attendanceStatus(
-                active.checkedInAt,
+                active.seatInAt,
                 active.checkedOutAt,
                 active.breaks
               )
             : ("CHECKED_OUT" as const),
           hasActiveSession: Boolean(active),
+          hasActiveTimer: Boolean(active?.seatInAt),
           sessionsCount: visits.length,
           checkedInAt: current.checkedInAt.toISOString(),
+          seatInAt: current.seatInAt?.toISOString() ?? null,
           checkedOutAt: current.checkedOutAt?.toISOString() ?? null,
           secondsInWeek,
           breakSecondsInWeek,
@@ -500,6 +509,7 @@ export class AttendanceController {
         tableLabel: booking.table.name || `Table ${booking.table.number}`,
         seats: booking.chairs.map((chair) => chair.chairLabel),
         checkedInAt: booking.checkedInAt!,
+        seatInAt: booking.seatInAt,
         checkedOutAt: booking.checkedOutAt,
         checkedInBy: null,
         checkedOutBy: null,
@@ -515,6 +525,7 @@ export class AttendanceController {
           tableLabel: request.table.name || `Table ${request.table.number}`,
           seats: [] as string[],
           checkedInAt: request.checkedInAt!,
+          seatInAt: null as Date | null,
           checkedOutAt: request.checkedOutAt,
           checkedInBy: null,
           checkedOutBy: null,
@@ -565,7 +576,7 @@ export class AttendanceController {
           (sum, visit) =>
             sum +
             playingSeconds(
-              visit.checkedInAt,
+              visit.seatInAt,
               visit.checkedOutAt,
               visit.breaks,
               now,
@@ -577,7 +588,7 @@ export class AttendanceController {
           (sum, visit) =>
             sum +
             breakSeconds(
-              visit.checkedInAt,
+              visit.seatInAt,
               visit.checkedOutAt,
               visit.breaks,
               now,
@@ -595,14 +606,16 @@ export class AttendanceController {
           seats: current.seats,
           status: active
             ? attendanceStatus(
-                active.checkedInAt,
+                active.seatInAt,
                 active.checkedOutAt,
                 active.breaks
               )
             : ("CHECKED_OUT" as const),
           hasActiveSession: Boolean(active),
+          hasActiveTimer: Boolean(active?.seatInAt),
           sessionsCount: visits.length,
           checkedInAt: current.checkedInAt.toISOString(),
+          seatInAt: current.seatInAt?.toISOString() ?? null,
           checkedOutAt: current.checkedOutAt?.toISOString() ?? null,
           secondsInMonth,
           breakSecondsInMonth,
@@ -710,6 +723,7 @@ export class AttendanceController {
         table: booking.table.name || `Table ${booking.table.number}`,
         seats: booking.chairs.map((chair) => chair.chairLabel),
         checkedInAt: booking.checkedInAt!,
+        seatInAt: booking.seatInAt,
         checkedOutAt: booking.checkedOutAt,
         checkedInBy: booking.checkInActor?.fullName ?? null,
         checkedOutBy: booking.checkOutActor?.fullName ?? null,
@@ -720,6 +734,7 @@ export class AttendanceController {
         table: request.table.name || `Table ${request.table.number}`,
         seats: [] as string[],
         checkedInAt: request.checkedInAt!,
+        seatInAt: null as Date | null,
         checkedOutAt: request.checkedOutAt,
         checkedInBy: request.checkInActor?.fullName ?? null,
         checkedOutBy: request.checkOutActor?.fullName ?? null,
@@ -729,13 +744,13 @@ export class AttendanceController {
 
     const serializeVisit = (visit: (typeof visits)[number]) => {
       const fullPlaying = playingSeconds(
-        visit.checkedInAt,
+        visit.seatInAt,
         visit.checkedOutAt,
         visit.breaks,
         now
       );
       const fullBreak = breakSeconds(
-        visit.checkedInAt,
+        visit.seatInAt,
         visit.checkedOutAt,
         visit.breaks,
         now
@@ -745,11 +760,12 @@ export class AttendanceController {
         table: visit.table,
         seats: visit.seats,
         checkedInAt: visit.checkedInAt.toISOString(),
+        seatInAt: visit.seatInAt?.toISOString() ?? null,
         checkedOutAt: visit.checkedOutAt?.toISOString() ?? null,
         checkedInBy: visit.checkedInBy,
         checkedOutBy: visit.checkedOutBy,
         status: attendanceStatus(
-          visit.checkedInAt,
+          visit.seatInAt,
           visit.checkedOutAt,
           visit.breaks
         ),
@@ -794,14 +810,14 @@ export class AttendanceController {
           .map((visit) => {
             const base = serializeVisit(visit);
             const monthPlayingSeconds = playingSeconds(
-              visit.checkedInAt,
+              visit.seatInAt,
               visit.checkedOutAt,
               visit.breaks,
               now,
               month
             );
             const monthBreakSeconds = breakSeconds(
-              visit.checkedInAt,
+              visit.seatInAt,
               visit.checkedOutAt,
               visit.breaks,
               now,
@@ -834,14 +850,14 @@ export class AttendanceController {
           .map((visit) => {
             const base = serializeVisit(visit);
             const weekPlayingSeconds = playingSeconds(
-              visit.checkedInAt,
+              visit.seatInAt,
               visit.checkedOutAt,
               visit.breaks,
               now,
               week
             );
             const weekBreakSeconds = breakSeconds(
-              visit.checkedInAt,
+              visit.seatInAt,
               visit.checkedOutAt,
               visit.breaks,
               now,

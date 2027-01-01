@@ -1,5 +1,6 @@
 import {
   Controller,
+  Delete,
   Get,
   NotFoundException,
   Param,
@@ -29,6 +30,24 @@ function scopeForUser(user: AuthRequest["user"]): Prisma.NotificationWhereInput 
   };
 }
 
+function visibleWhereForUser(user: AuthRequest["user"]): Prisma.NotificationWhereInput {
+  return {
+    AND: [
+      scopeForUser(user),
+      {
+        NOT: {
+          reads: {
+            some: {
+              userId: user.id,
+              dismissedAt: { not: null },
+            },
+          },
+        },
+      },
+    ],
+  };
+}
+
 @Controller("api/notifications")
 @UseGuards(SessionGuard)
 export class NotificationsController {
@@ -36,13 +55,17 @@ export class NotificationsController {
 
   @Get()
   async list(@Req() request: AuthRequest) {
-    const where = scopeForUser(request.user);
+    // Super Admin uses live Cashier & GR dashboards directly — zero notification spam
+    if (request.user.role === "SUPER_ADMIN") {
+      return { notifications: [], unreadCount: 0 };
+    }
+    const where = visibleWhereForUser(request.user);
     const rows = await this.prisma.notification.findMany({
       where,
       include: {
         reads: {
           where: { userId: request.user.id },
-          select: { userId: true },
+          select: { userId: true, dismissedAt: true },
         },
       },
       orderBy: { createdAt: "desc" },
@@ -69,15 +92,14 @@ export class NotificationsController {
 
   @Post(":id/read")
   async markRead(
-    @Param("id", new ParseUUIDPipe({ version: "4" })) id: string,
+    @Param("id", new ParseUUIDPipe()) id: string,
     @Req() request: AuthRequest
   ) {
-    const where: Prisma.NotificationWhereInput = {
-      id,
-      ...scopeForUser(request.user),
-    };
     const visible = await this.prisma.notification.findFirst({
-      where,
+      where: {
+        id,
+        ...visibleWhereForUser(request.user),
+      },
       select: { id: true },
     });
     if (!visible) {
@@ -103,8 +125,11 @@ export class NotificationsController {
 
   @Post("read-all")
   async markAllRead(@Req() request: AuthRequest) {
+    if (request.user.role === "SUPER_ADMIN") {
+      return { success: true, markedCount: 0 };
+    }
     const rows = await this.prisma.notification.findMany({
-      where: scopeForUser(request.user),
+      where: visibleWhereForUser(request.user),
       select: { id: true },
       orderBy: { createdAt: "desc" },
       take: 100,
@@ -121,5 +146,100 @@ export class NotificationsController {
     }
 
     return { success: true, markedCount: rows.length };
+  }
+
+  @Delete(":id")
+  async removeOne(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Req() request: AuthRequest
+  ) {
+    const row = await this.prisma.notification.findFirst({
+      where: {
+        id,
+        ...visibleWhereForUser(request.user),
+      },
+      select: { id: true, recipientUserId: true },
+    });
+    if (!row) {
+      throw new NotFoundException("Notification not found.");
+    }
+
+    // Hard-delete personal notifications; soft-dismiss shared role broadcasts per user
+    if (row.recipientUserId === request.user.id) {
+      await this.prisma.notification.delete({ where: { id: row.id } });
+      return { success: true, mode: "deleted" as const };
+    }
+
+    const now = new Date();
+    await this.prisma.notificationRead.upsert({
+      where: {
+        notificationId_userId: {
+          notificationId: row.id,
+          userId: request.user.id,
+        },
+      },
+      create: {
+        notificationId: row.id,
+        userId: request.user.id,
+        readAt: now,
+        dismissedAt: now,
+      },
+      update: {
+        dismissedAt: now,
+      },
+    });
+    return { success: true, mode: "dismissed" as const };
+  }
+
+  @Delete()
+  async clearAll(@Req() request: AuthRequest) {
+    if (request.user.role === "SUPER_ADMIN") {
+      return { success: true, clearedCount: 0 };
+    }
+    const rows = await this.prisma.notification.findMany({
+      where: visibleWhereForUser(request.user),
+      select: { id: true, recipientUserId: true },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+    });
+    if (rows.length === 0) {
+      return { success: true, clearedCount: 0 };
+    }
+
+    const personalIds = rows
+      .filter((r) => r.recipientUserId === request.user.id)
+      .map((r) => r.id);
+    const sharedIds = rows
+      .filter((r) => r.recipientUserId !== request.user.id)
+      .map((r) => r.id);
+
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      if (personalIds.length > 0) {
+        await tx.notification.deleteMany({
+          where: { id: { in: personalIds }, recipientUserId: request.user.id },
+        });
+      }
+      if (sharedIds.length > 0) {
+        await tx.notificationRead.createMany({
+          data: sharedIds.map((notificationId) => ({
+            notificationId,
+            userId: request.user.id,
+            readAt: now,
+            dismissedAt: now,
+          })),
+          skipDuplicates: true,
+        });
+        await tx.notificationRead.updateMany({
+          where: {
+            notificationId: { in: sharedIds },
+            userId: request.user.id,
+          },
+          data: { dismissedAt: now },
+        });
+      }
+    });
+
+    return { success: true, clearedCount: rows.length };
   }
 }

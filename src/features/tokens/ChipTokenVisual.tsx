@@ -102,15 +102,15 @@ export interface ClubCoinSpec {
 }
 
 export const CLUB_COINS: ClubCoinSpec[] = [
-  { denomination: 50, colorName: "Black", priceLabel: "₹50", faceLabel: "50", tone: "black" },
-  { denomination: 100, colorName: "White", priceLabel: "₹100", faceLabel: "100", tone: "white" },
-  { denomination: 500, colorName: "Blue", priceLabel: "₹500", faceLabel: "500", tone: "blue" },
-  { denomination: 1000, colorName: "Green", priceLabel: "₹1,000", faceLabel: "1K", tone: "green" },
-  { denomination: 5000, colorName: "Pink", priceLabel: "₹5,000", faceLabel: "5K", tone: "pink" },
+  { denomination: 50, colorName: "Black", priceLabel: "50", faceLabel: "50", tone: "black" },
+  { denomination: 100, colorName: "White", priceLabel: "100", faceLabel: "100", tone: "white" },
+  { denomination: 500, colorName: "Blue", priceLabel: "500", faceLabel: "500", tone: "blue" },
+  { denomination: 1000, colorName: "Green", priceLabel: "1,000", faceLabel: "1K", tone: "green" },
+  { denomination: 5000, colorName: "Pink", priceLabel: "5,000", faceLabel: "5K", tone: "pink" },
   {
     denomination: 25000,
     colorName: "Purple",
-    priceLabel: "₹25,000",
+    priceLabel: "25,000",
     faceLabel: "25K",
     tone: "purple",
     isBigCoin: true,
@@ -148,7 +148,7 @@ export function PokerChipIcon({
       : big && size === "sm"
         ? SIZE_PX.md
         : SIZE_PX[size];
-  const text = label !== undefined ? String(label) : "₹";
+  const text = label !== undefined ? String(label) : "";
   const fontSize =
     text.length >= 5
       ? 9.5
@@ -277,7 +277,7 @@ export function ChipTokenPill({
   );
 }
 
-/** Pure-white reference strip displaying all 6 official club coin colors and prices, with Purple ₹25,000 oversized. */
+/** Pure-white reference strip displaying all 6 official club coin colors and prices, with Purple 25,000 oversized. */
 export function CoinChipLegend({
   compact = false,
   className,
@@ -299,7 +299,7 @@ export function CoinChipLegend({
           Club Coin Colors &amp; Prices
         </p>
         <span className="rounded-full border border-purple-200 bg-purple-50 px-2.5 py-0.5 text-[10px] font-semibold text-purple-800">
-          Purple ₹25,000 = Big Coin
+          Purple 25,000 = Big Coin
         </span>
       </div>
 

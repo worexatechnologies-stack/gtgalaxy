@@ -47,7 +47,12 @@ export async function promoteNextWaitlistForChair(
   if (occupied) return null;
 
   const candidates = await tx.tableWaitlistEntry.findMany({
-    where: { tableId: params.tableId, status: "WAITING" },
+    where: {
+      tableId: params.tableId,
+      status: "WAITING",
+      // Match players waiting specifically for this chair OR any seat on this table
+      OR: [{ chairId: null }, { chairId: params.chairId }],
+    },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     include: {
       user: { select: { id: true, fullName: true, role: true } },
@@ -141,7 +146,9 @@ export async function promoteNextWaitlistForChair(
         actorId: params.actorId,
         actorName: params.actorName,
         action: "WAITLIST_PROMOTED",
-        details: `Auto-assigned ${params.chairLabel} on ${resolvedTableLabel} from waiting list (Queue #1).`,
+        details: candidate.chairLabel
+          ? `Auto-assigned requested seat ${params.chairLabel} on ${resolvedTableLabel} from seat-specific waiting list.`
+          : `Auto-assigned ${params.chairLabel} on ${resolvedTableLabel} from waiting list (Queue #1).`,
       },
     });
 
@@ -163,22 +170,22 @@ export async function promoteNextWaitlistForChair(
 
 export async function getWaitlistPosition(
   tx: Prisma.TransactionClient,
-  entry: { id: string; tableId: string; createdAt: Date }
+  entry: { id: string; tableId: string; chairId?: string | null; createdAt: Date }
 ): Promise<{ queuePosition: number; totalWaiting: number }> {
+  const scope = entry.chairId
+    ? { tableId: entry.tableId, chairId: entry.chairId, status: "WAITING" as const }
+    : { tableId: entry.tableId, chairId: null, status: "WAITING" as const };
   const [aheadCount, totalWaiting] = await Promise.all([
     tx.tableWaitlistEntry.count({
       where: {
-        tableId: entry.tableId,
-        status: "WAITING",
+        ...scope,
         OR: [
           { createdAt: { lt: entry.createdAt } },
           { createdAt: entry.createdAt, id: { lte: entry.id } },
         ],
       },
     }),
-    tx.tableWaitlistEntry.count({
-      where: { tableId: entry.tableId, status: "WAITING" },
-    }),
+    tx.tableWaitlistEntry.count({ where: scope }),
   ]);
   return { queuePosition: aheadCount, totalWaiting };
 }

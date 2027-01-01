@@ -7,6 +7,7 @@ import {
   ArrowUpFromLine,
   ChevronDown,
   ChevronUp,
+  Coins,
   Flame,
   HelpCircle,
   History,
@@ -30,6 +31,10 @@ import {
 import { useAuthStore } from "@/store";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { ChipTokenPill, CoinChipLegend, PokerChipIcon } from "./ChipTokenVisual";
+import {
+  TokenAllocationModal,
+  type AllocationBookingContext,
+} from "./TokenAllocationModal";
 import {
   TOKEN_CONVERSION_RATE_INR,
   TOKEN_TX_META,
@@ -93,12 +98,15 @@ const ACTION_LABELS: Record<
 export function CashierFloorTokensSection({
   mode = "cashier",
 }: {
-  mode?: "cashier" | "gr";
+  mode?: "cashier" | "dealer" | "gr";
 }) {
   const user = useAuthStore((s) => s.user);
   const isCashier = user?.role === "CASHIER";
+  const isDealer = user?.role === "DEALER";
   const isGameRunner = user?.role === "GAME_RUNNER";
-  const canMutate = mode === "gr" ? isGameRunner : isCashier;
+  const canMutate =
+    mode === "gr" ? isGameRunner : mode === "dealer" ? isDealer : isCashier;
+  const canRecordUsed = (isCashier && mode === "cashier") || (isDealer && mode === "dealer");
   const canUseAndReturn = isCashier && mode === "cashier";
 
   const [players, setPlayers] = React.useState<DealerPlayerTokenRow[]>([]);
@@ -125,6 +133,8 @@ export function CashierFloorTokensSection({
   const [note, setNote] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [reversingId, setReversingId] = React.useState<string | null>(null);
+  const [allocTarget, setAllocTarget] =
+    React.useState<AllocationBookingContext | null>(null);
 
   const loadDealerTokens = React.useCallback(async () => {
     const response = await fetch("/api/tokens/floor", { cache: "no-store" });
@@ -326,7 +336,7 @@ export function CashierFloorTokensSection({
                 How Chip Tokens Work (Simple 4-Step Guide)
               </p>
               <p className="text-[11px] text-[#4B5563]">
-                1 Chip Token = ₹100 · Example: ₹10,000 paid at Reception = 100 chips
+                1 Chip Token = 100 · Example: 10,000 paid at Reception = 100 chips
               </p>
             </div>
           </div>
@@ -342,8 +352,8 @@ export function CashierFloorTokensSection({
             {[
               {
                 step: "1",
-                title: "Reception Adds Chips",
-                desc: "When a player checks in, Reception enters the amount (₹10,000 = 100 chips). Chips go to the player's Ready Wallet.",
+                title: "GR Gives Chips & Time",
+                desc: "After Reception checks a player in, GR gives the amount/chips (10,000 = 100 chips) and records the exact IST time handed over.",
                 tone: "bg-emerald-50 border-emerald-200 text-emerald-800",
                 dot: "bg-emerald-600",
               },
@@ -390,7 +400,7 @@ export function CashierFloorTokensSection({
         )}
       </section>
 
-      {/* Official Club Coin Colors & Prices (Purple ₹25,000 Big Coin) */}
+      {/* Official Club Coin Colors & Prices (Purple 25,000 Big Coin) */}
       <CoinChipLegend />
 
       {/* Top 4 Live Chip KPI Cards */}
@@ -422,7 +432,7 @@ export function CashierFloorTokensSection({
               {totals.totalAvailable.toLocaleString("en-IN")}
             </p>
             <p className="text-[11px] text-emerald-800/80 tabular-nums">
-              ₹{(totals.totalAvailable * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}
+              {(totals.totalAvailable * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}
             </p>
           </div>
           <PokerChipIcon
@@ -441,7 +451,7 @@ export function CashierFloorTokensSection({
               {totals.totalAtTable.toLocaleString("en-IN")}
             </p>
             <p className="text-[11px] text-amber-900/80 tabular-nums">
-              ₹{(totals.totalAtTable * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}
+              {(totals.totalAtTable * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}
             </p>
           </div>
           <PokerChipIcon
@@ -460,7 +470,7 @@ export function CashierFloorTokensSection({
               {totals.totalAllocated.toLocaleString("en-IN")}
             </p>
             <p className="text-[11px] text-[#4B5563] tabular-nums">
-              ₹{(totals.totalAllocated * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}
+              {(totals.totalAllocated * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}
             </p>
           </div>
           <PokerChipIcon
@@ -557,14 +567,14 @@ export function CashierFloorTokensSection({
       ) : visiblePlayers.length === 0 ? (
         <Card className="border-dashed border-[#F6D8DD] bg-[#F8FAFC]">
           <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-            <PokerChipIcon tone="emerald" label="₹" size="lg" />
+            <PokerChipIcon tone="emerald" label="" size="lg" />
             <p className="text-sm font-semibold text-[#111827]">
               {players.length === 0
                 ? "No players checked in right now"
                 : "No players match your filter"}
             </p>
             <p className="max-w-sm text-xs text-[#4B5563]">
-              When Reception checks in a player and allocates chips (₹100 = 1 token), their chip card appears here live.
+              When Reception checks in a player and allocates chips (100 = 1 token), their chip card appears here live.
             </p>
           </CardContent>
         </Card>
@@ -609,8 +619,19 @@ export function CashierFloorTokensSection({
                     </p>
                     <p className="text-[11px] text-[#4B5563]">
                       {p.amountInr > 0
-                        ? `₹${p.amountInr.toLocaleString("en-IN")} spent · ${p.receptionistName ?? "Reception"}`
-                        : "Awaiting token allocation at Reception"}
+                        ? `${p.amountInr.toLocaleString("en-IN")} · GR ${p.givenByName || p.receptionistName || "GR"}${
+                            p.givenAt
+                              ? ` · ${new Date(p.givenAt).toLocaleString("en-IN", {
+                                  timeZone: "Asia/Kolkata",
+                                  day: "2-digit",
+                                  month: "short",
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                  hour12: true,
+                                })}`
+                              : ""
+                          }`
+                        : "Awaiting GR chip allocation"}
                     </p>
                   </div>
                 </div>
@@ -624,7 +645,7 @@ export function CashierFloorTokensSection({
                     </span>
                     <span className="text-[9px] font-semibold uppercase tracking-wide text-[#6B7280]">Total</span>
                     <span className="text-[9px] text-[#6B7280] tabular-nums">
-                      ₹{(p.allocatedTokens * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}
+                      {(p.allocatedTokens * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}
                     </span>
                   </div>
                   <div className="flex flex-col items-center gap-0.5 rounded-lg bg-emerald-50/70 px-1.5 py-2 border border-emerald-200/80">
@@ -634,7 +655,7 @@ export function CashierFloorTokensSection({
                     </span>
                     <span className="text-[9px] font-semibold uppercase tracking-wide text-emerald-800">Ready</span>
                     <span className="text-[9px] text-emerald-700 tabular-nums">
-                      ₹{(p.availableTokens * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}
+                      {(p.availableTokens * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}
                     </span>
                   </div>
                   <div className="flex flex-col items-center gap-0.5 rounded-lg bg-amber-50/80 px-1.5 py-2 border border-amber-200/80">
@@ -644,7 +665,7 @@ export function CashierFloorTokensSection({
                     </span>
                     <span className="text-[9px] font-semibold uppercase tracking-wide text-amber-900">On Table</span>
                     <span className="text-[9px] text-amber-800 tabular-nums">
-                      ₹{(p.tokensAtTable * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}
+                      {(p.tokensAtTable * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}
                     </span>
                   </div>
                   <div className="flex flex-col items-center gap-0.5 rounded-lg bg-white px-1.5 py-2 border border-[#E5E7EB]/80">
@@ -654,13 +675,34 @@ export function CashierFloorTokensSection({
                     </span>
                     <span className="text-[9px] font-semibold uppercase tracking-wide text-[#4B5563]">Used</span>
                     <span className="text-[9px] text-[#6B7280] tabular-nums">
-                      ₹{(p.tokensUsed * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}
+                      {(p.tokensUsed * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}
                     </span>
                   </div>
                 </div>
 
                 {/* Clear Action Buttons */}
                 <div className="mt-auto space-y-1.5">
+                  {mode === "gr" && isGameRunner && !p.allocationId && (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      className="w-full"
+                      leftIcon={<Coins className="h-3.5 w-3.5" />}
+                      onClick={() =>
+                        setAllocTarget({
+                          bookingId: p.seatBookingId,
+                          playerName: p.playerName,
+                          tableLabel: p.tableName,
+                          zone: p.zone,
+                          chairs: p.chairs,
+                          checkedInAt:
+                            p.checkedInAt || new Date().toISOString(),
+                        })
+                      }
+                    >
+                      Give Chips / Amount
+                    </Button>
+                  )}
                   {canMutate ? (
                     <>
                       <div className="grid grid-cols-2 gap-1.5">
@@ -714,6 +756,28 @@ export function CashierFloorTokensSection({
                             Move
                           </Button>
                         </div>
+                      ) : canRecordUsed ? (
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="w-full px-2"
+                            leftIcon={<Flame className="h-3 w-3" />}
+                            onClick={() => openAction(p, "CHIPS_USED")}
+                          >
+                            Used
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            className="w-full px-2"
+                            disabled={players.length < 2}
+                            leftIcon={<ArrowLeftRight className="h-3 w-3" />}
+                            onClick={() => openAction(p, "TRANSFER")}
+                          >
+                            Move
+                          </Button>
+                        </div>
                       ) : (
                         <Button
                           variant="secondary"
@@ -752,7 +816,7 @@ export function CashierFloorTokensSection({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-[10px]">
-              <ChipTokenPill count={1} label="= ₹100" tone="emerald" />
+              <ChipTokenPill count={1} label="= 100" tone="emerald" />
             </div>
           </div>
 
@@ -857,7 +921,7 @@ export function CashierFloorTokensSection({
                               {tx.quantity.toLocaleString("en-IN")} chips
                             </span>
                             <span className="block text-[10px] text-[#6B7280] tabular-nums">
-                              ₹{(tx.quantity * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}
+                              {(tx.quantity * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}
                             </span>
                           </td>
                           <td className="px-3 py-3 text-[11px] text-[#4B5563]">
@@ -939,7 +1003,7 @@ export function CashierFloorTokensSection({
               <div className="flex items-center gap-2.5">
                 <PokerChipIcon
                   tone={actionTarget.kind === "MOVE_TO_TABLE" ? "gold" : "green"}
-                  label="₹"
+                  label=""
                   size="sm"
                 />
                 <div>
@@ -1091,9 +1155,9 @@ export function CashierFloorTokensSection({
 
               <div className="space-y-1.5">
                 <label className="block text-xs font-semibold text-[#111827]">
-                  Chip Quantity (1 chip = ₹100
+                  Chip Quantity (1 chip = 100
                   {Number.isInteger(Number(quantity)) && Number(quantity) > 0
-                    ? ` · Value: ₹${(Number(quantity) * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}`
+                    ? ` · Value: ${(Number(quantity) * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}`
                     : ""}
                   )
                 </label>
@@ -1152,6 +1216,14 @@ export function CashierFloorTokensSection({
           </div>
         </div>
       )}
+      <TokenAllocationModal
+        booking={allocTarget}
+        onClose={() => setAllocTarget(null)}
+        onAllocated={async () => {
+          setAllocTarget(null);
+          await loadDealerTokens();
+        }}
+      />
     </div>
   );
 }

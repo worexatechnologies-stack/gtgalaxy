@@ -1,57 +1,52 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { Bell, Footprints } from "lucide-react";
-import { PageHeader, StatusBadge } from "@/components/ui";
-import { useAuthStore } from "@/store";
-import { CashierFloorTokensSection } from "@/features/tokens/DealerTokensSection";
-import { PokerChipIcon } from "@/features/tokens/ChipTokenVisual";
+import Link from "next/link";
+import { PageHeader } from "@/components/ui";
+import { CoinChipLegend } from "@/features/tokens/ChipTokenVisual";
+import { SectionNavPills } from "./ChipCustodyShared";
+import { GrChipRequestsSection } from "./GrChipRequestsSection";
 
 export function GameRunnerDashboardView() {
-  const user = useAuthStore((s) => s.user);
-  const isGameRunner = user?.role === "GAME_RUNNER";
-
   return (
     <div className="mx-auto w-full max-w-[1440px] space-y-5 pb-8">
       <PageHeader
-        title="Game Runner (GR) Dashboard"
-        description="Coordinate active tables and floor chip movements between wallets and tables — synced live with Reception, Cashier, and Players."
-        breadcrumbs={[
-          { label: "Table Operations" },
-          { label: "Game Runner (GR)" },
-        ]}
-        badge={
-          isGameRunner ? (
-            <StatusBadge label="Floor Runner Controls" variant="info" />
-          ) : undefined
-        }
+        title="New Player Chip Request"
+        description="Select a checked-in player, pick exact physical coin denominations, record Cash or UPI details, and forward to Cashier as Pending."
+        breadcrumbs={[{ label: "Game Runner (GR)" }, { label: "New Chip Request" }]}
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#F0B8C2] bg-[#FDF2F4] px-3 py-1.5 text-xs font-semibold text-[#A84D5F]">
-              <PokerChipIcon tone="gold" label="100" size="sm" className="h-6 w-6" />
-              <span>1 Chip = ₹100</span>
-            </div>
-            <Link
-              href="/notifications"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#F0B8C2] bg-white px-3 text-xs font-semibold text-[#A84D5F] transition hover:bg-[#FDF2F4]"
-            >
-              <Bell className="h-3.5 w-3.5 text-[#C9687A]" />
-              <span>Notifications</span>
-            </Link>
-          </div>
+          <Link
+            href="/notifications"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#F0B8C2] bg-white px-3 text-xs font-semibold text-[#A84D5F] transition hover:bg-[#FDF2F4]"
+          >
+            <Bell className="h-3.5 w-3.5 text-[#C9687A]" />
+            <span>Notifications</span>
+          </Link>
         }
       />
 
-      <div className="flex items-start gap-2.5 rounded-xl border border-[#F6D8DD] bg-[#FDF2F4]/50 px-4 py-3 text-xs text-[#4B5563]">
+      <SectionNavPills
+        items={[
+          { href: "/gr", label: "New Chip Request" },
+          { href: "/gr/handover", label: "Handover Queue" },
+          { href: "/gr/returns", label: "Leftover Return" },
+          { href: "/gr/history", label: "Request History" },
+        ]}
+      />
+
+      <CoinChipLegend />
+
+      <div className="flex items-start gap-2.5 rounded-xl border border-[#F6D8DD] bg-[#FDF2F4]/55 px-4 py-2.5 text-xs text-[#4B5563]">
         <Footprints className="mt-0.5 h-4 w-4 shrink-0 text-[#C9687A]" />
         <p>
-          <span className="font-semibold text-[#111827]">GR Coordination Scope:</span>{" "}
-          Move chips between a player&apos;s Ready Wallet and their Table, take chips back to Wallet, or transfer between seated players. Cage returns, chips used, reversals, and reconciliation are handled exclusively by Cashier.
+          <strong className="text-[#111827]">GR ↔ Cashier Flow:</strong> Enter amount → coins auto-fill → send to Cashier as{" "}
+          <strong className="text-amber-800">Pending</strong>. Once Cashier issues physical coins, open{" "}
+          <Link href="/gr/handover" className="font-bold text-[#A84D5F] underline">Handover Queue</Link> to hand coins to the member and <strong>start their play timer</strong>.
         </p>
       </div>
 
-      <CashierFloorTokensSection mode="gr" />
+      <GrChipRequestsSection mode="form" />
     </div>
   );
 }

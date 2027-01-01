@@ -48,6 +48,7 @@ import { buildMenuQrUrl } from "./menuQr";
 import { MenuQrCodeModal } from "./MenuQrCodeModal";
 import { OrderDetailDrawer } from "./OrderDetailDrawer";
 import {
+  formatPrepDuration,
   type KitchenOrderCounts,
   type KitchenOrdersResponse,
   type KitchenPrepSummaryItem,
@@ -57,13 +58,25 @@ import {
   ORDER_STATUS_LABELS,
 } from "./types";
 
-type KitchenTab = "ACTIVE" | "NEW" | "PREPARING" | "SERVED" | "COMPLETED" | "MENU";
+type KitchenTab =
+  | "ACTIVE"
+  | "NEW"
+  | "ACCEPTED"
+  | "PREPARING"
+  | "READY"
+  | "SERVED"
+  | "CANCELLED"
+  | "HISTORY"
+  | "MENU";
 const KITCHEN_TABS: readonly KitchenTab[] = [
   "ACTIVE",
   "NEW",
+  "ACCEPTED",
   "PREPARING",
+  "READY",
   "SERVED",
-  "COMPLETED",
+  "CANCELLED",
+  "HISTORY",
   "MENU",
 ];
 type DatePreset = "all" | "today" | "yesterday" | "7d" | "custom";
@@ -72,10 +85,15 @@ type MenuCategory = MenuItem["category"];
 const EMPTY_COUNTS: KitchenOrderCounts = {
   active: 0,
   newCount: 0,
+  acceptedCount: 0,
   preparingCount: 0,
+  readyCount: 0,
   servedCount: 0,
   completedCount: 0,
+  cancelledCount: 0,
+  historyCount: 0,
   completedTodayCount: 0,
+  avgPrepSeconds: 0,
   activeValue: 0,
 };
 
@@ -490,7 +508,7 @@ export function KitchenDashboardView() {
       if (urlDate && /^\d{4}-\d{2}-\d{2}$/.test(urlDate)) {
         setSelectedDate(urlDate);
         setDatePreset("custom");
-      } else if (nextTab === "COMPLETED") {
+      } else if (nextTab === "HISTORY") {
         setSelectedDate(todayIstDateKey());
         setDatePreset("today");
         setSortKey("createdAt");
@@ -507,7 +525,7 @@ export function KitchenDashboardView() {
     setSelectedIds([]);
     setPage(1);
     setUrlParams({ tab: tab === "ACTIVE" ? null : tab });
-    if (tab === "COMPLETED") {
+    if (tab === "HISTORY" || tab === "CANCELLED" || tab === "SERVED") {
       setDatePreset("today");
       setSortKey("createdAt");
       setSortDirection("desc");
@@ -545,7 +563,7 @@ export function KitchenDashboardView() {
         throw new Error(result.error || "Could not update order status.");
       }
       toast.success(`Order moved to ${ORDER_STATUS_LABELS[status]}.`);
-      if (status === "COMPLETED") {
+      if (status === "COMPLETED" || status === "SERVED") {
         setInspectedOrder(null);
       }
       await fetchOrders();
@@ -558,15 +576,43 @@ export function KitchenDashboardView() {
     }
   };
 
+  const cancelOrder = async (order: MemberOrder, reason: string) => {
+    setUpdatingOrderId(order.id);
+    try {
+      const response = await fetch(`/api/orders/${order.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ status: "CANCELLED", reason }),
+      });
+      const result = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        throw new Error(result.error || "Could not cancel order.");
+      }
+      toast.info(`Order cancelled & player notified.`);
+      setInspectedOrder(null);
+      await fetchOrders();
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Could not cancel order."
+      );
+    } finally {
+      setUpdatingOrderId(null);
+    }
+  };
+
   const bulkAdvance = async (
-    targetStatus: "PREPARING" | "SERVED" | "COMPLETED"
+    targetStatus: "ACCEPTED" | "PREPARING" | "READY" | "SERVED" | "COMPLETED"
   ) => {
     const neededPrev =
-      targetStatus === "PREPARING"
+      targetStatus === "ACCEPTED"
         ? "NEW"
-        : targetStatus === "SERVED"
-          ? "PREPARING"
-          : "SERVED";
+        : targetStatus === "PREPARING"
+          ? "ACCEPTED"
+          : targetStatus === "READY"
+            ? "PREPARING"
+            : targetStatus === "SERVED"
+              ? "READY"
+              : "SERVED";
     const eligibleIds = orders
       .filter((o) => selectedIds.includes(o.id) && o.status === neededPrev)
       .map((o) => o.id);
@@ -919,7 +965,7 @@ export function KitchenDashboardView() {
     setZoneFilter("ALL");
     setCategoryFilter("ALL");
     setSelectedDate(todayIstDateKey());
-    setDatePreset(activeTab === "COMPLETED" ? "today" : "all");
+    setDatePreset(activeTab === "HISTORY" ? "today" : "all");
     setUrlParams({ date: null });
     setPage(1);
   };
@@ -937,7 +983,7 @@ export function KitchenDashboardView() {
     debouncedSearch !== "" ||
     zoneFilter !== "ALL" ||
     categoryFilter !== "ALL" ||
-    (activeTab === "COMPLETED" ? datePreset !== "today" : datePreset !== "all");
+    (activeTab === "HISTORY" ? datePreset !== "today" : datePreset !== "all");
 
   const tabs: Array<{
     id: KitchenTab;
@@ -958,10 +1004,22 @@ export function KitchenDashboardView() {
       icon: <Flame className="h-3.5 w-3.5" />,
     },
     {
+      id: "ACCEPTED",
+      label: "Accepted",
+      count: counts.acceptedCount ?? 0,
+      icon: <CheckCircle2 className="h-3.5 w-3.5" />,
+    },
+    {
       id: "PREPARING",
       label: "Preparing",
       count: counts.preparingCount,
       icon: <Utensils className="h-3.5 w-3.5" />,
+    },
+    {
+      id: "READY",
+      label: "Ready",
+      count: counts.readyCount ?? 0,
+      icon: <PackageCheck className="h-3.5 w-3.5" />,
     },
     {
       id: "SERVED",
@@ -970,9 +1028,15 @@ export function KitchenDashboardView() {
       icon: <PackageCheck className="h-3.5 w-3.5" />,
     },
     {
-      id: "COMPLETED",
-      label: "Completed",
-      count: counts.completedCount,
+      id: "CANCELLED",
+      label: "Cancelled",
+      count: counts.cancelledCount ?? 0,
+      icon: <X className="h-3.5 w-3.5" />,
+    },
+    {
+      id: "HISTORY",
+      label: "History",
+      count: counts.historyCount ?? counts.completedCount,
       icon: <CheckCircle2 className="h-3.5 w-3.5" />,
     },
     {
@@ -1198,6 +1262,9 @@ export function KitchenDashboardView() {
               <h1 className="mt-0.5 text-lg font-semibold tracking-tight text-[#111827] sm:text-xl">
                 Kitchen Order Queue
               </h1>
+              <p className="mt-0.5 text-[11px] font-medium text-[#6B7280]">
+                New → Accepted → Preparing → Ready → Served
+              </p>
             </div>
           </div>
 
@@ -1224,95 +1291,144 @@ export function KitchenDashboardView() {
         </div>
       </header>
 
-      {/* Clickable KPI Strip */}
+      {/* Complete 6-Stage Workflow KPI Strip — Matches Exact Kitchen Flow */}
       <section
         aria-label="Live kitchen metrics"
-        className="grid grid-cols-2 gap-3 lg:grid-cols-4"
+        className="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-6"
       >
         <button
           type="button"
           onClick={() => switchTab("NEW")}
-          className={`flex items-center justify-between rounded-xl border p-3.5 text-left transition cursor-pointer ${
+          className={`flex h-full items-center justify-between gap-2 rounded-xl border p-3 text-left transition cursor-pointer ${
             activeTab === "NEW"
               ? "border-[#A84D5F] bg-[#FDF2F4] ring-1 ring-[#A84D5F]/30"
               : "border-[#F6D8DD] bg-[#FDF2F4]/80 hover:border-[#A84D5F]"
           }`}
         >
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#A84D5F]">
-              1 · New Incoming
+          <div className="min-w-0">
+            <p className="truncate text-[10px] font-semibold uppercase tracking-wider text-[#A84D5F]">
+              1 · New
             </p>
-            <p className="mt-1 font-mono text-2xl font-bold text-[#A84D5F] tabular-nums">
+            <p className="mt-1 font-mono text-2xl font-bold leading-none text-[#A84D5F] tabular-nums">
               {counts.newCount}
             </p>
           </div>
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#A84D5F] text-white">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#A84D5F] text-white">
             <Flame className="h-4 w-4" />
           </span>
         </button>
 
         <button
           type="button"
-          onClick={() => switchTab("PREPARING")}
-          className={`flex items-center justify-between rounded-xl border p-3.5 text-left transition cursor-pointer ${
-            activeTab === "PREPARING"
-              ? "border-[#C9687A] bg-[#F8FAFC] ring-1 ring-[#C9687A]/30"
-              : "border-[#F6D8DD] bg-[#F8FAFC]/85 hover:border-[#C9687A]"
+          onClick={() => switchTab("ACCEPTED")}
+          className={`flex h-full items-center justify-between gap-2 rounded-xl border p-3 text-left transition cursor-pointer ${
+            activeTab === "ACCEPTED"
+              ? "border-blue-500 bg-blue-50 ring-1 ring-blue-400/40"
+              : "border-blue-200 bg-blue-50/70 hover:border-blue-400"
           }`}
         >
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#A84D5F]">
-              2 · Preparing
+          <div className="min-w-0">
+            <p className="truncate text-[10px] font-semibold uppercase tracking-wider text-blue-800">
+              2 · Accepted
             </p>
-            <p className="mt-1 font-mono text-2xl font-bold text-[#A84D5F] tabular-nums">
+            <p className="mt-1 font-mono text-2xl font-bold leading-none text-blue-900 tabular-nums">
+              {counts.acceptedCount ?? 0}
+            </p>
+          </div>
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-blue-600 text-white">
+            <CheckCircle2 className="h-4 w-4" />
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => switchTab("PREPARING")}
+          className={`flex h-full items-center justify-between gap-2 rounded-xl border p-3 text-left transition cursor-pointer ${
+            activeTab === "PREPARING"
+              ? "border-amber-500 bg-amber-50 ring-1 ring-amber-400/40"
+              : "border-amber-200 bg-amber-50/70 hover:border-amber-400"
+          }`}
+        >
+          <div className="min-w-0">
+            <p className="truncate text-[10px] font-semibold uppercase tracking-wider text-amber-800">
+              3 · Preparing
+            </p>
+            <p className="mt-1 font-mono text-2xl font-bold leading-none text-amber-900 tabular-nums">
               {counts.preparingCount}
             </p>
           </div>
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#F0B8C2] text-white">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-amber-500 text-white">
             <Utensils className="h-4 w-4" />
           </span>
         </button>
 
         <button
           type="button"
-          onClick={() => switchTab("SERVED")}
-          className={`flex items-center justify-between rounded-xl border p-3.5 text-left transition cursor-pointer ${
-            activeTab === "SERVED"
-              ? "border-[#C9687A] bg-[#FDF2F4] ring-1 ring-[#C9687A]/30"
-              : "border-[#F0B8C2] bg-[#FDF2F4]/75 hover:border-[#C9687A]"
+          onClick={() => switchTab("READY")}
+          className={`flex h-full items-center justify-between gap-2 rounded-xl border p-3 text-left transition cursor-pointer ${
+            activeTab === "READY"
+              ? "border-[#C9687A] bg-[#FDF2F4] ring-1 ring-[#C9687A]/40"
+              : "border-[#F0B8C2] bg-[#FDF2F4]/70 hover:border-[#C9687A]"
           }`}
         >
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#A84D5F]">
-              3 · Served
+          <div className="min-w-0">
+            <p className="truncate text-[10px] font-semibold uppercase tracking-wider text-[#A84D5F]">
+              4 · Ready
             </p>
-            <p className="mt-1 font-mono text-2xl font-bold text-[#A84D5F] tabular-nums">
-              {counts.servedCount}
+            <p className="mt-1 font-mono text-2xl font-bold leading-none text-[#A84D5F] tabular-nums">
+              {counts.readyCount ?? 0}
             </p>
           </div>
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#C9687A] text-white">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#C9687A] text-white">
             <PackageCheck className="h-4 w-4" />
           </span>
         </button>
 
         <button
           type="button"
-          onClick={() => switchTab("COMPLETED")}
-          className={`flex items-center justify-between rounded-xl border p-3.5 text-left transition cursor-pointer ${
-            activeTab === "COMPLETED"
-              ? "border-[#C9687A] bg-white ring-1 ring-[#C9687A]/30"
+          onClick={() => switchTab("SERVED")}
+          className={`flex h-full items-center justify-between gap-2 rounded-xl border p-3 text-left transition cursor-pointer ${
+            activeTab === "SERVED"
+              ? "border-emerald-500 bg-emerald-50 ring-1 ring-emerald-400/40"
+              : "border-emerald-200 bg-emerald-50/70 hover:border-emerald-400"
+          }`}
+        >
+          <div className="min-w-0">
+            <p className="truncate text-[10px] font-semibold uppercase tracking-wider text-emerald-800">
+              5 · Served
+            </p>
+            <p className="mt-1 font-mono text-2xl font-bold leading-none text-emerald-900 tabular-nums">
+              {counts.servedCount}
+            </p>
+          </div>
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-emerald-600 text-white">
+            <CheckCircle2 className="h-4 w-4" />
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => switchTab("HISTORY")}
+          className={`flex h-full items-center justify-between gap-2 rounded-xl border p-3 text-left transition cursor-pointer ${
+            activeTab === "HISTORY"
+              ? "border-[#111827] bg-[#F8FAFC] ring-1 ring-[#111827]/20"
               : "border-[#E5E7EB] bg-white hover:border-[#C9687A]"
           }`}
         >
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#4B5563]">
-              Completed Today
+          <div className="min-w-0">
+            <p className="truncate text-[10px] font-semibold uppercase tracking-wider text-[#4B5563]">
+              Today · Avg Prep
             </p>
-            <p className="mt-1 font-mono text-2xl font-bold text-[#111827] tabular-nums">
-              {counts.completedTodayCount}
+            <p className="mt-1 flex items-baseline gap-1.5 font-mono leading-none tabular-nums">
+              <span className="text-2xl font-bold text-[#111827]">
+                {counts.completedTodayCount}
+              </span>
+              <span className="text-[11px] font-semibold text-[#A84D5F]">
+                {formatPrepDuration(counts.avgPrepSeconds)}
+              </span>
             </p>
           </div>
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#C9687A] text-white">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#111827] text-white">
             <CheckCircle2 className="h-4 w-4" />
           </span>
         </button>
@@ -1356,7 +1472,7 @@ export function KitchenDashboardView() {
       </div>
 
       {/* Collapsible All-Day Prep Strip (active tabs) */}
-      {activeTab !== "COMPLETED" && activeTab !== "MENU" && (
+      {activeTab !== "HISTORY" && activeTab !== "CANCELLED" && activeTab !== "MENU" && (
         <KitchenPrepSummary
           items={prepSummary}
           activeSearch={searchInput}
@@ -1377,7 +1493,7 @@ export function KitchenDashboardView() {
           sortKey={sortKey}
           sortDirection={sortDirection}
           isLoading={isTableLoading}
-          isCompletedTab={activeTab === "COMPLETED"}
+          isCompletedTab={activeTab === "HISTORY" || activeTab === "CANCELLED" || activeTab === "SERVED"}
           readOnly={isReadOnly}
           nowMs={nowMs}
           updatingOrderId={updatingOrderId}
@@ -1387,15 +1503,15 @@ export function KitchenDashboardView() {
           emptyTitle={
             hasFilters
               ? "No orders match your filters"
-              : activeTab === "COMPLETED"
-                ? "No completed orders for this period"
+              : activeTab === "HISTORY"
+                ? "No order history for this period"
                 : "Queue is all clear"
           }
           emptyDescription={
             hasFilters
               ? "Try clearing the search query or adjusting your zone/date filters."
-              : activeTab === "COMPLETED"
-                ? "Switch the date filter to All dates to see older completed orders."
+              : activeTab === "HISTORY"
+                ? "Switch the date filter to All dates to see older served or cancelled orders."
                 : "New table and lounge orders will appear here live."
           }
           onPageChange={setPage}
@@ -1729,6 +1845,7 @@ export function KitchenDashboardView() {
         readOnly={isReadOnly}
         onClose={() => setInspectedOrder(null)}
         onAdvance={(order) => void advanceOrder(order)}
+        onCancel={(order, reason) => void cancelOrder(order, reason)}
       />
 
       <MenuQrCodeModal

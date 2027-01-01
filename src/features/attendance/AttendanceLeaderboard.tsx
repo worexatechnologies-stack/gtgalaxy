@@ -3,12 +3,12 @@
 import * as React from "react";
 import Link from "next/link";
 import {
-  Activity,
+  Armchair,
+  ArrowRight,
   ArrowUpRight,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
-  Clock3,
   Coffee,
   Crown,
   Mail,
@@ -20,10 +20,6 @@ import {
 } from "lucide-react";
 import {
   Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
   Modal,
   ViewProfilePhotoButton,
 } from "@/components/ui";
@@ -35,6 +31,15 @@ type AttendanceStatus =
   | "CHECKED_OUT"
   | "NOT_CHECKED_IN";
 
+type DisplayStatus =
+  | "PLAYING"
+  | "ON_BREAK"
+  | "SEATED"
+  | "CHECKED_OUT"
+  | "NOT_ENTERED";
+
+type FilterTab = "ALL" | "TOP10" | "RANKED" | "INSIDE";
+
 type WeeklyMember = {
   memberId: string;
   playerId: string;
@@ -44,11 +49,19 @@ type WeeklyMember = {
   seats: string[];
   status: AttendanceStatus;
   hasActiveSession: boolean;
+  hasActiveTimer?: boolean;
   sessionsCount: number;
   checkedInAt: string | null;
+  seatInAt?: string | null;
   checkedOutAt: string | null;
   secondsInWeek: number;
   breakSecondsInWeek: number;
+};
+
+type RankedMember = WeeklyMember & {
+  liveSeconds: number;
+  rank: number | null;
+  displayStatus: DisplayStatus;
 };
 
 type WeeklyAttendanceResponse = {
@@ -77,6 +90,7 @@ type AttendanceVisit = {
   table: string;
   seats: string[];
   checkedInAt: string;
+  seatInAt?: string | null;
   checkedOutAt: string | null;
   checkedInBy: string | null;
   checkedOutBy: string | null;
@@ -183,55 +197,125 @@ function dateTime(value: string | null) {
   return new Intl.DateTimeFormat("en-IN", {
     timeZone: "Asia/Kolkata",
     dateStyle: "medium",
-    timeStyle: "medium",
+    timeStyle: "short",
   }).format(new Date(value));
 }
 
-function statusLabel(status: AttendanceStatus) {
-  if (status === "PLAYING") return "PLAYING";
-  if (status === "ON_BREAK") return "ON BREAK";
-  if (status === "CHECKED_OUT") return "CHECKED OUT";
-  return "NOT CHECKED IN";
+function resolveDisplayStatus(member: {
+  status: AttendanceStatus;
+  hasActiveSession?: boolean;
+  hasActiveTimer?: boolean;
+  seatInAt?: string | null;
+  checkedOutAt?: string | null;
+  sessionsCount?: number;
+}): DisplayStatus {
+  if (member.status === "PLAYING") return "PLAYING";
+  if (member.status === "ON_BREAK") return "ON_BREAK";
+  if (
+    member.hasActiveSession &&
+    !(member.hasActiveTimer ?? Boolean(member.seatInAt))
+  ) {
+    return "SEATED";
+  }
+  if (member.status === "CHECKED_OUT") return "CHECKED_OUT";
+  return "NOT_ENTERED";
 }
 
-function statusClass(status: AttendanceStatus) {
+function resolveVisitStatus(visit: AttendanceVisit): DisplayStatus {
+  if (visit.status === "PLAYING") return "PLAYING";
+  if (visit.status === "ON_BREAK") return "ON_BREAK";
+  if (!visit.checkedOutAt) return "SEATED";
+  return "CHECKED_OUT";
+}
+
+function statusMeta(status: DisplayStatus): {
+  label: string;
+  pillClass: string;
+  dotClass?: string;
+} {
   if (status === "PLAYING") {
-    return "border-[#C9687A] bg-[#C9687A] text-white";
+    return {
+      label: "Playing",
+      pillClass: "border-emerald-200 bg-emerald-50 text-emerald-700",
+      dotClass: "bg-emerald-500 animate-pulse",
+    };
   }
   if (status === "ON_BREAK") {
-    return "border-[#F0B8C2] bg-[#FDF2F4] text-[#A84D5F]";
+    return {
+      label: "On Break",
+      pillClass: "border-amber-200 bg-amber-50 text-amber-700",
+      dotClass: "bg-amber-500",
+    };
+  }
+  if (status === "SEATED") {
+    return {
+      label: "Seated · Awaiting Chips",
+      pillClass: "border-[#F0B8C2] bg-[#FDF2F4] text-[#A84D5F]",
+      dotClass: "bg-[#C9687A]",
+    };
   }
   if (status === "CHECKED_OUT") {
-    return "border-[#E5E7EB] bg-[#F8FAFC] text-[#4B5563]";
+    return {
+      label: "Checked Out",
+      pillClass: "border-[#E5E7EB] bg-[#F8FAFC] text-[#4B5563]",
+    };
   }
-  return "border-[#E5E7EB] bg-white text-[#6B7280]";
+  return {
+    label: "Not Entered",
+    pillClass: "border-[#E5E7EB] bg-white text-[#6B7280]",
+  };
 }
 
-function rankBadgeClass(index: number, hasTime: boolean) {
-  if (!hasTime) return "bg-[#F8FAFC] text-[#6B7280] border border-[#E5E7EB]";
-  if (index === 0) {
-    return "bg-emerald-600 text-white shadow-sm ring-2 ring-emerald-200";
-  }
-  if (index === 1) {
-    return "bg-orange-500 text-white shadow-sm ring-2 ring-orange-200";
-  }
-  if (index === 2) {
-    return "bg-blue-600 text-white shadow-sm ring-2 ring-blue-200";
-  }
-  return "bg-[#FDF2F4] text-[#4B5563] border border-[#E5E7EB]";
+function StatusPill({ status }: { status: DisplayStatus }) {
+  const meta = statusMeta(status);
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${meta.pillClass}`}
+    >
+      {meta.dotClass ? (
+        <span className={`h-1.5 w-1.5 rounded-full ${meta.dotClass}`} />
+      ) : null}
+      {meta.label}
+    </span>
+  );
 }
 
-function rankRowClass(index: number, hasTime: boolean) {
-  if (hasTime && index === 0) {
-    return "border-emerald-400 bg-emerald-50/65 hover:bg-emerald-50";
-  }
-  if (hasTime && index === 1) {
-    return "border-orange-300 bg-orange-50/65 hover:bg-orange-50";
-  }
-  if (hasTime && index === 2) {
-    return "border-blue-300 bg-blue-50/65 hover:bg-blue-50";
-  }
-  return "border-[#E5E7EB] bg-[#FFFFFF] hover:border-[#F0B8C2] hover:bg-[#F8FAFC]";
+function rankBadgeClass(rank: number | null) {
+  if (rank === 1) return "bg-emerald-600 text-white shadow-xs ring-2 ring-emerald-100";
+  if (rank === 2) return "bg-orange-500 text-white shadow-xs ring-2 ring-orange-100";
+  if (rank === 3) return "bg-blue-600 text-white shadow-xs ring-2 ring-blue-100";
+  if (rank !== null) return "bg-[#FDF2F4] text-[#A84D5F] border border-[#F0B8C2]";
+  return "bg-transparent text-[#9CA3AF]";
+}
+
+function rankRowBg(rank: number | null) {
+  if (rank === 1) return "bg-emerald-50/45 hover:bg-emerald-50/80";
+  if (rank === 2) return "bg-orange-50/40 hover:bg-orange-50/75";
+  if (rank === 3) return "bg-blue-50/40 hover:bg-blue-50/75";
+  return "bg-white hover:bg-[#FDF2F4]/45";
+}
+
+function rankTimerColor(rank: number | null) {
+  if (rank === 1) return "text-emerald-700";
+  if (rank === 2) return "text-orange-600";
+  if (rank === 3) return "text-blue-700";
+  if (rank !== null) return "text-[#111827]";
+  return "text-[#9CA3AF]";
+}
+
+function rankBarColor(rank: number | null) {
+  if (rank === 1) return "bg-emerald-600";
+  if (rank === 2) return "bg-orange-500";
+  if (rank === 3) return "bg-blue-600";
+  return "bg-[#C9687A]";
+}
+
+function statusSortWeight(status: DisplayStatus): number {
+  if (status === "PLAYING") return 0;
+  if (status === "ON_BREAK") return 1;
+  if (status === "SEATED") return 2;
+  if (status === "CHECKED_OUT") return 3;
+  return 4;
 }
 
 export function MemberProfileDialog({
@@ -291,12 +375,17 @@ export function MemberProfileDialog({
 
   useRealtimeRefresh(["attendance.updated", "checkin.updated"], load);
 
-  const activeSession = profile?.activeSession ?? null;
-  const currentStatus: AttendanceStatus =
-    activeSession?.status ??
-    (member.status === "NOT_CHECKED_IN" && (profile?.visits.length ?? 0) === 0
-      ? "NOT_CHECKED_IN"
-      : "CHECKED_OUT");
+  const openSession =
+    profile?.activeSession ??
+    profile?.visits.find((visit) => !visit.checkedOutAt) ??
+    null;
+
+  const currentStatus: DisplayStatus = openSession
+    ? resolveVisitStatus(openSession)
+    : (profile?.visits.length ?? 0) > 0
+      ? "CHECKED_OUT"
+      : "NOT_ENTERED";
+
   const isPlayingNow = currentStatus === "PLAYING";
 
   React.useEffect(() => {
@@ -321,20 +410,16 @@ export function MemberProfileDialog({
     <Modal
       open
       onClose={onClose}
-      title="Member Attendance Profile"
-      description={
-        weekSummary
-          ? `Week of ${weekSummary.weekLabel} cumulative playing time & all-time history`
-          : "Weekly playing time & complete session history"
-      }
+      title="Player Attendance"
+      description={weekSummary ? `Week of ${weekSummary.weekLabel}` : undefined}
       size="lg"
     >
       {loading && !profile ? (
-        <div className="rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] p-8 text-center text-sm text-[#4B5563]">
-          Loading member attendance…
+        <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-8 text-center text-sm text-[#4B5563]">
+          Loading attendance…
         </div>
       ) : error && !profile ? (
-        <div className="space-y-4 rounded-2xl border border-[#F6D8DD] bg-[#FEF2F2] p-5 text-sm text-[#A84D5F]">
+        <div className="space-y-3 rounded-xl border border-[#F6D8DD] bg-[#FEF2F2] p-5 text-sm text-[#A84D5F]">
           <p>{error}</p>
           <Button
             variant="outline"
@@ -348,150 +433,125 @@ export function MemberProfileDialog({
       ) : profile ? (
         <div className="space-y-4">
           {error && (
-            <p className="rounded-xl border border-[#F6D8DD] bg-[#FEF2F2] px-3 py-2 text-xs text-[#A84D5F]">
-              Showing last saved attendance details. {error}
+            <p className="rounded-lg border border-[#F6D8DD] bg-[#FEF2F2] px-3 py-2 text-xs text-[#A84D5F]">
+              {error}
             </p>
           )}
 
-          {/* Member Header */}
-          <section className="rounded-2xl border border-[#F6D8DD] bg-[#F8FAFC] p-4 sm:p-5">
-            <div className="flex flex-wrap items-center gap-3">
+          <section className="rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] p-4">
+            <div className="flex flex-wrap items-center gap-3.5">
               <ViewProfilePhotoButton
                 src={profile.member.profilePhotoUrl || member.photoUrl}
                 name={profile.member.fullName || member.name}
                 size="xl"
-                rounded="xl"
-                className="border-2 border-white shadow-sm"
+                rounded="full"
+                className="border-2 border-white shadow-xs"
               />
               <div className="min-w-0 flex-1">
-                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#A84D5F]">
-                  GT Galaxy Member
-                </p>
-                <h3 className="mt-0.5 break-words text-xl font-bold text-[#111827]">
+                <h3 className="truncate text-lg font-bold text-[#111827]">
                   {profile.member.fullName || member.name}
                 </h3>
-                <p className="mt-0.5 font-mono text-xs text-[#4B5563]">
-                  Player ID · {profile.member.playerId}
+                <p className="font-mono text-xs text-[#6B7280]">
+                  {profile.member.playerId}
                 </p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#4B5563]">
+                  {profile.member.phone && (
+                    <span className="inline-flex items-center gap-1">
+                      <Phone className="h-3 w-3 text-[#C9687A]" />
+                      +91 {profile.member.phone}
+                    </span>
+                  )}
+                  {profile.member.email && (
+                    <span className="inline-flex items-center gap-1 break-all">
+                      <Mail className="h-3 w-3 text-[#C9687A]" />
+                      {profile.member.email}
+                    </span>
+                  )}
+                </div>
               </div>
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-bold tracking-wide ${statusClass(currentStatus)}`}
-              >
-                {currentStatus === "PLAYING" ? (
-                  <Activity className="h-3.5 w-3.5" />
-                ) : currentStatus === "ON_BREAK" ? (
-                  <Coffee className="h-3.5 w-3.5" />
-                ) : (
-                  <Clock3 className="h-3.5 w-3.5" />
-                )}
-                {statusLabel(currentStatus)}
-              </span>
+              <StatusPill status={currentStatus} />
             </div>
 
-            {activeSession && (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F0B8C2] bg-[#FFFFFF] px-3.5 py-2.5 text-xs">
+            {openSession && (
+              <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F0B8C2] bg-white px-3.5 py-2.5 text-xs">
                 <div>
-                  <p className="font-semibold text-[#A84D5F]">
-                    Current Active Session · {activeSession.table}
-                    {activeSession.seats.length
-                      ? ` (${activeSession.seats.join(", ")})`
+                  <p className="font-semibold text-[#111827]">
+                    {openSession.table}
+                    {openSession.seats.length
+                      ? ` · ${openSession.seats.join(", ")}`
                       : ""}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-[#4B5563]">
-                    Checked in {dateTime(activeSession.checkedInAt)}
+                  <p className="mt-0.5 text-[11px] text-[#6B7280]">
+                    Checked in {dateTime(openSession.checkedInAt)}
+                    {openSession.seatInAt
+                      ? ` · Timer started ${clockTime(openSession.seatInAt)}`
+                      : " · Waiting for GR chips to start timer"}
                   </p>
                 </div>
                 <span className="rounded-lg bg-[#FDF2F4] px-2.5 py-1 font-mono text-xs font-bold tabular-nums text-[#A84D5F]">
                   {duration(
-                    activeSession.playingSeconds + (isPlayingNow ? tick : 0)
+                    openSession.playingSeconds + (isPlayingNow ? tick : 0)
                   )}
                 </span>
               </div>
             )}
-
-            <div className="mt-3 grid gap-2 sm:grid-cols-2">
-              <div className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] px-3 py-2">
-                <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#4B5563]">
-                  <Phone className="h-3.5 w-3.5 text-[#C9687A]" /> Mobile
-                </p>
-                <p className="mt-0.5 break-all text-xs font-semibold text-[#111827]">
-                  {profile.member.phone
-                    ? `+91 ${profile.member.phone}`
-                    : "Not provided"}
-                </p>
-              </div>
-              <div className="rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] px-3 py-2">
-                <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#4B5563]">
-                  <Mail className="h-3.5 w-3.5 text-[#C9687A]" /> Email
-                </p>
-                <p className="mt-0.5 break-all text-xs font-semibold text-[#111827]">
-                  {profile.member.email || "Not provided"}
-                </p>
-              </div>
-            </div>
           </section>
 
-          {/* Summary KPI Grid */}
-          <section
-            className="grid grid-cols-2 gap-2 sm:grid-cols-4"
-            aria-label="Playing time summary"
-          >
+          <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             <div className="rounded-xl border border-[#F0B8C2] bg-[#FDF2F4] p-3">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-[#A84D5F]">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-[#A84D5F]">
                 This Week
               </p>
-              <p className="mt-1 font-mono text-base font-bold tabular-nums text-[#111827] sm:text-lg">
+              <p className="mt-1 font-mono text-base font-bold tabular-nums text-[#111827]">
                 {duration(liveWeekPlayed)}
               </p>
             </div>
             <div className="rounded-xl border border-[#E5E7EB] bg-white p-3">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-[#4B5563]">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-[#6B7280]">
                 Check-Ins
               </p>
-              <p className="mt-1 text-base font-bold tabular-nums text-[#A84D5F] sm:text-lg">
+              <p className="mt-1 font-mono text-base font-bold tabular-nums text-[#111827]">
                 {weekSummary?.totalCheckIns ?? 0}
               </p>
             </div>
             <div className="rounded-xl border border-[#E5E7EB] bg-white p-3">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-[#4B5563]">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-[#6B7280]">
                 Break Time
               </p>
-              <p className="mt-1 font-mono text-base font-bold tabular-nums text-[#4B5563] sm:text-lg">
+              <p className="mt-1 font-mono text-base font-bold tabular-nums text-[#4B5563]">
                 {duration(weekSummary?.totalBreakSeconds ?? 0)}
               </p>
             </div>
-            <div className="rounded-xl border border-[#F6D8DD] bg-[#F8FAFC] p-3">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-[#4B5563]">
-                All-Time Total
+            <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-[#6B7280]">
+                All-Time
               </p>
-              <p className="mt-1 font-mono text-base font-bold tabular-nums text-[#111827] sm:text-lg">
+              <p className="mt-1 font-mono text-base font-bold tabular-nums text-[#111827]">
                 {duration(liveAllTimePlayed)}
               </p>
             </div>
           </section>
 
-          {/* Session History */}
-          <section className="overflow-hidden rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF]">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3">
-              <div className="inline-flex rounded-xl border border-[#E5E7EB] bg-[#FDF2F4] p-1">
+          <section className="overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2.5">
+              <div className="inline-flex rounded-lg border border-[#E5E7EB] bg-white p-0.5">
                 <button
                   type="button"
                   onClick={() => setHistoryTab("WEEK")}
-                  className={`cursor-pointer rounded-lg px-3 py-1 text-xs font-semibold transition ${
+                  className={`cursor-pointer rounded-md px-3 py-1 text-xs font-semibold transition ${
                     historyTab === "WEEK"
-                      ? "bg-[#C9687A] text-white shadow-xs"
+                      ? "bg-[#C9687A] text-white"
                       : "text-[#4B5563] hover:text-[#111827]"
                   }`}
                 >
-                  {weekSummary?.weekLabel ?? "Selected Week"} (
-                  {weekSessions.length})
+                  This Week ({weekSessions.length})
                 </button>
                 <button
                   type="button"
                   onClick={() => setHistoryTab("ALL")}
-                  className={`cursor-pointer rounded-lg px-3 py-1 text-xs font-semibold transition ${
+                  className={`cursor-pointer rounded-md px-3 py-1 text-xs font-semibold transition ${
                     historyTab === "ALL"
-                      ? "bg-[#C9687A] text-white shadow-xs"
+                      ? "bg-[#C9687A] text-white"
                       : "text-[#4B5563] hover:text-[#111827]"
                   }`}
                 >
@@ -509,18 +569,16 @@ export function MemberProfileDialog({
               </Button>
             </div>
 
-            <div className="max-h-[42vh] space-y-3 overflow-y-auto p-3 sm:p-4">
+            <div className="max-h-[40vh] divide-y divide-[#E5E7EB] overflow-y-auto">
               {visibleVisits.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-[#E5E7EB] bg-[#F8FAFC] p-5 text-center text-xs text-[#4B5563]">
-                  {historyTab === "WEEK"
-                    ? `No sessions recorded for ${weekSummary?.weekLabel ?? "this week"}.`
-                    : "No door check-ins have been recorded for this member."}
+                <p className="p-6 text-center text-xs text-[#6B7280]">
+                  No sessions recorded.
                 </p>
               ) : (
-                visibleVisits.map((visit, index) => {
+                visibleVisits.map((visit) => {
+                  const visitStatus = resolveVisitStatus(visit);
                   const isActiveRow =
-                    activeSession?.id === visit.id &&
-                    visit.status === "PLAYING";
+                    openSession?.id === visit.id && visitStatus === "PLAYING";
                   const showWeekSlice =
                     historyTab === "WEEK" &&
                     typeof visit.weekPlayingSeconds === "number";
@@ -528,160 +586,293 @@ export function MemberProfileDialog({
                     (showWeekSlice
                       ? visit.weekPlayingSeconds!
                       : visit.playingSeconds) + (isActiveRow ? tick : 0);
-                  const brkSeconds = showWeekSlice
-                    ? (visit.weekBreakSeconds ?? visit.breakSeconds)
-                    : visit.breakSeconds;
 
                   return (
-                    <article
-                      key={visit.id}
-                      className="rounded-xl border border-[#E5E7EB] bg-white p-3 sm:p-4"
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="break-words text-sm font-bold text-[#111827]">
+                    <div key={visit.id} className="space-y-2 p-3.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="font-semibold text-[#111827]">
                             {visit.table}
                             {visit.seats.length
                               ? ` · ${visit.seats.join(", ")}`
                               : ""}
                           </p>
-                          <p className="mt-0.5 text-[11px] text-[#4B5563]">
-                            Session #{visibleVisits.length - index} ·{" "}
-                            {dateTime(visit.checkedInAt)}
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {visit.spansMultipleWeeks && (
-                            <span className="rounded-full border border-[#F0B8C2] bg-[#FDF2F4] px-2 py-0.5 text-[10px] font-semibold text-[#A84D5F]">
-                              Split across weeks
-                            </span>
-                          )}
-                          <span
-                            className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${statusClass(visit.status)}`}
-                          >
-                            {statusLabel(visit.status)}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                        <div className="rounded-lg bg-[#FDF2F4]/60 px-3 py-2">
-                          <p className="text-[10px] font-semibold uppercase tracking-wide text-[#4B5563]">
-                            Check-In (IST)
-                          </p>
-                          <p className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[#111827]">
-                            {dateTime(visit.checkedInAt)}
-                          </p>
-                          {visit.checkedInBy && (
-                            <p className="mt-0.5 text-[10px] text-[#4B5563]">
-                              By {visit.checkedInBy}
-                            </p>
-                          )}
-                        </div>
-                        <div className="rounded-lg bg-[#FDF2F4]/60 px-3 py-2">
-                          <p className="text-[10px] font-semibold uppercase tracking-wide text-[#4B5563]">
-                            Check-Out (IST)
-                          </p>
-                          <p className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[#111827]">
+                          <p className="mt-0.5 text-[11px] text-[#6B7280]">
+                            In {dateTime(visit.checkedInAt)}
+                            {" → "}
                             {visit.checkedOutAt
                               ? dateTime(visit.checkedOutAt)
-                              : "Still checked in"}
+                              : "Still inside"}
                           </p>
-                          {visit.checkedOutBy && (
-                            <p className="mt-0.5 text-[10px] text-[#4B5563]">
-                              By {visit.checkedOutBy}
-                            </p>
-                          )}
                         </div>
-                      </div>
-
-                      <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                        <div className="flex items-center justify-between rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2">
-                          <span className="text-xs font-semibold text-[#4B5563]">
-                            Break duration
-                          </span>
-                          <span className="font-mono text-xs font-bold tabular-nums text-[#4B5563]">
-                            {duration(brkSeconds)}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between rounded-lg border border-[#F0B8C2] bg-[#FDF2F4] px-3 py-2">
-                          <span className="text-xs font-semibold text-[#A84D5F]">
-                            {showWeekSlice && visit.spansMultipleWeeks
-                              ? "Net in week"
-                              : "Net playing time"}
-                          </span>
-                          <span className="font-mono text-sm font-bold tabular-nums text-[#111827]">
+                        <div className="flex items-center gap-2">
+                          <StatusPill status={visitStatus} />
+                          <span className="rounded-lg bg-[#FDF2F4] px-2.5 py-1 font-mono text-xs font-bold tabular-nums text-[#111827]">
                             {duration(netSeconds)}
                           </span>
                         </div>
                       </div>
-
-                      {showWeekSlice && visit.spansMultipleWeeks && (
-                        <p className="mt-2 text-[10px] text-[#4B5563]">
-                          Full session across both weeks:{" "}
-                          <span className="font-mono font-semibold tabular-nums text-[#111827]">
-                            {duration(visit.playingSeconds + (isActiveRow ? tick : 0))}
-                          </span>{" "}
-                          playing ·{" "}
-                          <span className="font-mono tabular-nums">
-                            {duration(visit.breakSeconds)}
-                          </span>{" "}
-                          break.
-                        </p>
-                      )}
-
                       {visit.breaks.length > 0 && (
-                        <div className="mt-3 rounded-lg border border-[#F6D8DD] bg-[#F8FAFC] p-3">
-                          <p className="flex items-center gap-1.5 text-xs font-bold text-[#A84D5F]">
-                            <Coffee className="h-3.5 w-3.5" /> Breaks (
-                            {visit.breaks.length})
-                          </p>
-                          <div className="mt-1.5 space-y-1">
-                            {visit.breaks.map((pause, pauseIndex) => (
-                              <p
-                                key={pause.id}
-                                className="text-[11px] text-[#4B5563]"
-                              >
-                                Break {pauseIndex + 1}:{" "}
-                                <span className="font-mono tabular-nums text-[#111827]">
-                                  {clockTime(pause.startedAt)} –{" "}
-                                  {pause.endedAt
-                                    ? clockTime(pause.endedAt)
-                                    : "In progress"}
-                                </span>
-                                {pause.startedBy
-                                  ? ` · started by ${pause.startedBy}`
-                                  : ""}
-                                {pause.endedBy
-                                  ? ` · ended by ${pause.endedBy}`
-                                  : ""}
-                              </p>
-                            ))}
-                          </div>
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#6B7280]">
+                          <Coffee className="h-3 w-3 text-[#C9687A]" />
+                          {visit.breaks.map((pause, i) => (
+                            <span key={pause.id} className="font-mono tabular-nums">
+                              B{i + 1}: {clockTime(pause.startedAt)}–
+                              {pause.endedAt ? clockTime(pause.endedAt) : "live"}
+                            </span>
+                          ))}
                         </div>
                       )}
-                    </article>
+                    </div>
                   );
                 })
               )}
             </div>
           </section>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5">
-            <p className="flex items-center gap-1.5 text-[10px] text-[#4B5563]">
-              <CalendarDays className="h-3.5 w-3.5 text-[#C9687A]" />
-              India Standard Time (Monday–Sunday). Breaks are excluded; midnight &amp; week-end sessions split automatically.
-            </p>
+          <div className="flex justify-end">
             <Link
               href={`/players/${profile.member.id}`}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#C9687A] px-3 py-2 text-xs font-bold text-white transition hover:bg-[#A84D5F]"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#C9687A] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#A84D5F]"
             >
-              Open full profile <ArrowUpRight className="h-3.5 w-3.5" />
+              Full Player Profile <ArrowUpRight className="h-3.5 w-3.5" />
             </Link>
           </div>
         </div>
       ) : null}
     </Modal>
+  );
+}
+
+function PodiumSection({
+  entries,
+  publicDisplay,
+  clickable,
+  onSelect,
+}: {
+  entries: RankedMember[];
+  publicDisplay: boolean;
+  clickable: boolean;
+  onSelect: (entry: RankedMember) => void;
+}) {
+  if (entries.length === 0) return null;
+
+  // Single Champion: full-width balanced horizontal spotlight (no empty gaps!)
+  if (entries.length === 1) {
+    const champ = entries[0];
+    return (
+      <div
+        role={clickable ? "button" : undefined}
+        tabIndex={clickable ? 0 : undefined}
+        onClick={clickable ? () => onSelect(champ) : undefined}
+        onKeyDown={
+          clickable
+            ? (e) => {
+                if (e.target !== e.currentTarget) return;
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onSelect(champ);
+                }
+              }
+            : undefined
+        }
+        className={`flex flex-col items-center justify-between gap-4 rounded-2xl border-2 border-emerald-400 bg-gradient-to-r from-emerald-50 via-white to-emerald-50/70 px-6 py-5 shadow-[0_10px_28px_-16px_rgba(5,150,105,0.35)] sm:flex-row ${clickable ? "cursor-pointer transition hover:border-emerald-500" : ""}`}
+      >
+        <div className="flex flex-col items-center gap-4 text-center sm:flex-row sm:text-left">
+          <div className="relative">
+            <ViewProfilePhotoButton
+              src={champ.photoUrl}
+              name={champ.name}
+              size="xl"
+              rounded="full"
+              className="ring-4 ring-emerald-400 shadow-sm"
+            />
+            <span className="absolute -bottom-1 -right-1 grid h-6 w-6 place-items-center rounded-full bg-emerald-600 text-white shadow-xs ring-2 ring-white">
+              <Crown className="h-3.5 w-3.5" />
+            </span>
+          </div>
+          <div>
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+              1st Place · Leader
+            </span>
+            <p className="mt-1.5 text-xl font-extrabold text-[#111827] sm:text-2xl">
+              {champ.name}
+            </p>
+            <div className="mt-0.5 flex flex-wrap items-center justify-center gap-2 text-xs text-[#4B5563] sm:justify-start">
+              {!publicDisplay && (
+                <span className="font-mono font-medium">{champ.playerId}</span>
+              )}
+              <span>
+                {champ.sessionsCount} session
+                {champ.sessionsCount === 1 ? "" : "s"}
+              </span>
+              {champ.tableLabel && !publicDisplay && (
+                <span>
+                  · {champ.tableLabel}
+                  {champ.seats.length ? ` (${champ.seats.join(", ")})` : ""}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-emerald-200 bg-white px-5 py-3 text-center shadow-2xs sm:text-right">
+          <p className="font-mono text-3xl font-extrabold tabular-nums text-emerald-700">
+            {duration(champ.liveSeconds)}
+          </p>
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-600">
+            {champ.displayStatus === "PLAYING" ? "Live Play Time" : "Weekly Play Time"}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // 2 players: balanced 2-column centered podium
+  if (entries.length === 2) {
+    return (
+      <div className="mx-auto grid max-w-3xl grid-cols-1 gap-3.5 sm:grid-cols-2">
+        {entries.map((entry) => {
+          const isFirst = entry.rank === 1;
+          return (
+            <PodiumCard
+              key={entry.memberId}
+              entry={entry}
+              isFirst={isFirst}
+              publicDisplay={publicDisplay}
+              clickable={clickable}
+              onSelect={onSelect}
+            />
+          );
+        })}
+      </div>
+    );
+  }
+
+  // 3 players: classic elevated podium (2nd Orange · 1st Green center · 3rd Blue)
+  const [first, second, third] = entries;
+  return (
+    <div
+      aria-label="Top 3 weekly rankings"
+      className="grid grid-cols-1 gap-3.5 sm:grid-cols-3 sm:items-end"
+    >
+      <div className="order-2 sm:order-1">
+        <PodiumCard
+          entry={second}
+          isFirst={false}
+          publicDisplay={publicDisplay}
+          clickable={clickable}
+          onSelect={onSelect}
+        />
+      </div>
+      <div className="order-1 sm:order-2">
+        <PodiumCard
+          entry={first}
+          isFirst
+          publicDisplay={publicDisplay}
+          clickable={clickable}
+          onSelect={onSelect}
+        />
+      </div>
+      <div className="order-3">
+        <PodiumCard
+          entry={third}
+          isFirst={false}
+          publicDisplay={publicDisplay}
+          clickable={clickable}
+          onSelect={onSelect}
+        />
+      </div>
+    </div>
+  );
+}
+
+function PodiumCard({
+  entry,
+  isFirst,
+  publicDisplay,
+  clickable,
+  onSelect,
+}: {
+  entry: RankedMember;
+  isFirst: boolean;
+  publicDisplay: boolean;
+  clickable: boolean;
+  onSelect: (entry: RankedMember) => void;
+}) {
+  const rank = entry.rank ?? 1;
+  const cardStyle =
+    rank === 1
+      ? "border-emerald-400 bg-gradient-to-b from-emerald-50 to-white sm:py-7 ring-1 ring-emerald-200"
+      : rank === 2
+        ? "border-orange-300 bg-gradient-to-b from-orange-50 to-white ring-1 ring-orange-100"
+        : "border-blue-300 bg-gradient-to-b from-blue-50 to-white ring-1 ring-blue-100";
+  const pillStyle =
+    rank === 1
+      ? "bg-emerald-600 text-white"
+      : rank === 2
+        ? "bg-orange-500 text-white"
+        : "bg-blue-600 text-white";
+  const photoRing =
+    rank === 1
+      ? "ring-4 ring-emerald-400"
+      : rank === 2
+        ? "ring-4 ring-orange-300"
+        : "ring-4 ring-blue-300";
+  const timerBox =
+    rank === 1
+      ? "border-emerald-200 bg-white text-emerald-700"
+      : rank === 2
+        ? "border-orange-200 bg-white text-orange-600"
+        : "border-blue-200 bg-white text-blue-700";
+
+  return (
+    <div
+      role={clickable ? "button" : undefined}
+      tabIndex={clickable ? 0 : undefined}
+      onClick={clickable ? () => onSelect(entry) : undefined}
+      onKeyDown={
+        clickable
+          ? (e) => {
+              if (e.target !== e.currentTarget) return;
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onSelect(entry);
+              }
+            }
+          : undefined
+      }
+      className={`flex flex-col items-center rounded-2xl border-2 p-5 text-center shadow-[0_8px_24px_-16px_rgba(15,23,42,0.22)] ${cardStyle} ${clickable ? "cursor-pointer transition hover:-translate-y-0.5" : ""}`}
+    >
+      <span
+        className={`mb-3 inline-flex items-center gap-1 rounded-full px-3 py-0.5 text-[10px] font-bold uppercase tracking-wider ${pillStyle}`}
+      >
+        {isFirst ? <Crown className="h-3 w-3" /> : <Medal className="h-3 w-3" />}
+        {rank === 1 ? "1st Place" : rank === 2 ? "2nd Place" : "3rd Place"}
+      </span>
+      <ViewProfilePhotoButton
+        src={entry.photoUrl}
+        name={entry.name}
+        size={isFirst ? "xl" : "lg"}
+        rounded="full"
+        className={photoRing}
+      />
+      <p className="mt-3 max-w-full truncate text-base font-extrabold text-[#111827]">
+        {entry.name}
+      </p>
+      {!publicDisplay && (
+        <p className="font-mono text-[11px] text-[#6B7280]">{entry.playerId}</p>
+      )}
+      <div className={`mt-3 w-full rounded-xl border px-3 py-2 ${timerBox}`}>
+        <p className="font-mono text-2xl font-extrabold tabular-nums">
+          {duration(entry.liveSeconds)}
+        </p>
+        <p className="text-[10px] font-semibold uppercase tracking-wide opacity-80">
+          {entry.sessionsCount} session{entry.sessionsCount === 1 ? "" : "s"}
+          {entry.displayStatus === "PLAYING" ? " · Live" : ""}
+        </p>
+      </div>
+    </div>
   );
 }
 
@@ -707,19 +898,22 @@ export function AttendanceLeaderboard({
   );
   const [weekLabel, setWeekLabel] = React.useState<string>("");
   const [isCurrentWeek, setIsCurrentWeek] = React.useState(true);
+  const [filterTab, setFilterTab] = React.useState<FilterTab>("ALL");
   const [searchQuery, setSearchQuery] = React.useState("");
   const [members, setMembers] = React.useState<WeeklyMember[]>([]);
-  const [serverNow, setServerNow] = React.useState("");
   const [tick, setTick] = React.useState(0);
   const [loading, setLoading] = React.useState(true);
+  const [refreshing, setRefreshing] = React.useState(false);
   const [error, setError] = React.useState("");
-  const [selectedMember, setSelectedMember] = React.useState<
-    (WeeklyMember & { liveSeconds: number }) | null
-  >(null);
+  const [selectedMember, setSelectedMember] = React.useState<RankedMember | null>(
+    null
+  );
   const closeMemberProfile = React.useCallback(
     () => setSelectedMember(null),
     []
   );
+
+  const isPublicMode = publicDisplay || rankingsOnly;
 
   const refresh = React.useCallback(
     async (targetWeek = selectedWeek) => {
@@ -749,7 +943,6 @@ export function AttendanceLeaderboard({
         `${sunday.getUTCFullYear()}-${String(sunday.getUTCMonth() + 1).padStart(2, "0")}-${String(sunday.getUTCDate()).padStart(2, "0")}`
       );
       setIsCurrentWeek(payload.isCurrentWeek);
-      setServerNow(payload.serverNow);
       setTick(0);
       setError("");
     },
@@ -757,6 +950,7 @@ export function AttendanceLeaderboard({
   );
 
   const refreshSafely = React.useCallback(async () => {
+    setRefreshing(true);
     try {
       await refresh(selectedWeek);
     } catch (cause) {
@@ -765,6 +959,8 @@ export function AttendanceLeaderboard({
           ? cause.message
           : "Weekly leaderboard could not be loaded."
       );
+    } finally {
+      setRefreshing(false);
     }
   }, [refresh, selectedWeek]);
 
@@ -818,507 +1014,580 @@ export function AttendanceLeaderboard({
     setSelectedWeek(normalized);
   };
 
-  const rankedMembers = React.useMemo(() => {
-    const all = members
-      .map((member) => ({
+  // Enrich & sort ALL players:
+  // 1) Ranked players (liveSeconds > 0), highest play time first
+  // 2) Active players awaiting chips (SEATED)
+  // 3) Checked-out players with 0 time
+  // 4) Not entered this week
+  const allMembers = React.useMemo<RankedMember[]>(() => {
+    const enriched = members.map((member) => {
+      const displayStatus = resolveDisplayStatus(member);
+      const hasTimer = member.hasActiveTimer ?? Boolean(member.seatInAt);
+      const liveSeconds =
+        member.secondsInWeek +
+        (isCurrentWeek && member.status === "PLAYING" && hasTimer ? tick : 0);
+      return {
         ...member,
-        liveSeconds:
-          member.secondsInWeek +
-          (isCurrentWeek && member.status === "PLAYING" ? tick : 0),
-      }))
-      .sort(
-        (a, b) =>
-          b.liveSeconds - a.liveSeconds || a.name.localeCompare(b.name)
-      )
-      .map((member, idx) => ({ ...member, rank: idx + 1 }))
-      .filter((member) => member.liveSeconds > 0);
-    return typeof topLimit === "number" && topLimit > 0
-      ? all.slice(0, topLimit)
-      : all;
-  }, [members, isCurrentWeek, tick, topLimit]);
+        displayStatus,
+        liveSeconds,
+        rank: null as number | null,
+      };
+    });
 
-  const ordered = React.useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    return rankedMembers
-      .filter((member) => {
-        if (!query) return true;
-        return (
-          member.name.toLowerCase().includes(query) ||
-          member.playerId.toLowerCase().includes(query) ||
-          member.memberId.toLowerCase().includes(query)
-        );
-      });
-  }, [rankedMembers, searchQuery]);
+    enriched.sort((a, b) => {
+      const aRanked = a.liveSeconds > 0;
+      const bRanked = b.liveSeconds > 0;
+      if (aRanked !== bRanked) return aRanked ? -1 : 1;
+      if (aRanked && bRanked) {
+        return b.liveSeconds - a.liveSeconds || a.name.localeCompare(b.name);
+      }
+      const wDiff =
+        statusSortWeight(a.displayStatus) - statusSortWeight(b.displayStatus);
+      if (wDiff !== 0) return wDiff;
+      return (
+        a.tableLabel.localeCompare(b.tableLabel) || a.name.localeCompare(b.name)
+      );
+    });
 
-  const activeNowCount = members.filter(
-    (m) => m.status === "PLAYING" || m.status === "ON_BREAK"
+    let nextRank = 1;
+    return enriched.map((entry) =>
+      entry.liveSeconds > 0 ? { ...entry, rank: nextRank++ } : entry
+    );
+  }, [members, isCurrentWeek, tick]);
+
+  const rankedOnly = React.useMemo(
+    () => allMembers.filter((m) => m.liveSeconds > 0),
+    [allMembers]
+  );
+
+  const playingLiveCount = allMembers.filter(
+    (m) => m.displayStatus === "PLAYING" || m.displayStatus === "ON_BREAK"
   ).length;
-  const totalCheckIns = members.reduce((sum, m) => sum + m.sessionsCount, 0);
+  const seatedWaitingCount = allMembers.filter(
+    (m) => m.displayStatus === "SEATED"
+  ).length;
+  const insideNowCount = playingLiveCount + seatedWaitingCount;
+  const totalCheckIns = allMembers.reduce((sum, m) => sum + m.sessionsCount, 0);
+
+  const maxWeekSeconds = React.useMemo(
+    () => Math.max(1, ...rankedOnly.map((m) => m.liveSeconds)),
+    [rankedOnly]
+  );
 
   const podiumTop3 = React.useMemo(() => {
     if (compact || searchQuery.trim()) return [];
-    return rankedMembers.slice(0, 3);
-  }, [compact, searchQuery, rankedMembers]);
+    if (!isPublicMode && filterTab === "INSIDE") return [];
+    return rankedOnly.slice(0, 3);
+  }, [compact, searchQuery, isPublicMode, filterTab, rankedOnly]);
 
-  const maxWeekSeconds = React.useMemo(
-    () => Math.max(1, ...rankedMembers.map((m) => m.liveSeconds)),
-    [rankedMembers]
-  );
+  const visibleRows = React.useMemo(() => {
+    if (compact) {
+      return allMembers.slice(0, 5);
+    }
+    if (isPublicMode) {
+      return typeof topLimit === "number" && topLimit > 0
+        ? rankedOnly.slice(0, topLimit)
+        : rankedOnly;
+    }
 
-  return (
-    <div className={compact ? "space-y-4" : "space-y-5"}>
-      {/* Clean 3-Metric Header Strip (full view) */}
-      {!compact && (
-        <div className="grid grid-cols-3 gap-2.5 sm:gap-3.5">
-          <div className="rounded-2xl border border-[#E5E7EB] bg-white p-3.5 shadow-[0_6px_18px_-10px_rgba(15,23,42,0.08)] sm:p-4">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-[#6B7280] sm:text-[11px]">
-              {topLimit ? `Top ${topLimit} Ranked` : "Players Ranked"}
-            </p>
-            <p className="mt-1 font-sans text-2xl font-extrabold text-[#111827] tabular-nums">
-              {rankedMembers.length}
-            </p>
-            <p className="text-[10px] text-[#4B5563] sm:text-[11px]">
-              This week
-            </p>
+    let pool: RankedMember[];
+    if (filterTab === "RANKED") {
+      pool = rankedOnly;
+    } else if (filterTab === "TOP10") {
+      pool = allMembers.slice(0, 10);
+    } else if (filterTab === "INSIDE") {
+      pool = allMembers.filter(
+        (m) =>
+          m.displayStatus === "PLAYING" ||
+          m.displayStatus === "ON_BREAK" ||
+          m.displayStatus === "SEATED"
+      );
+    } else {
+      pool = allMembers;
+    }
+
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return pool;
+    return pool.filter(
+      (m) =>
+        m.name.toLowerCase().includes(q) ||
+        m.playerId.toLowerCase().includes(q) ||
+        m.tableLabel.toLowerCase().includes(q) ||
+        m.seats.some((s) => s.toLowerCase().includes(q))
+    );
+  }, [compact, isPublicMode, topLimit, filterTab, searchQuery, allMembers, rankedOnly]);
+
+  // Compact widget for Super Admin overview
+  if (compact) {
+    return (
+      <section className="overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-[0_6px_22px_-12px_rgba(15,23,42,0.10)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] bg-[#F8FAFC] px-5 py-3.5">
+          <div className="flex items-center gap-2.5">
+            <span className="grid h-8 w-8 place-items-center rounded-lg bg-[#FDF2F4] text-[#A84D5F]">
+              <Trophy className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="text-sm font-bold text-[#111827]">
+                Weekly Leaderboard
+              </h2>
+              <p className="text-[11px] text-[#6B7280]">
+                {weekLabel || selectedWeek} · {rankedOnly.length} ranked ·{" "}
+                {insideNowCount} inside
+              </p>
+            </div>
           </div>
-          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/75 p-3.5 shadow-[0_6px_18px_-10px_rgba(15,23,42,0.08)] sm:p-4">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700 sm:text-[11px]">
-              Playing Now
-            </p>
-            <p className="mt-1 flex items-center gap-2 font-sans text-2xl font-extrabold text-emerald-700 tabular-nums">
-              {activeNowCount}
-              {isCurrentWeek && activeNowCount > 0 && (
-                <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-500" />
-              )}
-            </p>
-            <p className="text-[10px] text-emerald-800/80 sm:text-[11px]">
-              Live timers running
-            </p>
-          </div>
-          <div className="rounded-2xl border border-[#E5E7EB] bg-white p-3.5 shadow-[0_6px_18px_-10px_rgba(15,23,42,0.08)] sm:p-4">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-[#6B7280] sm:text-[11px]">
-              Total Check-Ins
-            </p>
-            <p className="mt-1 font-sans text-2xl font-extrabold text-[#111827] tabular-nums">
-              {totalCheckIns}
-            </p>
-            <p className="text-[10px] text-[#4B5563] sm:text-[11px]">
-              Mon–Sun sessions
-            </p>
-          </div>
+          <Link
+            href="/leaderboard"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-[#A84D5F] hover:text-[#111827]"
+          >
+            View all ({allMembers.length}) <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
         </div>
-      )}
 
-      {/* Public Podium: 1st GREEN · 2nd ORANGE · 3rd BLUE */}
-      {!compact && podiumTop3.length > 0 && (
-        <div
-          aria-label="Top 3 weekly rankings"
-          className="grid grid-cols-1 gap-3.5 sm:grid-cols-3 sm:items-end"
-        >
-          {[podiumTop3[1], podiumTop3[0], podiumTop3[2]].map((entry, slot) => {
-            if (!entry) return <div key={`empty-${slot}`} className="hidden sm:block" />;
-            const isFirst = entry.rank === 1;
-            const isSecond = entry.rank === 2;
-            const cardStyle = isFirst
-              ? "order-1 border-emerald-500 bg-gradient-to-b from-emerald-100/85 via-emerald-50/40 to-white sm:order-2 sm:py-8 ring-2 ring-emerald-300/70"
-              : isSecond
-                ? "order-2 border-orange-400 bg-gradient-to-b from-orange-100/85 via-orange-50/40 to-white sm:order-1 ring-2 ring-orange-200/80"
-                : "order-3 border-blue-400 bg-gradient-to-b from-blue-100/85 via-blue-50/40 to-white sm:order-3 ring-2 ring-blue-200/80";
-            const pillStyle = isFirst
-              ? "bg-emerald-600 text-white shadow-sm"
-              : isSecond
-                ? "bg-orange-500 text-white shadow-sm"
-                : "bg-blue-600 text-white shadow-sm";
-            const photoRing = isFirst
-              ? "ring-4 ring-emerald-400 shadow-md"
-              : isSecond
-                ? "ring-4 ring-orange-300 shadow-sm"
-                : "ring-4 ring-blue-300 shadow-sm";
-            const timerBoxStyle = isFirst
-              ? "border-emerald-200 bg-emerald-50/90"
-              : isSecond
-                ? "border-orange-200 bg-orange-50/90"
-                : "border-blue-200 bg-blue-50/90";
-            const timerTextStyle = isFirst
-              ? "text-emerald-800"
-              : isSecond
-                ? "text-orange-700"
-                : "text-blue-800";
-            const subTextStyle = isFirst
-              ? "text-emerald-700"
-              : isSecond
-                ? "text-orange-600"
-                : "text-blue-700";
-
-            return (
-              <div
-                key={entry.memberId}
-                className={`relative flex flex-col items-center rounded-2xl border-2 p-5 text-center shadow-[0_14px_34px_-16px_rgba(15,23,42,0.20)] transition hover:-translate-y-0.5 ${cardStyle}`}
+        {loading ? (
+          <p className="p-5 text-center text-xs text-[#6B7280]">Loading…</p>
+        ) : visibleRows.length === 0 ? (
+          <p className="p-5 text-center text-xs text-[#6B7280]">
+            No players found.
+          </p>
+        ) : (
+          <div className="divide-y divide-[#E5E7EB]">
+            {visibleRows.map((member) => (
+              <button
+                key={member.memberId}
+                type="button"
+                onClick={() => setSelectedMember(member)}
+                className="flex w-full cursor-pointer items-center gap-3 px-5 py-3 text-left transition hover:bg-[#FDF2F4]/50"
               >
                 <span
-                  className={`mb-3 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[11px] font-extrabold tracking-wide ${pillStyle}`}
+                  className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-bold ${rankBadgeClass(member.rank)}`}
                 >
-                  {isFirst ? (
-                    <Crown className="h-3.5 w-3.5" />
-                  ) : (
-                    <Medal className="h-3.5 w-3.5" />
-                  )}
-                  {isFirst
-                    ? "1ST PLACE · CHAMPION"
-                    : isSecond
-                      ? "2ND PLACE"
-                      : "3RD PLACE"}
+                  {member.rank ?? "—"}
                 </span>
-
                 <ViewProfilePhotoButton
-                  src={entry.photoUrl}
-                  name={entry.name}
-                  size={isFirst ? "xl" : "lg"}
+                  src={member.photoUrl}
+                  name={member.name}
+                  size="sm"
                   rounded="full"
-                  className={photoRing}
                 />
-
-                <p className="mt-3 max-w-full truncate text-lg font-extrabold text-[#111827]">
-                  {entry.name}
-                </p>
-                {!publicDisplay && (
-                  <p className="mt-0.5 text-[11px] font-semibold text-[#6B7280]">
-                    {entry.playerId}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-[#111827]">
+                    {member.name}
                   </p>
-                )}
-
-                <div className={`mt-3 w-full rounded-xl border px-3 py-2.5 ${timerBoxStyle}`}>
-                  <p className={`font-sans text-2xl font-extrabold tabular-nums ${timerTextStyle}`}>
-                    {duration(entry.liveSeconds)}
-                  </p>
-                  <p className={`mt-0.5 text-[10px] font-bold uppercase tracking-wider ${subTextStyle}`}>
-                    {entry.sessionsCount} session{entry.sessionsCount === 1 ? "" : "s"}
-                    {entry.status === "PLAYING" ? " · LIVE" : ""}
+                  <p className="truncate text-[11px] text-[#6B7280]">
+                    {member.tableLabel
+                      ? `${member.tableLabel}${member.seats.length ? ` · ${member.seats.join(", ")}` : ""}`
+                      : statusMeta(member.displayStatus).label}
                   </p>
                 </div>
-              </div>
-            );
-          })}
+                <span
+                  className={`font-mono text-sm font-bold tabular-nums ${rankTimerColor(member.rank)}`}
+                >
+                  {duration(member.liveSeconds)}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {selectedMember && (
+          <MemberProfileDialog
+            key={`${selectedMember.memberId}-${selectedWeek}`}
+            member={selectedMember}
+            weekKey={selectedWeek}
+            onClose={closeMemberProfile}
+          />
+        )}
+      </section>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* Clean 4-Metric Summary Strip */}
+      {!isPublicMode && (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="rounded-2xl border border-[#E5E7EB] bg-white px-4 py-3.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-[#6B7280]">
+              Total Players
+            </p>
+            <p className="mt-1 font-mono text-2xl font-extrabold tabular-nums text-[#111827]">
+              {allMembers.length}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 px-4 py-3.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">
+              Ranked
+            </p>
+            <p className="mt-1 font-mono text-2xl font-extrabold tabular-nums text-emerald-800">
+              {rankedOnly.length}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-[#F0B8C2] bg-[#FDF2F4]/70 px-4 py-3.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-[#A84D5F]">
+              Inside Now
+            </p>
+            <div className="mt-1 flex items-baseline gap-2">
+              <span className="font-mono text-2xl font-extrabold tabular-nums text-[#111827]">
+                {insideNowCount}
+              </span>
+              <span className="text-[11px] text-[#6B7280]">
+                {playingLiveCount} live · {seatedWaitingCount} seated
+              </span>
+            </div>
+          </div>
+          <div className="rounded-2xl border border-[#E5E7EB] bg-white px-4 py-3.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-[#6B7280]">
+              Check-Ins
+            </p>
+            <p className="mt-1 font-mono text-2xl font-extrabold tabular-nums text-[#111827]">
+              {totalCheckIns}
+            </p>
+          </div>
         </div>
       )}
 
-      <Card className="overflow-hidden border-[#F6D8DD] bg-white shadow-[0_8px_24px_-10px_rgba(15,23,42,0.14)]">
-        <CardHeader className="space-y-3 border-b border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3.5 sm:px-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <CardTitle className="flex items-center gap-2 text-base text-[#111827]">
-                <span className="grid h-8 w-8 place-items-center rounded-xl border border-[#F0B8C2] bg-[#FDF2F4] text-[#A84D5F]">
-                  <Trophy className="h-4 w-4" />
-                </span>
-                <span>
-                  {compact
-                    ? "Weekly Leaderboard"
-                    : topLimit
-                      ? `Top ${topLimit} Weekly Leaderboard`
-                      : "Weekly Playing Time Leaderboard"}
-                </span>
-              </CardTitle>
-              <p className="mt-1 text-xs text-[#4B5563]">
-                {compact
-                  ? weekLabel || selectedWeek
-                  : `Cumulative active play across all check-ins (Mon–Sun) · ${weekLabel || selectedWeek} · IST ${clockTime(serverNow)}`}
-              </p>
+      {/* Centered Top 3 Podium (1st Green · 2nd Orange · 3rd Blue) */}
+      {!loading && podiumTop3.length > 0 && (
+        <PodiumSection
+          entries={podiumTop3}
+          publicDisplay={publicDisplay}
+          clickable={!isPublicMode}
+          onSelect={(entry) => setSelectedMember(entry)}
+        />
+      )}
+
+      {/* Clean Unified Table Surface */}
+      <section className="overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-[0_6px_22px_-12px_rgba(15,23,42,0.10)]">
+        {/* Single-Row Toolbar (staff only) */}
+        {!isPublicMode && (
+          <div className="flex flex-col gap-3 border-b border-[#E5E7EB] bg-[#F8FAFC] p-3.5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[#E5E7EB] bg-white p-1">
+              {(
+                [
+                  { id: "ALL", label: "All", count: allMembers.length },
+                  { id: "TOP10", label: "Top 10", count: Math.min(10, allMembers.length) },
+                  { id: "RANKED", label: "Ranked", count: rankedOnly.length },
+                  { id: "INSIDE", label: "Inside Now", count: insideNowCount },
+                ] as const
+              ).map((tab) => {
+                const active = filterTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setFilterTab(tab.id)}
+                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      active
+                        ? "bg-[#C9687A] text-white shadow-2xs"
+                        : "text-[#4B5563] hover:bg-[#FDF2F4] hover:text-[#111827]"
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                        active
+                          ? "bg-white/25 text-white"
+                          : "bg-[#F3F4F6] text-[#4B5563]"
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {!compact && (
-                <>
-                  <span className="rounded-full border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#4B5563]">
-                    {rankedMembers.length} ranked player{rankedMembers.length === 1 ? "" : "s"} ·{" "}
-                    {totalCheckIns} session{totalCheckIns === 1 ? "" : "s"}
-                  </span>
-                  {isCurrentWeek && activeNowCount > 0 && (
-                    <span className="rounded-full border border-[#F0B8C2] bg-[#FDF2F4] px-2.5 py-1 text-[11px] font-semibold text-[#A84D5F]">
-                      {activeNowCount} active now
-                    </span>
-                  )}
-                </>
-              )}
-              <button
-                type="button"
-                onClick={() => void refreshSafely()}
-                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-[#F0B8C2] bg-[#FFFFFF] px-3 text-xs font-semibold text-[#A84D5F] transition hover:bg-[#FDF2F4]"
-                aria-label="Refresh weekly leaderboard"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                Refresh
-              </button>
-            </div>
-          </div>
+              <div className="relative min-w-[200px] flex-1 sm:w-56 sm:flex-initial">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#9CA3AF]" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search player, ID, table…"
+                  aria-label="Search leaderboard"
+                  className="h-9 w-full rounded-lg border border-[#E5E7EB] bg-white pl-8 pr-3 text-xs text-[#111827] placeholder:text-[#9CA3AF] outline-none focus:border-[#C9687A]"
+                />
+              </div>
 
-          {/* Week Selector & Search (search hidden on clean public TV display) */}
-          {!compact && !publicDisplay && (
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex flex-wrap items-center gap-1.5">
+              {/* Compact Week Picker */}
+              <div className="inline-flex h-9 items-center overflow-hidden rounded-lg border border-[#E5E7EB] bg-white">
                 <button
                   type="button"
                   onClick={() => goToWeek(shiftWeekKey(selectedWeek, -1))}
-                  className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-[#E5E7EB] bg-[#FFFFFF] text-[#A84D5F] transition hover:border-[#C9687A] hover:bg-[#FDF2F4]"
                   aria-label="Previous week"
+                  className="grid h-full w-8 cursor-pointer place-items-center text-[#4B5563] transition hover:bg-[#FDF2F4] hover:text-[#A84D5F]"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
-
-                <span className="inline-flex h-9 items-center rounded-lg border border-[#F6D8DD] bg-[#FDF2F4] px-3 text-xs font-semibold text-[#111827]">
-                  {weekLabel || selectedWeek}
-                </span>
-
-                <input
-                  type="date"
-                  value={selectedWeek}
-                  max={currentWeekEndKey}
-                  onChange={(event) => goToWeek(event.target.value)}
-                  aria-label="Jump to week by picking a date"
-                  className="h-9 rounded-lg border border-[#E5E7EB] bg-[#FFFFFF] px-2.5 text-xs font-medium text-[#111827] outline-none focus:border-[#C9687A]"
-                />
-
+                <div className="relative flex h-full items-center border-x border-[#E5E7EB] px-2.5 text-xs font-semibold text-[#111827]">
+                  <CalendarDays className="mr-1.5 h-3.5 w-3.5 text-[#C9687A]" />
+                  <span className="whitespace-nowrap">{weekLabel || selectedWeek}</span>
+                  <input
+                    type="date"
+                    value={selectedWeek}
+                    max={currentWeekEndKey}
+                    onChange={(e) => goToWeek(e.target.value)}
+                    aria-label="Pick week date"
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  />
+                </div>
                 <button
                   type="button"
                   disabled={selectedWeek >= currentWeekStartKey}
                   onClick={() => goToWeek(shiftWeekKey(selectedWeek, 1))}
-                  className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-[#E5E7EB] bg-[#FFFFFF] text-[#A84D5F] transition hover:border-[#C9687A] hover:bg-[#FDF2F4] disabled:cursor-not-allowed disabled:opacity-40"
                   aria-label="Next week"
+                  className="grid h-full w-8 cursor-pointer place-items-center text-[#4B5563] transition hover:bg-[#FDF2F4] hover:text-[#A84D5F] disabled:cursor-not-allowed disabled:opacity-35"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
-
-                {!isCurrentWeek && (
-                  <button
-                    type="button"
-                    onClick={() => goToWeek(currentWeekStartKey)}
-                    className="ml-1 cursor-pointer rounded-lg border border-[#F0B8C2] bg-[#FDF2F4] px-2.5 py-1.5 text-[11px] font-semibold text-[#A84D5F] transition hover:bg-[#F6D8DD]/60"
-                  >
-                    This Week
-                  </button>
-                )}
               </div>
 
-              <div className="relative w-full sm:w-64">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#6B7280]" />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
-                  placeholder="Search player name or ID…"
-                  aria-label="Search leaderboard by player name or ID"
-                  className="h-9 w-full rounded-lg border border-[#E5E7EB] bg-[#FFFFFF] pl-8 pr-3 text-xs text-[#111827] placeholder:text-[#6B7280] outline-none focus:border-[#C9687A]"
-                />
-              </div>
-            </div>
-          )}
-        </CardHeader>
+              {!isCurrentWeek && (
+                <button
+                  type="button"
+                  onClick={() => goToWeek(currentWeekStartKey)}
+                  className="h-9 cursor-pointer rounded-lg border border-[#F0B8C2] bg-[#FDF2F4] px-2.5 text-xs font-semibold text-[#A84D5F] transition hover:bg-[#C9687A] hover:text-white"
+                >
+                  This Week
+                </button>
+              )}
 
-        <CardContent className="p-3 sm:p-4">
-          {error ? (
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-[#F6D8DD] bg-[#FEF2F2] p-3 text-xs text-[#A84D5F]">
-              <span>{error}</span>
               <button
                 type="button"
                 onClick={() => void refreshSafely()}
-                className="cursor-pointer font-semibold underline"
+                aria-label="Refresh leaderboard"
+                title="Refresh"
+                className="grid h-9 w-9 cursor-pointer place-items-center rounded-lg border border-[#E5E7EB] bg-white text-[#4B5563] transition hover:border-[#C9687A] hover:text-[#A84D5F]"
               >
-                Try again
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
+                />
               </button>
             </div>
-          ) : loading ? (
-            <p className="rounded-xl bg-[#F8FAFC] p-5 text-center text-sm text-[#4B5563]">
-              Loading weekly leaderboard…
+          </div>
+        )}
+
+        {/* Public Mode Minimal Sub-bar */}
+        {isPublicMode && (
+          <div className="flex items-center justify-between border-b border-[#E5E7EB] bg-[#F8FAFC] px-5 py-3">
+            <p className="text-xs font-bold uppercase tracking-wider text-[#4B5563]">
+              {weekLabel || selectedWeek}
             </p>
-          ) : ordered.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[#D1D5DB] bg-[#F8FAFC] px-5 py-7 text-center">
-              <span className="mx-auto grid h-10 w-10 place-items-center rounded-xl border border-[#F0B8C2] bg-white text-[#A84D5F]">
-                <Trophy className="h-5 w-5" />
-              </span>
-              <p className="mt-3 text-sm font-semibold text-[#111827]">
-                {searchQuery.trim()
-                  ? "No ranked players match your search"
-                  : totalCheckIns > 0
-                    ? "No playing time recorded yet"
-                    : "No playing time recorded this week"}
-              </p>
-              <p className="mx-auto mt-1 max-w-xl text-xs leading-5 text-[#4B5563]">
-                {searchQuery.trim()
-                  ? "Search by another name or member ID."
-                  : totalCheckIns > 0
-                    ? `${totalCheckIns} check-in session${totalCheckIns === 1 ? " has" : "s have"} no saved playing time for this week yet. Once a player is checked in and playing, their timer will appear here.`
-                    : "Player time will appear here after the first check-in starts a session."}
-              </p>
-            </div>
-          ) : (
-            <ol className="space-y-2">
-              {ordered.map((member) => {
-                const rankIndex = member.rank - 1;
-                const hasTime = member.liveSeconds > 0;
-                return (
-                  <li key={member.memberId}>
-                    <div
-                      role={rankingsOnly ? undefined : "button"}
-                      tabIndex={rankingsOnly ? undefined : 0}
-                      onClick={rankingsOnly ? undefined : () => setSelectedMember(member)}
-                      onKeyDown={
-                        rankingsOnly
-                          ? undefined
-                          : (event) => {
-                              if (event.target !== event.currentTarget) return;
-                              if (event.key === "Enter" || event.key === " ") {
-                                event.preventDefault();
-                                setSelectedMember(member);
-                              }
-                            }
-                      }
-                      aria-label={
-                        rankingsOnly
-                          ? `Rank ${member.rank}: ${member.name}`
-                          : `View weekly attendance for ${member.name}`
-                      }
-                      className={`group grid w-full grid-cols-[auto_auto_1fr_auto] items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition duration-150 sm:gap-3 sm:px-4 ${rankingsOnly ? "" : "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9687A]/45"} ${rankRowClass(rankIndex, hasTime)}`}
-                    >
-                      <span
-                        className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-xs font-bold ${rankBadgeClass(rankIndex, hasTime)}`}
+            <button
+              type="button"
+              onClick={() => void refreshSafely()}
+              className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-[#A84D5F] hover:text-[#111827]"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
+              />
+              Sync
+            </button>
+          </div>
+        )}
+
+        {/* Content */}
+        {error ? (
+          <div className="flex items-center justify-between gap-3 p-5 text-xs text-[#A84D5F]">
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => void refreshSafely()}
+              className="cursor-pointer font-semibold underline"
+            >
+              Retry
+            </button>
+          </div>
+        ) : loading ? (
+          <div className="p-10 text-center text-sm text-[#6B7280]">
+            Loading leaderboard…
+          </div>
+        ) : visibleRows.length === 0 ? (
+          <div className="px-5 py-12 text-center">
+            <span className="mx-auto grid h-11 w-11 place-items-center rounded-2xl border border-[#F0B8C2] bg-[#FDF2F4] text-[#A84D5F]">
+              <Trophy className="h-5 w-5" />
+            </span>
+            <p className="mt-3 text-sm font-semibold text-[#111827]">
+              {searchQuery.trim()
+                ? "No players match your search"
+                : isPublicMode
+                  ? "No active play time recorded this week yet"
+                  : "No players in this view"}
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* Desktop Clean Table */}
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full text-left">
+                <thead>
+                  <tr className="border-b border-[#E5E7EB] bg-white text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                    <th className="w-16 px-4 py-3 text-center">#</th>
+                    <th className="px-4 py-3">Player</th>
+                    {!isPublicMode && <th className="px-4 py-3">Table / Seat</th>}
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-center">Sessions</th>
+                    {!isPublicMode && (
+                      <th className="px-4 py-3 text-right">Break</th>
+                    )}
+                    <th className="w-44 px-5 py-3 text-right">Play Time</th>
+                    {!isPublicMode && <th className="w-10 pr-4" />}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E5E7EB]">
+                  {visibleRows.map((member) => {
+                    const barPct =
+                      member.liveSeconds > 0
+                        ? Math.max(4, Math.round((member.liveSeconds / maxWeekSeconds) * 100))
+                        : 0;
+                    return (
+                      <tr
+                        key={member.memberId}
+                        onClick={
+                          isPublicMode
+                            ? undefined
+                            : () => setSelectedMember(member)
+                        }
+                        className={`transition ${rankRowBg(member.rank)} ${isPublicMode ? "" : "cursor-pointer"}`}
                       >
-                        {rankingsOnly ? `#${member.rank}` : member.rank}
-                      </span>
-
-                      <ViewProfilePhotoButton
-                        src={member.photoUrl}
-                        name={member.name}
-                        size="md"
-                        rounded="full"
-                        className="transition group-hover:ring-2 group-hover:ring-[#F0B8C2]"
-                      />
-
-                      {compact ? (
-                        <>
-                          <p className="min-w-0 truncate text-sm font-bold text-[#111827] group-hover:text-[#A84D5F]">
-                            {member.name}
-                          </p>
-                          <p className="rounded-lg border border-[#F6D8DD] bg-[#FDF2F4] px-3 py-1.5 font-mono text-sm font-extrabold tabular-nums text-[#111827]">
-                            {duration(member.liveSeconds)}
-                          </p>
-                        </>
-                      ) : (
-                        <>
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <p className="truncate text-sm font-bold text-[#111827] group-hover:text-[#A84D5F]">
+                        <td className="px-4 py-3 text-center">
+                          <span
+                            className={`inline-grid h-7 w-7 place-items-center rounded-full text-xs font-bold tabular-nums ${rankBadgeClass(member.rank)}`}
+                          >
+                            {member.rank ?? "—"}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-3">
+                            <ViewProfilePhotoButton
+                              src={member.photoUrl}
+                              name={member.name}
+                              size="sm"
+                              rounded="full"
+                            />
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-semibold text-[#111827]">
                                 {member.name}
                               </p>
                               {!publicDisplay && (
-                                <span className="rounded-md border border-[#E5E7EB] bg-[#F8FAFC] px-1.5 py-0.5 text-[10px] font-semibold text-[#4B5563]">
+                                <p className="font-mono text-[11px] text-[#6B7280]">
                                   {member.playerId}
-                                </span>
+                                </p>
                               )}
-                              <span
-                                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9px] font-bold tracking-wide ${statusClass(member.status)}`}
-                              >
-                                {member.status === "PLAYING" ? (
-                                  <Activity className="h-2.5 w-2.5" />
-                                ) : member.status === "ON_BREAK" ? (
-                                  <Coffee className="h-2.5 w-2.5" />
-                                ) : (
-                                  <Clock3 className="h-2.5 w-2.5" />
-                                )}
-                                {statusLabel(member.status)}
-                              </span>
                             </div>
-                            <p className="mt-0.5 truncate text-[11px] text-[#4B5563]">
-                              {member.sessionsCount} check-in
-                              {member.sessionsCount === 1 ? "" : "s"}
-                              {member.breakSecondsInWeek > 0
-                                ? ` · Break ${duration(member.breakSecondsInWeek)}`
-                                : ""}
-                              {!rankingsOnly && member.tableLabel
-                                ? ` · ${member.tableLabel}${member.seats.length ? ` (${member.seats.join(", ")})` : ""}`
-                                : ""}
-                            </p>
-                            {/* Visual play-time progress bar relative to #1 */}
-                            <div className="mt-1.5 h-2 w-full max-w-[300px] overflow-hidden rounded-full bg-[#E5E7EB]">
+                          </div>
+                        </td>
+                        {!isPublicMode && (
+                          <td className="px-4 py-3 text-xs text-[#4B5563]">
+                            {member.tableLabel ? (
+                              <span className="inline-flex items-center gap-1.5">
+                                <Armchair className="h-3.5 w-3.5 text-[#C9687A]" />
+                                <span className="font-medium text-[#111827]">
+                                  {member.tableLabel}
+                                </span>
+                                {member.seats.length > 0 && (
+                                  <span className="font-mono text-[11px] text-[#6B7280]">
+                                    {member.seats.join(", ")}
+                                  </span>
+                                )}
+                              </span>
+                            ) : (
+                              <span className="text-[#9CA3AF]">—</span>
+                            )}
+                          </td>
+                        )}
+                        <td className="px-4 py-3">
+                          <StatusPill status={member.displayStatus} />
+                        </td>
+                        <td className="px-4 py-3 text-center font-mono text-xs font-semibold tabular-nums text-[#374151]">
+                          {member.sessionsCount}
+                        </td>
+                        {!isPublicMode && (
+                          <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-[#6B7280]">
+                            {member.breakSecondsInWeek > 0
+                              ? duration(member.breakSecondsInWeek)
+                              : "—"}
+                          </td>
+                        )}
+                        <td className="px-5 py-3 text-right">
+                          <p
+                            className={`font-mono text-sm font-extrabold tabular-nums ${rankTimerColor(member.rank)}`}
+                          >
+                            {duration(member.liveSeconds)}
+                          </p>
+                          {barPct > 0 && (
+                            <div className="ml-auto mt-1 h-1.5 w-28 overflow-hidden rounded-full bg-[#E5E7EB]">
                               <div
-                                style={{
-                                  width: `${hasTime ? Math.max(4, Math.round((member.liveSeconds / maxWeekSeconds) * 100)) : 0}%`,
-                                }}
-                                className={`h-full rounded-full transition-all duration-300 ${
-                                  rankIndex === 0
-                                    ? "bg-emerald-600"
-                                    : rankIndex === 1
-                                      ? "bg-orange-500"
-                                      : rankIndex === 2
-                                        ? "bg-blue-600"
-                                        : "bg-[#C9687A]"
-                                }`}
+                                style={{ width: `${barPct}%` }}
+                                className={`h-full rounded-full ${rankBarColor(member.rank)}`}
                               />
                             </div>
-                            {!rankingsOnly && (
-                              <span className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-semibold text-[#A84D5F] opacity-85 transition group-hover:opacity-100">
-                                View sessions &amp; history{" "}
-                                <ArrowUpRight className="h-3 w-3" />
-                              </span>
-                            )}
-                          </div>
+                          )}
+                        </td>
+                        {!isPublicMode && (
+                          <td className="pr-4 text-right text-[#9CA3AF]">
+                            <ChevronRight className="inline h-4 w-4" />
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
 
-                          <div
-                            className={`min-w-[100px] rounded-xl border px-3 py-1.5 text-right ${
-                              rankIndex === 0 && hasTime
-                                ? "border-emerald-300 bg-emerald-100/80"
-                                : rankIndex === 1 && hasTime
-                                  ? "border-orange-300 bg-orange-100/80"
-                                  : rankIndex === 2 && hasTime
-                                    ? "border-blue-300 bg-blue-100/80"
-                                    : "border-[#F6D8DD] bg-[#FDF2F4]"
-                            }`}
-                          >
-                            <p
-                              className={`font-sans text-sm font-extrabold tabular-nums sm:text-base ${
-                                rankIndex === 0 && hasTime
-                                  ? "text-emerald-800"
-                                  : rankIndex === 1 && hasTime
-                                    ? "text-orange-700"
-                                    : rankIndex === 2 && hasTime
-                                      ? "text-blue-800"
-                                      : "text-[#111827]"
-                              }`}
-                            >
-                              {duration(member.liveSeconds)}
-                            </p>
-                            <p
-                              className={`mt-0.5 text-[10px] font-semibold ${
-                                rankIndex === 0 && hasTime
-                                  ? "text-emerald-700"
-                                  : rankIndex === 1 && hasTime
-                                    ? "text-orange-600"
-                                    : rankIndex === 2 && hasTime
-                                      ? "text-blue-700"
-                                      : "text-[#A84D5F]"
-                              }`}
-                            >
-                              Week total
-                            </p>
-                          </div>
-                        </>
+            {/* Mobile Clean List */}
+            <div className="divide-y divide-[#E5E7EB] md:hidden">
+              {visibleRows.map((member) => (
+                <div
+                  key={member.memberId}
+                  onClick={
+                    isPublicMode ? undefined : () => setSelectedMember(member)
+                  }
+                  className={`flex items-center gap-3 px-4 py-3 ${rankRowBg(member.rank)} ${isPublicMode ? "" : "cursor-pointer"}`}
+                >
+                  <span
+                    className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-bold tabular-nums ${rankBadgeClass(member.rank)}`}
+                  >
+                    {member.rank ?? "—"}
+                  </span>
+                  <ViewProfilePhotoButton
+                    src={member.photoUrl}
+                    name={member.name}
+                    size="sm"
+                    rounded="full"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-[#111827]">
+                      {member.name}
+                    </p>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#6B7280]">
+                      <span>{statusMeta(member.displayStatus).label}</span>
+                      {!isPublicMode && member.tableLabel && (
+                        <span>· {member.tableLabel}</span>
                       )}
                     </div>
-                  </li>
-                );
-              })}
-            </ol>
-          )}
-          {!compact && (
-            <p className="mt-3 text-[10px] text-[#6B7280]">
-              Weekly totals (Monday–Sunday) are computed by the server in India Standard Time (Asia/Kolkata). Breaks are excluded; timers never reset on checkout or re-entry. Auto-syncs every 30 seconds.
-            </p>
-          )}
-        </CardContent>
-        <span className="sr-only" aria-live="off">
-          {tick}
-        </span>
-      </Card>
+                  </div>
+                  <div className="text-right">
+                    <p
+                      className={`font-mono text-sm font-extrabold tabular-nums ${rankTimerColor(member.rank)}`}
+                    >
+                      {duration(member.liveSeconds)}
+                    </p>
+                    <p className="text-[10px] text-[#6B7280]">
+                      {member.sessionsCount} sess
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </section>
 
-      {!rankingsOnly && selectedMember && (
+      {!isPublicMode && selectedMember && (
         <MemberProfileDialog
           key={`${selectedMember.memberId}-${selectedWeek}`}
           member={selectedMember}

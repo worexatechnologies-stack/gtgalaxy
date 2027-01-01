@@ -27,7 +27,7 @@ export const CHIP_DENOMINATION_META: Record<
   }
 > = {
   50: {
-    label: "₹50",
+    label: "50",
     shortFace: "50",
     colorName: "Black",
     tone: "black",
@@ -35,7 +35,7 @@ export const CHIP_DENOMINATION_META: Record<
     ringClass: "border-zinc-900",
   },
   100: {
-    label: "₹100",
+    label: "100",
     shortFace: "100",
     colorName: "White",
     tone: "white",
@@ -43,7 +43,7 @@ export const CHIP_DENOMINATION_META: Record<
     ringClass: "border-slate-400",
   },
   500: {
-    label: "₹500",
+    label: "500",
     shortFace: "500",
     colorName: "Blue",
     tone: "blue",
@@ -51,7 +51,7 @@ export const CHIP_DENOMINATION_META: Record<
     ringClass: "border-blue-600",
   },
   1000: {
-    label: "₹1,000",
+    label: "1,000",
     shortFace: "1K",
     colorName: "Green",
     tone: "green",
@@ -59,7 +59,7 @@ export const CHIP_DENOMINATION_META: Record<
     ringClass: "border-emerald-600",
   },
   5000: {
-    label: "₹5,000",
+    label: "5,000",
     shortFace: "5K",
     colorName: "Pink",
     tone: "pink",
@@ -67,7 +67,7 @@ export const CHIP_DENOMINATION_META: Record<
     ringClass: "border-pink-500",
   },
   25000: {
-    label: "₹25,000",
+    label: "25,000",
     shortFace: "25K",
     colorName: "Purple",
     tone: "purple",

@@ -135,7 +135,7 @@ export function CashierTokensSection() {
                   Today&apos;s Token Summary &amp; Reconciliation
                 </CardTitle>
                 <CardDescription className="text-xs text-[#4B5563]">
-                  Linked to Receptionist token allocations (no duplicate cash payment recorded).
+                  Linked to GR chip allocations &amp; exact given time (no duplicate cash payment recorded).
                 </CardDescription>
               </div>
             </div>
@@ -159,7 +159,7 @@ export function CashierTokensSection() {
                 Amount Recorded
               </p>
               <p className="mt-1 font-mono text-lg font-bold text-[#111827] tabular-nums">
-                ₹{summary.todayAmountInr.toLocaleString("en-IN")}
+                {summary.todayAmountInr.toLocaleString("en-IN")}
               </p>
             </div>
             <div className="rounded-xl border border-[#F0B8C2] bg-[#FDF2F4] p-3">
@@ -202,7 +202,7 @@ export function CashierTokensSection() {
                 {summary.pendingReconciliation}
               </p>
               <p className="text-[10px] text-amber-800">
-                ₹{summary.pendingReconciliationAmountInr.toLocaleString("en-IN")}
+                {summary.pendingReconciliationAmountInr.toLocaleString("en-IN")}
               </p>
             </div>
           </div>
@@ -228,7 +228,7 @@ export function CashierTokensSection() {
                       <th className="px-3 py-2.5 text-right">Allocated</th>
                       <th className="px-3 py-2.5 text-right">Used / Avail</th>
                       <th className="px-3 py-2.5">Table</th>
-                      <th className="px-3 py-2.5">Receptionist / Cashier &amp; GR</th>
+                      <th className="px-3 py-2.5">GR (Time Given) / Cashier</th>
                       <th className="px-3 py-2.5">Reconciliation</th>
                     </tr>
                   </thead>
@@ -244,7 +244,7 @@ export function CashierTokensSection() {
                           </p>
                         </td>
                         <td className="px-3 py-2.5 text-right font-mono font-semibold text-[#111827] tabular-nums">
-                          ₹{r.amountInr.toLocaleString("en-IN")}
+                          {r.amountInr.toLocaleString("en-IN")}
                         </td>
                         <td className="px-3 py-2.5 text-right font-mono font-bold text-[#A84D5F] tabular-nums">
                           {r.tokensAllocated}
@@ -259,7 +259,19 @@ export function CashierTokensSection() {
                           <span className="text-[#4B5563]">{r.tableName}</span>
                         </td>
                         <td className="px-3 py-2.5 text-[11px] text-[#4B5563]">
-                          <p>Rec: {r.receptionistName}</p>
+                          <p>
+                            GR: {r.givenByName || r.receptionistName}
+                            {r.givenAt
+                              ? ` · ${new Date(r.givenAt).toLocaleString("en-IN", {
+                                  timeZone: "Asia/Kolkata",
+                                  day: "2-digit",
+                                  month: "short",
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                  hour12: true,
+                                })}`
+                              : ""}
+                          </p>
                           <p>By: {r.dealerName || "—"}</p>
                         </td>
                         <td className="px-3 py-2.5">
@@ -384,7 +396,7 @@ export function CashierTokensSection() {
               <div>
                 <h3 className="text-base font-semibold">Reconcile Allocation</h3>
                 <p className="text-[11px] text-white/80">
-                  {reconcileTarget.playerName} · ₹{reconcileTarget.amountInr.toLocaleString("en-IN")} ({reconcileTarget.tokensAllocated} tokens)
+                  {reconcileTarget.playerName} · {reconcileTarget.amountInr.toLocaleString("en-IN")} ({reconcileTarget.tokensAllocated} tokens)
                 </p>
               </div>
               <button

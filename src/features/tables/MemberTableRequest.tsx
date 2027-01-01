@@ -81,6 +81,8 @@ type MySeatBooking = {
 type MyWaitlistEntry = {
   id: string;
   tableId: string;
+  chairId?: string | null;
+  chairLabel?: string | null;
   tableLabel: string;
   zone: "VIP" | "NORMAL";
   queuePosition: number;
@@ -119,6 +121,9 @@ export function MemberTableRequest({
   const [holdNowMs, setHoldNowMs] = React.useState<number>(0);
   const [holdingSeats, setHoldingSeats] = React.useState(false);
   const [confirmationPulseIds, setConfirmationPulseIds] = React.useState<string[]>([]);
+  const [preferredSeatByTable, setPreferredSeatByTable] = React.useState<
+    Record<string, string>
+  >({});
   const [inspectedChair, setInspectedChair] = React.useState<{
     tableName: string;
     chair: FloorChair;
@@ -286,13 +291,16 @@ export function MemberTableRequest({
     load
   );
 
-  const handleJoinWaitlist = async (table: FloorTable) => {
+  const handleJoinWaitlist = async (table: FloorTable, chairId?: string) => {
     setWaitlistBusyId(table.id);
     try {
       const response = await fetch("/api/bookings/waitlist", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ tableId: table.id }),
+        body: JSON.stringify({
+          tableId: table.id,
+          chairId: chairId || undefined,
+        }),
       });
       const result = (await response.json()) as {
         entry?: MyWaitlistEntry;
@@ -302,8 +310,11 @@ export function MemberTableRequest({
         throw new Error(result.error || "Could not join waiting list.");
       }
       setMyWaitlist(result.entry);
+      const seatSuffix = result.entry.chairLabel
+        ? ` · ${result.entry.chairLabel}`
+        : "";
       toast.success(
-        `Joined waiting list for ${result.entry.tableLabel} (Queue #${result.entry.queuePosition}).`
+        `Joined waiting list for ${result.entry.tableLabel}${seatSuffix} (Queue #${result.entry.queuePosition}).`
       );
       await load();
     } catch (error) {
@@ -656,6 +667,7 @@ export function MemberTableRequest({
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wider text-[#A84D5F]">
                   {myWaitlist.tableLabel}
+                  {myWaitlist.chairLabel ? ` · ${myWaitlist.chairLabel}` : " · Any Open Seat"}
                 </p>
                 <h3 className="mt-1 text-2xl font-bold text-[#111827]">
                   You are Queue #{myWaitlist.queuePosition}
@@ -663,7 +675,8 @@ export function MemberTableRequest({
                 <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-[#4B5563]">
                   <MapPin className="h-3.5 w-3.5 text-[#C9687A]" />
                   Gandhi Bazaar · {myWaitlist.totalWaiting} player
-                  {myWaitlist.totalWaiting === 1 ? "" : "s"} in waiting list
+                  {myWaitlist.totalWaiting === 1 ? "" : "s"} in{" "}
+                  {myWaitlist.chairLabel ? `${myWaitlist.chairLabel} queue` : "waiting list"}
                 </p>
               </div>
               <span className="grid h-16 w-16 shrink-0 place-items-center rounded-2xl border border-[#F0B8C2] bg-[#C9687A] font-mono text-2xl font-bold text-white shadow-xs">
@@ -672,9 +685,23 @@ export function MemberTableRequest({
             </div>
 
             <p className="rounded-xl border border-[#E5E7EB] bg-[#FDF2F4]/60 px-4 py-3 text-xs leading-relaxed text-[#111827]">
-              When any player checks out from <strong>{myWaitlist.tableLabel}</strong>,{" "}
-              <strong>Queue #1 automatically receives that seat</strong> and everyone
-              behind moves up (Queue #2 becomes Queue #1). This page updates automatically.
+              {myWaitlist.chairLabel ? (
+                <>
+                  You are waiting specifically for{" "}
+                  <strong>
+                    {myWaitlist.chairLabel} on {myWaitlist.tableLabel}
+                  </strong>
+                  . When that exact seat opens (and you are Queue #1),{" "}
+                  <strong>it is automatically assigned to you</strong>. Other seats opening won&apos;t move you.
+                </>
+              ) : (
+                <>
+                  When any player checks out from{" "}
+                  <strong>{myWaitlist.tableLabel}</strong>,{" "}
+                  <strong>Queue #1 automatically receives that seat</strong> and everyone
+                  behind moves up (Queue #2 becomes Queue #1). This page updates automatically.
+                </>
+              )}
             </p>
 
             <div className="flex flex-wrap items-center justify-end gap-2">
@@ -718,9 +745,14 @@ export function MemberTableRequest({
                 Your Booked Table
               </h2>
             </div>
-            <span className="rounded-full bg-white/20 px-2.5 py-0.5 font-mono text-xs font-semibold">
-              {activeBooking.zone} ZONE
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="rounded-full bg-white/25 px-2.5 py-0.5 font-mono text-xs font-bold">
+                ID #{activeBooking.id.slice(0, 8).toUpperCase()}
+              </span>
+              <span className="rounded-full bg-white/20 px-2.5 py-0.5 font-mono text-xs font-semibold">
+                {activeBooking.zone} ZONE
+              </span>
+            </div>
           </div>
 
           <CardContent className="space-y-4 p-5 sm:p-6">
@@ -1059,6 +1091,12 @@ export function MemberTableRequest({
               <CardContent className="space-y-3.5 p-4 text-xs">
                 <div className="space-y-2 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3">
                   <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#4B5563]">Booking ID</span>
+                    <span className="font-mono font-bold text-[#A84D5F]">
+                      #{activeBooking.id.slice(0, 8).toUpperCase()}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-[#4B5563]">Area</span>
                     <span className="inline-flex items-center gap-1 font-semibold text-[#A84D5F]">
                       <MapPin className="h-3 w-3" />
@@ -1167,27 +1205,69 @@ export function MemberTableRequest({
                       </p>
                       <div className="space-y-2">
                         {fullTablesInZone.map((tbl) => {
-                          const waitCount = tbl.waitlistCount ?? 0;
+                          const totalWait = tbl.waitlistCount ?? 0;
+                          const anySeatWait = tbl.tableWaitlistCount ?? 0;
+                          const chosenChairId = preferredSeatByTable[tbl.id] ?? "";
+                          const chosenChair = chosenChairId
+                            ? tbl.chairs.find((c) => c.id === chosenChairId) ?? null
+                            : null;
+                          const targetWait = chosenChair
+                            ? chosenChair.waitlistCount ?? 0
+                            : anySeatWait;
+                          const bookedChairs = tbl.chairs.filter(
+                            (c) => c.status === "BOOKED"
+                          );
                           return (
                             <div
                               key={tbl.id}
-                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#F6D8DD] bg-white px-2.5 py-2"
+                              className="space-y-2 rounded-lg border border-[#F6D8DD] bg-white px-2.5 py-2.5"
                             >
-                              <div className="min-w-0">
-                                <p className="truncate text-xs font-semibold text-[#111827]">
-                                  {tbl.name}
-                                </p>
-                                <p className="text-[10px] text-[#4B5563]">
-                                  Full · {waitCount} waiting
-                                </p>
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="min-w-0">
+                                  <p className="truncate text-xs font-semibold text-[#111827]">
+                                    {tbl.name}
+                                  </p>
+                                  <p className="text-[10px] text-[#4B5563]">
+                                    Full · {totalWait} total waiting
+                                  </p>
+                                </div>
                               </div>
+                              <select
+                                aria-label={`Preferred seat for ${tbl.name} waitlist`}
+                                value={chosenChairId}
+                                onChange={(e) =>
+                                  setPreferredSeatByTable((prev) => ({
+                                    ...prev,
+                                    [tbl.id]: e.target.value,
+                                  }))
+                                }
+                                className="h-8 w-full rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-2 text-[11px] font-medium text-[#111827] outline-none focus:border-[#C9687A]"
+                              >
+                                <option value="">
+                                  Any open seat ({anySeatWait} waiting)
+                                </option>
+                                {bookedChairs.map((c) => (
+                                  <option key={c.id} value={c.id}>
+                                    Seat {c.chairNumber} · {c.label} (
+                                    {c.waitlistCount ?? 0} waiting)
+                                  </option>
+                                ))}
+                              </select>
                               <Button
                                 size="sm"
                                 variant="primary"
+                                className="w-full"
                                 isLoading={waitlistBusyId === tbl.id}
-                                onClick={() => void handleJoinWaitlist(tbl)}
+                                onClick={() =>
+                                  void handleJoinWaitlist(
+                                    tbl,
+                                    chosenChairId || undefined
+                                  )
+                                }
                               >
-                                Join Queue #{waitCount + 1}
+                                {chosenChair
+                                  ? `Join Seat ${chosenChair.chairNumber} Queue #${targetWait + 1}`
+                                  : `Join Queue #${targetWait + 1}`}
                               </Button>
                             </div>
                           );

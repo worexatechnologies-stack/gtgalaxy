@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
 
-export default function DealerRedirectPage() {
-  redirect("/cashier");
+export default function DealerPage() {
+  redirect("/dealer/rounds");
 }

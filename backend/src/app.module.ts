@@ -14,6 +14,13 @@ import { ReceptionController } from "./reception.controller";
 import { BookingsController } from "./bookings.controller";
 import { AttendanceController } from "./attendance.controller";
 import { TokensController } from "./tokens.controller";
+import { ChipVaultController } from "./chip-vault.controller";
+import { ChipRequestsController } from "./chip-requests.controller";
+import { ChipCustodyController } from "./chip-custody.controller";
+import { CashierRecordsController, PlayerFullHistoryController } from "./cashier-records.controller";
+import { SuperAdminSheetController } from "./superadmin-sheet.controller";
+import { DealerRoundsController } from "./dealer-rounds.controller";
+import { BouncerController } from "./bouncer.controller";
 import { NotificationsController } from "./notifications.controller";
 import { NotificationsService } from "./notifications.service";
 import { RolesGuard, SessionGuard } from "./security";
@@ -31,7 +38,7 @@ function sessionSecret() {
 
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true, envFilePath: [".env"] }), JwtModule.register({ global: true, secret: sessionSecret(), signOptions: { algorithm: "HS256" } })],
-  controllers: [AuthController, MemberController, AdminController, TablesController, OrdersController, HealthController, PublicController, ReceptionController, BookingsController, AttendanceController, TokensController, NotificationsController],
+  controllers: [AuthController, MemberController, AdminController, TablesController, OrdersController, HealthController, PublicController, ReceptionController, BookingsController, AttendanceController, TokensController, ChipVaultController, ChipRequestsController, ChipCustodyController, CashierRecordsController, PlayerFullHistoryController, SuperAdminSheetController, DealerRoundsController, BouncerController, NotificationsController],
   providers: [PrismaService, AuthService, SessionGuard, RolesGuard, RealtimeService, CacheService, QueueService, SeatHoldService, NotificationsService],
 })
 export class AppModule {}

@@ -12,10 +12,13 @@ export interface StaffAccountRecord {
   phone: string;
   role:
     | "SUPER_ADMIN"
+    | "MANAGER"
     | "RECEPTIONIST"
     | "KITCHEN_STAFF"
     | "LEADERBOARD"
+    | "BOUNCER"
     | "CASHIER"
+    | "DEALER"
     | "GAME_RUNNER";
   employeeId: string;
   shift: string;
@@ -27,14 +30,20 @@ type ManagedRole =
   | "RECEPTIONIST"
   | "KITCHEN_STAFF"
   | "CASHIER"
+  | "DEALER"
   | "GAME_RUNNER"
-  | "LEADERBOARD";
+  | "MANAGER"
+  | "LEADERBOARD"
+  | "BOUNCER";
 
 function defaultShiftForRole(role: ManagedRole) {
   if (role === "KITCHEN_STAFF") return "Kitchen Service";
   if (role === "LEADERBOARD") return "Rankings";
   if (role === "CASHIER") return "Cage & Table Chips";
+  if (role === "DEALER") return "Table Games";
   if (role === "GAME_RUNNER") return "Table & Chip Runner";
+  if (role === "MANAGER") return "Floor Supervisor";
+  if (role === "BOUNCER") return "Entrance Gate Security";
   return "Front Desk & Check-In";
 }
 
@@ -42,7 +51,10 @@ function roleLabelFor(role: ManagedRole) {
   if (role === "KITCHEN_STAFF") return "Kitchen";
   if (role === "LEADERBOARD") return "Leaderboard";
   if (role === "CASHIER") return "Cashier";
+  if (role === "DEALER") return "Dealer";
   if (role === "GAME_RUNNER") return "Game Runner (GR)";
+  if (role === "MANAGER") return "Manager (Supervisor)";
+  if (role === "BOUNCER") return "Bouncer";
   return "Reception";
 }
 
@@ -63,9 +75,15 @@ function StaffAccountFormBody({
         ? "LEADERBOARD"
         : editingEmployee?.role === "CASHIER"
           ? "CASHIER"
-          : editingEmployee?.role === "GAME_RUNNER"
-            ? "GAME_RUNNER"
-            : "RECEPTIONIST";
+          : editingEmployee?.role === "DEALER"
+            ? "DEALER"
+            : editingEmployee?.role === "GAME_RUNNER"
+              ? "GAME_RUNNER"
+              : editingEmployee?.role === "MANAGER"
+                ? "MANAGER"
+                : editingEmployee?.role === "BOUNCER"
+                  ? "BOUNCER"
+                  : "RECEPTIONIST";
   const [role, setRole] = React.useState<ManagedRole>(initialRole);
   const [fullName, setFullName] = React.useState(
     editingEmployee?.fullName ?? ""
@@ -174,7 +192,10 @@ function StaffAccountFormBody({
             { value: "RECEPTIONIST", label: "Reception" },
             { value: "KITCHEN_STAFF", label: "Kitchen Staff" },
             { value: "CASHIER", label: "Cashier" },
+            { value: "DEALER", label: "Dealer" },
             { value: "GAME_RUNNER", label: "Game Runner (GR)" },
+            { value: "MANAGER", label: "Manager (Supervisor)" },
+            { value: "BOUNCER", label: "Bouncer (Door Security)" },
             { value: "LEADERBOARD", label: "Leaderboard" },
           ]}
         />
@@ -188,9 +209,15 @@ function StaffAccountFormBody({
                 ? "e.g. Leaderboard Display"
                 : role === "CASHIER"
                   ? "e.g. Club Cashier"
-                  : role === "GAME_RUNNER"
-                    ? "e.g. Floor Game Runner"
-                    : "e.g. Main Kitchen"
+                  : role === "DEALER"
+                    ? "e.g. Table Dealer"
+                    : role === "GAME_RUNNER"
+                      ? "e.g. Floor Game Runner"
+                      : role === "MANAGER"
+                        ? "e.g. Floor Supervisor"
+                        : role === "BOUNCER"
+                          ? "e.g. Gate Bouncer"
+                          : "e.g. Main Kitchen"
           }
           value={fullName}
           onChange={(e) => setFullName(e.target.value)}
@@ -209,9 +236,15 @@ function StaffAccountFormBody({
               ? "e.g. gtgalaxy@leaderboard"
               : role === "CASHIER"
                 ? "e.g. gtgalaxy@cashier"
-                : role === "GAME_RUNNER"
-                  ? "e.g. gr@gtgalaxy.com"
-                  : "e.g. kitchen@gtgalaxy.com"
+                : role === "DEALER"
+                  ? "e.g. dealer@gtgalaxy.com"
+                  : role === "GAME_RUNNER"
+                    ? "e.g. gr@gtgalaxy.com"
+                    : role === "MANAGER"
+                      ? "e.g. manager@gtgalaxy.com"
+                      : role === "BOUNCER"
+                        ? "e.g. bouncer@gtgalaxy.com"
+                        : "e.g. kitchen@gtgalaxy.com"
         }
         autoCapitalize="none"
         spellCheck={false}
@@ -303,7 +336,7 @@ export function EmployeeFormModal({
       description={
         editingEmployee
           ? "Update email, role, shift, or set a new password."
-          : "Set a login email and password for Reception, Kitchen, Cashier, Game Runner (GR), or Leaderboard access at /login."
+          : "Set a login email and password for Reception, Kitchen, Cashier, Dealer, Game Runner (GR), or Leaderboard access at /login."
       }
       size="md"
     >

@@ -324,7 +324,14 @@ export class ReceptionController {
 
   @Get("bookings")
   @Roles("RECEPTIONIST", "SUPER_ADMIN")
-  async listBookings(@Req() request: AuthRequest) {
+  async listBookings(
+    @Req() request: AuthRequest,
+    @Query("tab") tabParam?: string,
+    @Query("page") pageParam?: string,
+    @Query("limit") limitParam?: string,
+    @Query("search") searchParam?: string,
+    @Query("date") dateParam?: string
+  ) {
     const canViewDocuments =
       request.user.role === "SUPER_ADMIN" || request.user.role === "RECEPTIONIST";
     const redactForRole = <
@@ -344,164 +351,604 @@ export class ReceptionController {
       };
     };
 
-    const cached = await this.cache.get<{
-      bookings: Array<Record<string, unknown>>;
-      auditLogs: unknown[];
-      stats: unknown;
-    }>(RECEPTION_CACHE_KEY);
-    if (cached) {
-      return { ...redactForRole(cached), cached: true };
+    const hasQueryParams = Boolean(
+      (tabParam && tabParam.trim()) ||
+        (pageParam && pageParam.trim()) ||
+        (limitParam && limitParam.trim()) ||
+        (searchParam && searchParam.trim()) ||
+        (dateParam && dateParam.trim())
+    );
+
+    const rawTab = (tabParam ?? "ALL").trim().toUpperCase();
+    const normalizedTab:
+      | "ALL"
+      | "CHECK_IN"
+      | "CHECK_OUT"
+      | "WITH_FOOD"
+      | "CHECKED_OUT"
+      | "CANCELLED"
+      | "EXPIRED" =
+      rawTab === "CHECK_IN" || rawTab === "PENDING_CHECKIN" || rawTab === "PENDING"
+        ? "CHECK_IN"
+        : rawTab === "CHECK_OUT" || rawTab === "CHECKED_IN" || rawTab === "PLAYING"
+          ? "CHECK_OUT"
+          : rawTab === "WITH_FOOD" || rawTab === "FOOD"
+            ? "WITH_FOOD"
+            : rawTab === "CHECKED_OUT"
+              ? "CHECKED_OUT"
+              : rawTab === "CANCELLED"
+                ? "CANCELLED"
+                : rawTab === "EXPIRED"
+                  ? "EXPIRED"
+                  : "ALL";
+
+    const parsedPage = Number.parseInt((pageParam ?? "1").trim(), 10);
+    const requestedPage = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+
+    const parsedLimit = Number.parseInt((limitParam ?? (hasQueryParams ? "15" : "200")).trim(), 10);
+    const safeLimit = hasQueryParams
+      ? Math.max(1, Math.min(100, Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : 15))
+      : 200;
+
+    const search = (searchParam ?? "").trim();
+    const searchLower = search.toLowerCase();
+
+    let dateRange: { start: Date; end: Date } | null = null;
+    const rawDate = (dateParam ?? "").trim();
+    if (rawDate) {
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(rawDate);
+      if (!match) {
+        throw new BadRequestException("Date must be formatted as YYYY-MM-DD.");
+      }
+      const year = Number(match[1]);
+      const month = Number(match[2]);
+      const day = Number(match[3]);
+      const check = new Date(Date.UTC(year, month - 1, day));
+      if (
+        check.getUTCFullYear() !== year ||
+        check.getUTCMonth() !== month - 1 ||
+        check.getUTCDate() !== day
+      ) {
+        throw new BadRequestException("Invalid calendar date.");
+      }
+      const startMs = Date.UTC(year, month - 1, day) - 330 * 60 * 1000;
+      dateRange = {
+        start: new Date(startMs),
+        end: new Date(startMs + 24 * 60 * 60 * 1000),
+      };
     }
 
-    const [seatBookings, legacyRequests, recentOrders, auditLogs] =
-      await Promise.all([
-        this.prisma.seatBooking.findMany({
-          include: {
-            user: {
-              select: {
-                id: true,
-                fullName: true,
-                phone: true,
-                email: true,
-                profilePhotoUrl: true,
-                kycStatus: true,
-                kycApplication: {
-                  select: {
-                    panNumber: true,
-                    address: true,
-                    uploadedDocuments: {
-                      select: {
-                        field: true,
-                        fileName: true,
-                        mimeType: true,
-                        size: true,
-                      },
-                    },
-                  },
-                },
-              },
-            },
-            table: {
-              select: {
-                id: true,
-                number: true,
-                name: true,
-                zone: true,
-                game: true,
-                stakes: true,
-              },
-            },
-            chairs: { orderBy: { chairLabel: "asc" } },
-            breaks: { orderBy: { startedAt: "asc" } },
-            checkInActor: { select: { id: true, fullName: true } },
-            checkOutActor: { select: { id: true, fullName: true } },
-          },
-          orderBy: [{ checkedOutAt: "asc" }, { checkedInAt: "asc" }, { createdAt: "desc" }],
-          take: 100,
-        }),
-        this.prisma.tableRequest.findMany({
-          where: { status: { in: ["PENDING_REVIEW", "APPROVED"] } },
-          include: {
-            user: {
-              select: {
-                id: true,
-                fullName: true,
-                phone: true,
-                email: true,
-                profilePhotoUrl: true,
-                kycStatus: true,
-                kycApplication: {
-                  select: {
-                    panNumber: true,
-                    address: true,
-                    uploadedDocuments: {
-                      select: {
-                        field: true,
-                        fileName: true,
-                        mimeType: true,
-                        size: true,
-                      },
-                    },
-                  },
-                },
-              },
-            },
-            table: {
-              select: {
-                id: true,
-                number: true,
-                name: true,
-                zone: true,
-                game: true,
-                stakes: true,
-              },
-            },
-            checkInActor: { select: { id: true, fullName: true } },
-            checkOutActor: { select: { id: true, fullName: true } },
-            breaks: { orderBy: { startedAt: "asc" } },
-          },
-          orderBy: [{ checkedOutAt: "asc" }, { checkedInAt: "asc" }, { requestedAt: "desc" }],
-          take: 100,
-        }),
-        this.prisma.memberOrder.findMany({
-          orderBy: { createdAt: "desc" },
-          take: 500,
-        }),
-        this.prisma.checkInAuditLog.findMany({
-          orderBy: { createdAt: "desc" },
-          take: 20,
-        }),
-      ]);
+    if (!hasQueryParams) {
+      const cached = await this.cache.get<{
+        bookings: Array<Record<string, unknown>>;
+        auditLogs: unknown[];
+        stats: unknown;
+        pagination?: unknown;
+      }>(RECEPTION_CACHE_KEY);
+      if (cached) {
+        return { ...redactForRole(cached), cached: true };
+      }
+    }
 
-    const now = new Date();
-    const weekBounds = indiaWeekBounds(indiaWeekStartKey(now), now);
-    const activeUserIds = Array.from(
+    // Exact global counts from PostgreSQL (fast indexed counts — never truncated)
+    const [
+      seatPendingCount,
+      seatCheckedInCount,
+      seatCheckedOutCount,
+      seatCancelledCount,
+      seatExpiredCount,
+      seatAwaitingApprovalCount,
+      legacyPendingCount,
+      legacyCheckedInCount,
+      legacyCheckedOutCount,
+      legacyCancelledCount,
+      legacyExpiredCount,
+      legacyAwaitingApprovalCount,
+      auditLogs,
+    ] = await Promise.all([
+      this.prisma.seatBooking.count({
+        where: {
+          checkedInAt: null,
+          checkedOutAt: null,
+          status: { in: ["PENDING_REVIEW", "APPROVED"] },
+        },
+      }),
+      this.prisma.seatBooking.count({
+        where: {
+          checkedInAt: { not: null },
+          checkedOutAt: null,
+        },
+      }),
+      this.prisma.seatBooking.count({
+        where: { checkedOutAt: { not: null } },
+      }),
+      this.prisma.seatBooking.count({
+        where: {
+          status: "REJECTED",
+          checkedInAt: null,
+          checkedOutBy: { not: null },
+        },
+      }),
+      this.prisma.seatBooking.count({
+        where: {
+          status: "REJECTED",
+          checkedInAt: null,
+          checkedOutBy: null,
+        },
+      }),
+      this.prisma.seatBooking.count({
+        where: {
+          status: "PENDING_REVIEW",
+          checkedInAt: null,
+          checkedOutAt: null,
+        },
+      }),
+      this.prisma.tableRequest.count({
+        where: {
+          checkedInAt: null,
+          checkedOutAt: null,
+          status: { in: ["PENDING_REVIEW", "APPROVED"] },
+        },
+      }),
+      this.prisma.tableRequest.count({
+        where: {
+          checkedInAt: { not: null },
+          checkedOutAt: null,
+          status: "APPROVED",
+        },
+      }),
+      this.prisma.tableRequest.count({
+        where: { checkedOutAt: { not: null } },
+      }),
+      this.prisma.tableRequest.count({
+        where: {
+          status: "REJECTED",
+          checkedInAt: null,
+          reviewedBy: { not: null },
+        },
+      }),
+      this.prisma.tableRequest.count({
+        where: {
+          status: "REJECTED",
+          checkedInAt: null,
+          reviewedBy: null,
+        },
+      }),
+      this.prisma.tableRequest.count({
+        where: {
+          status: "PENDING_REVIEW",
+          checkedInAt: null,
+          checkedOutAt: null,
+        },
+      }),
+      this.prisma.checkInAuditLog.findMany({
+        orderBy: { createdAt: "desc" },
+        take: 20,
+      }),
+    ]);
+
+    // Tab + date + search WHERE builders for SeatBooking (primary table)
+    const tabWhere: Prisma.SeatBookingWhereInput =
+      normalizedTab === "CHECK_IN"
+        ? {
+            checkedInAt: null,
+            checkedOutAt: null,
+            status: { in: ["PENDING_REVIEW", "APPROVED"] },
+          }
+        : normalizedTab === "CHECK_OUT"
+          ? {
+              checkedInAt: { not: null },
+              checkedOutAt: null,
+            }
+          : normalizedTab === "CHECKED_OUT"
+            ? { checkedOutAt: { not: null } }
+            : normalizedTab === "CANCELLED"
+              ? {
+                  status: "REJECTED",
+                  checkedInAt: null,
+                  checkedOutBy: { not: null },
+                }
+              : normalizedTab === "EXPIRED"
+                ? {
+                    status: "REJECTED",
+                    checkedInAt: null,
+                    checkedOutBy: null,
+                  }
+                : {
+                    // ALL & WITH_FOOD scope to active bookings
+                    checkedOutAt: null,
+                    NOT: { status: "REJECTED", checkedInAt: null },
+                  };
+
+    const dateWhere: Prisma.SeatBookingWhereInput = dateRange
+      ? normalizedTab === "CHECK_IN" ||
+        normalizedTab === "CANCELLED" ||
+        normalizedTab === "EXPIRED"
+        ? { createdAt: { gte: dateRange.start, lt: dateRange.end } }
+        : normalizedTab === "CHECK_OUT"
+          ? { checkedInAt: { gte: dateRange.start, lt: dateRange.end } }
+          : normalizedTab === "CHECKED_OUT"
+            ? { checkedOutAt: { gte: dateRange.start, lt: dateRange.end } }
+            : {
+                OR: [
+                  { createdAt: { gte: dateRange.start, lt: dateRange.end } },
+                  { checkedInAt: { gte: dateRange.start, lt: dateRange.end } },
+                  { checkedOutAt: { gte: dateRange.start, lt: dateRange.end } },
+                ],
+              }
+      : {};
+
+    let searchWhere: Prisma.SeatBookingWhereInput = {};
+    if (search) {
+      const orClauses: Prisma.SeatBookingWhereInput[] = [
+        { user: { fullName: { contains: search, mode: "insensitive" } } },
+        { user: { phone: { contains: search, mode: "insensitive" } } },
+        { user: { email: { contains: search, mode: "insensitive" } } },
+        { user: { employeeId: { contains: search, mode: "insensitive" } } },
+        { tableLabel: { contains: search, mode: "insensitive" } },
+        { table: { name: { contains: search, mode: "insensitive" } } },
+        { table: { number: { contains: search, mode: "insensitive" } } },
+        {
+          chairs: {
+            some: { chairLabel: { contains: search, mode: "insensitive" } },
+          },
+        },
+      ];
+      if (canViewDocuments) {
+        orClauses.push({
+          user: {
+            kycApplication: {
+              panNumber: { contains: search, mode: "insensitive" },
+            },
+          },
+        });
+      }
+      if (searchLower === "vip" || searchLower === "normal") {
+        orClauses.push({ zone: searchLower === "vip" ? "VIP" : "NORMAL" });
+      }
+      // Parameterized prefix match for short Booking IDs (#XXXXXXXX) & Player IDs (PK-XXXXXX)
+      const cleanedHex = searchLower.replace(/^(pk-|#)/, "").replace(/[^0-9a-f-]/g, "");
+      if (cleanedHex.length >= 4) {
+        const pattern = `${cleanedHex}%`;
+        const matchedIds = await this.prisma.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "SeatBooking"
+          WHERE CAST("id" AS text) ILIKE ${pattern}
+             OR CAST("userId" AS text) ILIKE ${pattern}
+          LIMIT 200
+        `;
+        if (matchedIds.length) {
+          orClauses.push({ id: { in: matchedIds.map((r) => r.id) } });
+        }
+      }
+      searchWhere = { OR: orClauses };
+    }
+
+    const combinedSeatWhere: Prisma.SeatBookingWhereInput = {
+      AND: [tabWhere, dateWhere, searchWhere],
+    };
+
+    const seatOrderBy: Prisma.SeatBookingOrderByWithRelationInput[] =
+      normalizedTab === "CHECK_IN"
+        ? [{ createdAt: "asc" }]
+        : normalizedTab === "CHECK_OUT"
+          ? [{ checkedInAt: "desc" }]
+          : normalizedTab === "CHECKED_OUT"
+            ? [{ checkedOutAt: "desc" }]
+            : normalizedTab === "CANCELLED" || normalizedTab === "EXPIRED"
+              ? [{ createdAt: "desc" }]
+              : [
+                  // ALL / WITH_FOOD: prioritize awaiting check-in first, then active playing
+                  { checkedInAt: { sort: "asc", nulls: "first" } },
+                  { createdAt: "desc" },
+                ];
+
+    // Fetch exact matching count + safely bounded legacy count
+    const legacyTabWhere: Prisma.TableRequestWhereInput =
+      normalizedTab === "CHECK_IN"
+        ? {
+            checkedInAt: null,
+            checkedOutAt: null,
+            status: { in: ["PENDING_REVIEW", "APPROVED"] },
+          }
+        : normalizedTab === "CHECK_OUT"
+          ? {
+              checkedInAt: { not: null },
+              checkedOutAt: null,
+              status: "APPROVED",
+            }
+          : normalizedTab === "CHECKED_OUT"
+            ? { checkedOutAt: { not: null } }
+            : normalizedTab === "CANCELLED"
+              ? {
+                  status: "REJECTED",
+                  checkedInAt: null,
+                  reviewedBy: { not: null },
+                }
+              : normalizedTab === "EXPIRED"
+                ? {
+                    status: "REJECTED",
+                    checkedInAt: null,
+                    reviewedBy: null,
+                  }
+                : {
+                    checkedOutAt: null,
+                    status: { in: ["PENDING_REVIEW", "APPROVED"] },
+                  };
+
+    const seatInclude = {
+      user: {
+        select: {
+          id: true,
+          fullName: true,
+          phone: true,
+          email: true,
+          profilePhotoUrl: true,
+          kycStatus: true,
+          kycApplication: {
+            select: {
+              panNumber: true,
+              address: true,
+              uploadedDocuments: {
+                select: {
+                  field: true,
+                  fileName: true,
+                  mimeType: true,
+                  size: true,
+                },
+              },
+            },
+          },
+        },
+      },
+      table: {
+        select: {
+          id: true,
+          number: true,
+          name: true,
+          zone: true,
+          game: true,
+          stakes: true,
+        },
+      },
+      chairs: { orderBy: { chairLabel: "asc" as const } },
+      breaks: { orderBy: { startedAt: "asc" as const } },
+      checkInActor: { select: { id: true, fullName: true } },
+      checkOutActor: { select: { id: true, fullName: true } },
+      tokenAllocation: {
+        select: {
+          id: true,
+          amountInr: true,
+          tokensAllocated: true,
+          givenAt: true,
+          createdAt: true,
+          reconciledAt: true,
+          paymentReference: true,
+          receptionist: { select: { fullName: true } },
+        },
+      },
+      chipRequests: {
+        select: {
+          id: true,
+          requestCode: true,
+          status: true,
+          totalChipValueInr: true,
+          chipIssue: {
+            select: { id: true, issueCode: true, dealerConfirmedAt: true },
+          },
+        },
+      },
+      chipIssues: {
+        select: {
+          id: true,
+          totalChipValueInr: true,
+          dealerConfirmedAt: true,
+          grHandedAt: true,
+        },
+      },
+      chipReturns: {
+        select: {
+          id: true,
+          status: true,
+          countedTotalInr: true,
+        },
+      },
+    };
+
+    const needsFullFilter = normalizedTab === "WITH_FOOD";
+    const [rawMatchingSeatCount, activeFoodOrders, legacyRequestsRaw] = await Promise.all([
+      this.prisma.seatBooking.count({ where: combinedSeatWhere }),
+      // Count active food orders across active bookings accurately
+      this.prisma.memberOrder.findMany({
+        select: {
+          id: true,
+          userId: true,
+          status: true,
+          total: true,
+          note: true,
+          createdAt: true,
+          items: true,
+        },
+        orderBy: { createdAt: "desc" },
+        take: 500,
+      }),
+      hasQueryParams && !needsFullFilter
+        ? Promise.resolve([])
+        : this.prisma.tableRequest.findMany({
+            where: legacyTabWhere,
+            include: {
+              user: {
+                select: {
+                  id: true,
+                  fullName: true,
+                  phone: true,
+                  email: true,
+                  profilePhotoUrl: true,
+                  kycStatus: true,
+                  kycApplication: {
+                    select: {
+                      panNumber: true,
+                      address: true,
+                      uploadedDocuments: {
+                        select: {
+                          field: true,
+                          fileName: true,
+                          mimeType: true,
+                          size: true,
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+              table: {
+                select: {
+                  id: true,
+                  number: true,
+                  name: true,
+                  zone: true,
+                  game: true,
+                  stakes: true,
+                },
+              },
+              checkInActor: { select: { id: true, fullName: true } },
+              checkOutActor: { select: { id: true, fullName: true } },
+              breaks: { orderBy: { startedAt: "asc" } },
+            },
+            orderBy: [
+              { checkedOutAt: "asc" },
+              { checkedInAt: "asc" },
+              { requestedAt: "desc" },
+            ],
+            take: 100,
+          }),
+    ]);
+
+    const recentOrders = activeFoodOrders;
+    const ordersById = new Map(recentOrders.map((o) => [o.id, o]));
+    const ordersByUser = new Map<string, typeof recentOrders>();
+    for (const order of recentOrders) {
+      const list = ordersByUser.get(order.userId) ?? [];
+      list.push(order);
+      ordersByUser.set(order.userId, list);
+    }
+
+    // Active bookings with food orders (for accurate tab badge count)
+    const activeBookingUserWindow = await this.prisma.seatBooking.findMany({
+      where: {
+        checkedOutAt: null,
+        NOT: { status: "REJECTED", checkedInAt: null },
+      },
+      select: { id: true, userId: true, orderId: true, createdAt: true },
+    });
+    const withFoodBookingIds = new Set<string>();
+    for (const ab of activeBookingUserWindow) {
+      const startMs = ab.createdAt.getTime() - 60_000;
+      const hasLinked = Boolean(ab.orderId && ordersById.has(ab.orderId));
+      const hasUserOrder = (ordersByUser.get(ab.userId) ?? []).some(
+        (o) => o.createdAt.getTime() >= startMs
+      );
+      if (hasLinked || hasUserOrder) withFoodBookingIds.add(ab.id);
+    }
+
+    let safeTotal = rawMatchingSeatCount;
+    let safeTotalPages = Math.max(1, Math.ceil(safeTotal / safeLimit));
+    let safePage = Math.min(requestedPage, safeTotalPages);
+    let skip = (safePage - 1) * safeLimit;
+
+    // For WITH_FOOD, filter by matching active food booking IDs so server pagination stays exact
+    const effectiveSeatWhere: Prisma.SeatBookingWhereInput =
+      normalizedTab === "WITH_FOOD"
+        ? {
+            AND: [
+              combinedSeatWhere,
+              { id: { in: Array.from(withFoodBookingIds) } },
+            ],
+          }
+        : combinedSeatWhere;
+
+    if (normalizedTab === "WITH_FOOD") {
+      safeTotal = await this.prisma.seatBooking.count({ where: effectiveSeatWhere });
+      safeTotalPages = Math.max(1, Math.ceil(safeTotal / safeLimit));
+      safePage = Math.min(requestedPage, safeTotalPages);
+      skip = (safePage - 1) * safeLimit;
+    }
+
+    const seatBookings = await this.prisma.seatBooking.findMany({
+      where: effectiveSeatWhere,
+      include: seatInclude,
+      orderBy: seatOrderBy,
+      skip: hasQueryParams ? skip : 0,
+      take: hasQueryParams ? safeLimit : 200,
+    });
+
+    // Visit counts per user (accurate across all pages!)
+    const pageUserIds = Array.from(
       new Set([
         ...seatBookings.map((b) => b.userId),
-        ...legacyRequests.map((r) => r.userId),
+        ...legacyRequestsRaw.map((r) => r.userId),
       ])
     );
 
-    const [weekSeatSessions, weekLegacySessions] = activeUserIds.length
-      ? await Promise.all([
-          this.prisma.seatBooking.findMany({
-            where: {
-              userId: { in: activeUserIds },
-              checkedInAt: { lt: weekBounds.end },
-              checkedOutAt: { not: null, gt: weekBounds.start },
-            },
-            select: {
-              id: true,
-              userId: true,
-              checkedInAt: true,
-              checkedOutAt: true,
-              breaks: { select: { startedAt: true, endedAt: true } },
-            },
-          }),
-          this.prisma.tableRequest.findMany({
-            where: {
-              userId: { in: activeUserIds },
-              checkedInAt: { lt: weekBounds.end },
-              checkedOutAt: { not: null, gt: weekBounds.start },
-            },
-            select: {
-              id: true,
-              userId: true,
-              checkedInAt: true,
-              checkedOutAt: true,
-              breaks: { select: { startedAt: true, endedAt: true } },
-            },
-          }),
-        ])
-      : [[], []];
+    const now = new Date();
+    const weekBounds = indiaWeekBounds(indiaWeekStartKey(now), now);
+
+    const [weekSeatSessions, weekLegacySessions, visitCountsRows] =
+      pageUserIds.length
+        ? await Promise.all([
+            this.prisma.seatBooking.findMany({
+              where: {
+                userId: { in: pageUserIds },
+                checkedInAt: { lt: weekBounds.end },
+                checkedOutAt: { not: null, gt: weekBounds.start },
+              },
+              select: {
+                id: true,
+                userId: true,
+                checkedInAt: true,
+                seatInAt: true,
+                checkedOutAt: true,
+                breaks: { select: { startedAt: true, endedAt: true } },
+              },
+            }),
+            this.prisma.tableRequest.findMany({
+              where: {
+                userId: { in: pageUserIds },
+                checkedInAt: { lt: weekBounds.end },
+                checkedOutAt: { not: null, gt: weekBounds.start },
+              },
+              select: {
+                id: true,
+                userId: true,
+                checkedInAt: true,
+                checkedOutAt: true,
+                breaks: { select: { startedAt: true, endedAt: true } },
+              },
+            }),
+            this.prisma.seatBooking.groupBy({
+              by: ["userId"],
+              where: {
+                userId: { in: pageUserIds },
+                checkedOutAt: { not: null },
+              },
+              _count: { _all: true },
+            }),
+          ])
+        : [[], [], []];
+
+    const totalVisitsByUser = new Map<string, number>();
+    for (const row of visitCountsRows) {
+      totalVisitsByUser.set(row.userId, row._count._all);
+    }
 
     const completedSessionsByUser = new Map<
       string,
       Array<{ id: string; seconds: number }>
     >();
     for (const s of [...weekSeatSessions, ...weekLegacySessions]) {
+      // Strictly start SeatBooking timer from seatInAt (when GR hands coins to member)
+      const timerStart: Date | null = "seatInAt" in s ? (s.seatInAt as Date | null) : null;
       const secs = playingSeconds(
-        s.checkedInAt,
+        timerStart,
         s.checkedOutAt,
         s.breaks,
         now,
@@ -516,14 +963,6 @@ export class ReceptionController {
       (completedSessionsByUser.get(userId) ?? [])
         .filter((s) => s.id !== excludeId)
         .reduce((sum, s) => sum + s.seconds, 0);
-
-    const ordersById = new Map(recentOrders.map((o) => [o.id, o]));
-    const ordersByUser = new Map<string, typeof recentOrders>();
-    for (const order of recentOrders) {
-      const list = ordersByUser.get(order.userId) ?? [];
-      list.push(order);
-      ordersByUser.set(order.userId, list);
-    }
 
     const mappedSeatBookings = seatBookings.map((b) => {
       const startMs = b.createdAt.getTime() - 60_000;
@@ -542,8 +981,63 @@ export class ReceptionController {
       const userOrders = Array.from(matched.values()).sort(
         (a, c) => c.createdAt.getTime() - a.createdAt.getTime()
       );
+      const isRejectedNoCheckIn = b.status === "REJECTED" && !b.checkedInAt;
+      const bookingState = isRejectedNoCheckIn
+        ? b.checkedOutBy
+          ? ("CANCELLED" as const)
+          : ("EXPIRED" as const)
+        : b.checkedOutAt
+          ? ("CHECKED_OUT" as const)
+          : b.checkedInAt
+            ? b.breaks.some((pause) => !pause.endedAt)
+              ? ("ON_BREAK" as const)
+              : ("PLAYING" as const)
+            : b.status === "PENDING_REVIEW"
+              ? ("PENDING" as const)
+              : ("CONFIRMED" as const);
+      const outstandingFoodOrdersCount = userOrders.filter(
+        (order) => order.status !== "COMPLETED"
+      ).length;
+      const tokenSummary = b.tokenAllocation
+        ? {
+            amountInr: b.tokenAllocation.amountInr,
+            tokensAllocated: b.tokenAllocation.tokensAllocated,
+            givenAt: (
+              b.tokenAllocation.givenAt ?? b.tokenAllocation.createdAt
+            ).toISOString(),
+            givenByName: b.tokenAllocation.receptionist.fullName,
+            reconciledAt: b.tokenAllocation.reconciledAt?.toISOString() ?? null,
+            paymentReference: b.tokenAllocation.paymentReference,
+          }
+        : null;
+      const pendingReqCount = b.chipRequests.filter((r) => r.status === "PENDING").length;
+      const unissuedVerifiedCount = b.chipRequests.filter(
+        (r) => r.status === "PAYMENT_VERIFIED" && !r.chipIssue
+      ).length;
+      const unconfirmedIssueCount = b.chipIssues.filter((i) => !i.grHandedAt).length;
+      const openReturnCount = b.chipReturns.filter((r) => r.status === "PENDING_COUNT").length;
+      const discrepancyHoldCount = b.chipReturns.filter((r) => r.status === "DISCREPANCY_HOLD").length;
+      const issuedInr = b.chipIssues.reduce((s, i) => s + i.totalChipValueInr, 0);
+      const returnedInr = b.chipReturns
+        .filter((r) => r.status === "CLOSED")
+        .reduce((s, r) => s + (r.countedTotalInr ?? 0), 0);
+      const physicalChipSummary =
+        b.chipRequests.length || b.chipIssues.length || b.chipReturns.length
+          ? {
+              pendingReqCount,
+              unissuedVerifiedCount,
+              unconfirmedIssueCount,
+              openReturnCount,
+              discrepancyHoldCount,
+              issuedInr,
+              returnedInr,
+              expectedInPlayInr: Math.max(0, issuedInr - returnedInr),
+            }
+          : null;
       return {
         id: b.id,
+        bookingCode: b.id.slice(0, 8).toUpperCase(),
+        playerCode: `PK-${b.userId.slice(0, 6).toUpperCase()}`,
         kind: "SEAT_BOOKING" as const,
         userId: b.userId,
         fullName: b.user.fullName || "Club Member",
@@ -566,8 +1060,14 @@ export class ReceptionController {
         tableLabel: b.tableLabel,
         chairs: b.chairs.map((c) => c.chairLabel),
         bookingStatus: b.status,
+        bookingState,
+        tokenSummary,
+        physicalChipSummary,
+        outstandingFoodOrdersCount,
+        totalVisits: totalVisitsByUser.get(b.userId) ?? 0,
         requestedAt: b.createdAt.toISOString(),
         checkedInAt: b.checkedInAt?.toISOString() ?? null,
+        seatInAt: b.seatInAt?.toISOString() ?? null,
         checkedInByName: b.checkInActor?.fullName ?? null,
         checkedOutAt: b.checkedOutAt?.toISOString() ?? null,
         checkedOutByName: b.checkOutActor?.fullName ?? null,
@@ -583,7 +1083,9 @@ export class ReceptionController {
         checkInStatus: b.checkedOutAt
           ? ("CHECKED_OUT" as const)
           : b.checkedInAt
-            ? (b.breaks.some((pause) => !pause.endedAt) ? ("ON_BREAK" as const) : ("CHECKED_IN" as const))
+            ? b.breaks.some((pause) => !pause.endedAt)
+              ? ("ON_BREAK" as const)
+              : ("CHECKED_IN" as const)
             : ("PENDING" as const),
         foodOrders: userOrders.map((order) => ({
           id: order.id,
@@ -596,15 +1098,31 @@ export class ReceptionController {
       };
     });
 
-    const mappedLegacy = legacyRequests.map((req) => {
+    const mappedLegacy = legacyRequestsRaw.map((req) => {
       const startMs = req.requestedAt.getTime() - 60_000;
       const endMs = req.checkedOutAt ? req.checkedOutAt.getTime() + 60_000 : null;
       const userOrders = (ordersByUser.get(req.userId) ?? []).filter((order) => {
         const t = order.createdAt.getTime();
         return t >= startMs && (endMs === null || t <= endMs);
       });
+      const isRejectedLegacy = req.status === "REJECTED" && !req.checkedInAt;
+      const legacyState = isRejectedLegacy
+        ? req.reviewedBy
+          ? ("CANCELLED" as const)
+          : ("EXPIRED" as const)
+        : req.checkedOutAt
+          ? ("CHECKED_OUT" as const)
+          : req.checkedInAt
+            ? req.breaks.some((pause) => !pause.endedAt)
+              ? ("ON_BREAK" as const)
+              : ("PLAYING" as const)
+            : req.status === "PENDING_REVIEW"
+              ? ("PENDING" as const)
+              : ("CONFIRMED" as const);
       return {
         id: req.id,
+        bookingCode: req.id.slice(0, 8).toUpperCase(),
+        playerCode: `PK-${req.userId.slice(0, 6).toUpperCase()}`,
         kind: "TABLE_REQUEST" as const,
         userId: req.userId,
         fullName: req.user.fullName || "Club Member",
@@ -627,8 +1145,15 @@ export class ReceptionController {
         tableLabel: req.tableLabel,
         chairs: [] as string[],
         bookingStatus: req.status,
+        bookingState: legacyState,
+        tokenSummary: null,
+        outstandingFoodOrdersCount: userOrders.filter(
+          (order) => order.status !== "COMPLETED"
+        ).length,
+        totalVisits: totalVisitsByUser.get(req.userId) ?? 0,
         requestedAt: req.requestedAt.toISOString(),
         checkedInAt: req.checkedInAt?.toISOString() ?? null,
+        seatInAt: null as string | null,
         checkedInByName: req.checkInActor?.fullName ?? null,
         checkedOutAt: req.checkedOutAt?.toISOString() ?? null,
         checkedOutByName: req.checkOutActor?.fullName ?? null,
@@ -644,7 +1169,9 @@ export class ReceptionController {
         checkInStatus: req.checkedOutAt
           ? ("CHECKED_OUT" as const)
           : req.checkedInAt
-            ? (req.breaks.some((pause) => !pause.endedAt) ? ("ON_BREAK" as const) : ("CHECKED_IN" as const))
+            ? req.breaks.some((pause) => !pause.endedAt)
+              ? ("ON_BREAK" as const)
+              : ("CHECKED_IN" as const)
             : ("PENDING" as const),
         foodOrders: userOrders.map((order) => ({
           id: order.id,
@@ -660,34 +1187,51 @@ export class ReceptionController {
     // Hide legacy TableRequest rows when the same player already has an active SeatBooking
     const seatBookingUserIds = new Set(
       mappedSeatBookings
-        .filter((b) => b.checkInStatus !== "CHECKED_OUT")
+        .filter(
+          (b) =>
+            b.bookingState !== "CHECKED_OUT" &&
+            b.bookingState !== "CANCELLED" &&
+            b.bookingState !== "EXPIRED"
+        )
         .map((b) => b.userId)
     );
     const dedupedLegacy = mappedLegacy.filter(
       (req) =>
-        req.checkInStatus === "CHECKED_OUT" || !seatBookingUserIds.has(req.userId)
+        req.bookingState === "CHECKED_OUT" ||
+        req.bookingState === "CANCELLED" ||
+        req.bookingState === "EXPIRED" ||
+        !seatBookingUserIds.has(req.userId)
     );
     const bookings = [...mappedSeatBookings, ...dedupedLegacy];
-    const activeBookings = bookings.filter(
-      (b) => b.checkInStatus !== "CHECKED_OUT"
-    );
 
     const stats = {
-      totalBookings: activeBookings.length,
-      pendingCheckIn: activeBookings.filter(
-        (b) => b.bookingStatus === "APPROVED" && b.checkInStatus === "PENDING"
-      ).length,
-      checkedIn: activeBookings.filter((b) =>
-        b.checkInStatus === "CHECKED_IN" || b.checkInStatus === "ON_BREAK"
-      ).length,
-      checkedOut: bookings.filter((b) => b.checkInStatus === "CHECKED_OUT")
-        .length,
-      awaitingTableApproval: activeBookings.filter(
-        (b) => b.bookingStatus === "PENDING_REVIEW"
-      ).length,
-      withFoodOrders: activeBookings.filter((b) => b.foodOrders.length > 0)
-        .length,
+      totalBookings: seatPendingCount + seatCheckedInCount + legacyPendingCount + legacyCheckedInCount,
+      pendingCheckIn: seatPendingCount + legacyPendingCount,
+      checkedIn: seatCheckedInCount + legacyCheckedInCount,
+      checkedOut: seatCheckedOutCount + legacyCheckedOutCount,
+      cancelled: seatCancelledCount + legacyCancelledCount,
+      expired: seatExpiredCount + legacyExpiredCount,
+      awaitingTableApproval: seatAwaitingApprovalCount + legacyAwaitingApprovalCount,
+      withFoodOrders: withFoodBookingIds.size,
     };
+
+    const pagination = hasQueryParams
+      ? {
+          page: safePage,
+          limit: safeLimit,
+          total: safeTotal,
+          totalPages: safeTotalPages,
+          hasNext: safePage < safeTotalPages,
+          hasPrev: safePage > 1,
+        }
+      : {
+          page: 1,
+          limit: bookings.length || safeLimit,
+          total: bookings.length,
+          totalPages: 1,
+          hasNext: false,
+          hasPrev: false,
+        };
 
     const payload = {
       bookings,
@@ -699,14 +1243,17 @@ export class ReceptionController {
         createdAt: log.createdAt.toISOString(),
       })),
       stats,
+      pagination,
     };
 
-    await this.cache.set(RECEPTION_CACHE_KEY, payload, 30);
+    if (!hasQueryParams) {
+      await this.cache.set(RECEPTION_CACHE_KEY, payload, 30);
+    }
     return { ...redactForRole(payload), cached: false };
   }
 
   @Get("audit-logs")
-  @Roles("RECEPTIONIST", "SUPER_ADMIN")
+  @Roles("RECEPTIONIST", "SUPER_ADMIN", "MANAGER", "ADMIN")
   async listAuditLogs(@Query("date") dateParam?: string) {
     const rawDate = (dateParam ?? "").trim();
     const where: Prisma.CheckInAuditLogWhereInput = {};
@@ -782,12 +1329,22 @@ export class ReceptionController {
     const seatBooking = await this.prisma.seatBooking.findUnique({
       where: { id },
       include: {
-        user: { select: { id: true, fullName: true } },
+        user: { select: { id: true, fullName: true, kycStatus: true } },
         chairs: true,
       },
     });
 
     if (seatBooking) {
+      if (seatBooking.status === "REJECTED" && !seatBooking.checkedInAt) {
+        throw new ConflictException(
+          "Cancelled or expired bookings cannot be checked in."
+        );
+      }
+      if (seatBooking.user.kycStatus !== "APPROVED") {
+        throw new ConflictException(
+          "KYC verification must be approved at Reception before checking this guest in."
+        );
+      }
       if (seatBooking.checkedOutAt) {
         throw new ConflictException(
           `This guest was already checked out at ${seatBooking.checkedOutAt.toLocaleTimeString()}.`
@@ -850,8 +1407,8 @@ export class ReceptionController {
           recipientUserId: seatBooking.userId,
           category: "SEATING",
           type: "CHECKED_IN",
-          title: "Checked In",
-          message: `Welcome to ${seatBooking.tableLabel}! Your playing timer is now live.`,
+          title: "Checked In at Reception",
+          message: `Welcome to ${seatBooking.tableLabel}! Your play timer will start when GR hands you your chips.`,
           href: "/member-dashboard",
         },
         {
@@ -862,12 +1419,13 @@ export class ReceptionController {
           message: `Seated at ${seatBooking.tableLabel} (${seatBooking.chairs.map((c) => c.chairLabel).join(", ") || "assigned seat"}).`,
           href: "/cashier",
         },
+        // Dealer workflow commented out — GR coordinates coins directly with Cashier
         {
           recipientRole: "GAME_RUNNER",
           category: "SEATING",
           type: "CHECKED_IN",
           title: `Player Checked In · ${seatBooking.user.fullName || "Guest"}`,
-          message: `Seated at ${seatBooking.tableLabel} (${seatBooking.chairs.map((c) => c.chairLabel).join(", ") || "assigned seat"}).`,
+          message: `Seated at ${seatBooking.tableLabel} (${seatBooking.chairs.map((c) => c.chairLabel).join(", ") || "assigned seat"}). Ready for GR chip/amount request.`,
           href: "/gr",
         },
       ]);
@@ -891,7 +1449,7 @@ export class ReceptionController {
 
     const legacy = await this.prisma.tableRequest.findUnique({
       where: { id },
-      include: { user: { select: { id: true, fullName: true } } },
+      include: { user: { select: { id: true, fullName: true, kycStatus: true } } },
     });
     if (!legacy) {
       throw new NotFoundException("Booking was not found.");
@@ -899,6 +1457,11 @@ export class ReceptionController {
     if (legacy.status !== "APPROVED") {
       throw new ConflictException(
         "Approve the table booking before marking this guest as checked in."
+      );
+    }
+    if (legacy.user.kycStatus !== "APPROVED") {
+      throw new ConflictException(
+        "KYC verification must be approved at Reception before checking this guest in."
       );
     }
     if (legacy.checkedOutAt) {
@@ -987,10 +1550,15 @@ export class ReceptionController {
   @Roles("RECEPTIONIST")
   async checkOutBooking(
     @Param("id") id: string,
-    @Req() request: AuthRequest
+    @Req() request: AuthRequest,
+    @Body() body?: { confirmed?: boolean; overrideReason?: string }
   ) {
     protectAttendanceMutation(request);
     const now = new Date();
+    const overrideReason =
+      typeof body?.overrideReason === "string"
+        ? body.overrideReason.trim().slice(0, 280)
+        : "";
 
     const outcome = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "SeatBooking" WHERE "id" = ${id}::uuid FOR UPDATE`;
@@ -999,6 +1567,14 @@ export class ReceptionController {
         include: {
           user: { select: { id: true, fullName: true } },
           chairs: { orderBy: { chairLabel: "asc" } },
+          tokenAllocation: {
+            select: {
+              id: true,
+              amountInr: true,
+              tokensAllocated: true,
+              reconciledAt: true,
+            },
+          },
         },
       });
 
@@ -1011,6 +1587,64 @@ export class ReceptionController {
         if (!seatBooking.checkedInAt) {
           throw new ConflictException(
             "Only checked-in guests can be checked out."
+          );
+        }
+
+        const [openFoodCount, openPhysReqs, openPhysIssues, openPhysReturns] = await Promise.all([
+          tx.memberOrder.count({
+            where: {
+              userId: seatBooking.userId,
+              status: { in: ["NEW", "ACCEPTED", "PREPARING", "READY"] },
+              createdAt: { gte: new Date(seatBooking.createdAt.getTime() - 60_000) },
+            },
+          }),
+          tx.chipRequest.count({
+            where: {
+              seatBookingId: seatBooking.id,
+              status: { in: ["PENDING", "PAYMENT_VERIFIED"] },
+              chipIssue: null,
+            },
+          }),
+          tx.chipIssue.count({
+            where: {
+              seatBookingId: seatBooking.id,
+              grHandedAt: null,
+            },
+          }),
+          tx.chipReturnRequest.count({
+            where: {
+              seatBookingId: seatBooking.id,
+              status: { in: ["PENDING_COUNT", "DISCREPANCY_HOLD"] },
+            },
+          }),
+        ]);
+        const hasPendingReconcile = Boolean(
+          seatBooking.tokenAllocation && !seatBooking.tokenAllocation.reconciledAt
+        );
+        const hasOpenPhysicalChips =
+          openPhysReqs > 0 || openPhysIssues > 0 || openPhysReturns > 0;
+        if (
+          (openFoodCount > 0 || hasPendingReconcile || hasOpenPhysicalChips) &&
+          overrideReason.length < 5
+        ) {
+          const blockers: string[] = [];
+          if (openFoodCount > 0) {
+            blockers.push(`${openFoodCount} open food order(s)`);
+          }
+          if (hasPendingReconcile) {
+            blockers.push("pending legacy token reconciliation");
+          }
+          if (openPhysReqs > 0) {
+            blockers.push(`${openPhysReqs} unissued chip request(s)`);
+          }
+          if (openPhysIssues > 0) {
+            blockers.push(`${openPhysIssues} pending GR chip handover(s)`);
+          }
+          if (openPhysReturns > 0) {
+            blockers.push(`${openPhysReturns} open/hold chip return(s)`);
+          }
+          throw new ConflictException(
+            `Checkout warning: ${blockers.join(", ")}. Enter an override reason (min 5 chars) to authorize checkout.`
           );
         }
 
@@ -1032,6 +1666,19 @@ export class ReceptionController {
             endedByName: request.user.fullName || "Receptionist",
           },
         });
+
+        if (overrideReason) {
+          await tx.checkInAuditLog.create({
+            data: {
+              tableRequestId: seatBooking.id,
+              memberId: seatBooking.userId,
+              actorId: request.user.id,
+              actorName: request.user.fullName || "Receptionist",
+              action: "CHECKED_OUT_OVERRIDE",
+              details: `Authorized checkout override (openFood=${openFoodCount}, pendingReconcile=${hasPendingReconcile}, openPhysReqs=${openPhysReqs}, openPhysIssues=${openPhysIssues}, openPhysReturns=${openPhysReturns}): ${overrideReason}`,
+            },
+          });
+        }
 
         const activeChairs = seatBooking.chairs.filter((c) => c.activeKey !== null);
         const chairsToPromote = activeChairs.length ? activeChairs : seatBooking.chairs;

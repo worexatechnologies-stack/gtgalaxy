@@ -338,7 +338,7 @@ export function MemberKycView() {
       setApplication(submittedApplication);
       setIsVerifyingDocs(false);
 
-      toast.success("KYC submitted for Super Admin review. You can book after approval.");
+      toast.success("KYC submitted. The Reception counter will verify your documents before you can book.");
     } catch (error) {
       console.error("Could not submit member KYC.", error);
       toast.error(
@@ -415,14 +415,14 @@ export function MemberKycView() {
                 </h2>
                 <p className="mt-1 text-sm text-[#4B5563]">
                   {verifyStage === 2
-                    ? "A Super Admin will review your documents before granting access."
+                    ? "The Reception counter will verify your documents before granting access."
                     : "Please wait while we securely submit your documents."}
                 </p>
               </div>
               <div className="mx-auto max-w-xs space-y-2 text-left text-xs">
                 {[
                   "Uploading ID document securely",
-                  "Submitting to the Super Admin review queue",
+                  "Submitting to the Reception verification queue",
                   "Waiting for an approval decision",
                 ].map((label, idx) => (
                   <div
@@ -481,10 +481,10 @@ export function MemberKycView() {
         ) : application?.status === "PENDING_REVIEW" ? (
           <Card className="rounded-2xl border-[#E5E7EB] bg-white shadow-[0_6px_24px_-6px_rgba(15,23,42,0.10)]">
             <CardHeader className="gap-2 border-[#E5E7EB]">
-              <StatusBadge label="Awaiting Admin Review" variant="gold" />
+              <StatusBadge label="Awaiting Reception Verification" variant="gold" />
               <CardTitle className="mt-2">Your application is under review</CardTitle>
               <CardDescription>
-                A Super Admin will review your documents. You can optionally add a profile photo while you wait.
+                The Reception counter will verify your documents. You can optionally add a profile photo while you wait.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4 p-5">

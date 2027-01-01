@@ -2,13 +2,14 @@
 
 import * as React from "react";
 import Image from "next/image";
-import { gsap } from "gsap";
 import {
   CalendarDays,
   Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   Clock3,
   Coffee,
   Coins,
@@ -17,13 +18,8 @@ import {
   FileText,
   History,
   LogOut,
-  Mail,
-  MapPin,
-  Phone,
   RefreshCw,
   Search,
-  ShieldCheck,
-  Spade,
   UserCheck,
   Users,
   X,
@@ -45,13 +41,11 @@ import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import Link from "next/link";
 import { MemberProfileDialog } from "@/features/attendance/AttendanceLeaderboard";
 import { activityVisualMeta } from "./CheckInActivityView";
-import {
-  TokenAllocationModal,
-  type AllocationBookingContext,
-} from "@/features/tokens/TokenAllocationModal";
+import { CheckInVerifyModal } from "./CheckInVerifyModal";
+import { CheckoutChecklistModal } from "./CheckoutChecklistModal";
 import type { TokenAllocationSummary } from "@/features/tokens/types";
 import { useAuthStore } from "@/store";
-import { ORDER_STATUS_LABELS, type OrderItem } from "@/features/orders/types";
+import type { OrderItem } from "@/features/orders/types";
 import {
   BookedSeatMap,
   formatChairReadable,
@@ -70,6 +64,8 @@ type FoodOrderPreview = {
 type WaitlistEntry = {
   id: string;
   tableId: string;
+  chairId?: string | null;
+  chairLabel?: string | null;
   tableLabel: string;
   zone: "VIP" | "NORMAL";
   queuePosition: number;
@@ -93,6 +89,8 @@ type GuestDocument = {
 
 type ReceptionBooking = {
   id: string;
+  bookingCode?: string;
+  playerCode?: string;
   userId: string;
   fullName: string;
   phone: string;
@@ -110,10 +108,39 @@ type ReceptionBooking = {
   stakes: string;
   tableLabel: string;
   chairs: string[];
-  bookingStatus: "PENDING_REVIEW" | "APPROVED";
+  bookingStatus: "PENDING_REVIEW" | "APPROVED" | "REJECTED";
+  bookingState?:
+    | "PENDING"
+    | "CONFIRMED"
+    | "PLAYING"
+    | "ON_BREAK"
+    | "CHECKED_OUT"
+    | "CANCELLED"
+    | "EXPIRED";
+  tokenSummary?: {
+    amountInr: number;
+    tokensAllocated: number;
+    givenAt: string;
+    givenByName: string;
+    reconciledAt: string | null;
+    paymentReference: string | null;
+  } | null;
+  physicalChipSummary?: {
+    pendingReqCount: number;
+    unissuedVerifiedCount: number;
+    unconfirmedIssueCount: number;
+    openReturnCount: number;
+    discrepancyHoldCount: number;
+    issuedInr: number;
+    returnedInr: number;
+    expectedInPlayInr: number;
+  } | null;
+  outstandingFoodOrdersCount?: number;
+  totalVisits?: number;
   requestedAt: string;
   reviewedAt: string | null;
   checkedInAt: string | null;
+  seatInAt?: string | null;
   checkedInByName: string | null;
   checkedOutAt?: string | null;
   checkedOutByName?: string | null;
@@ -137,16 +164,175 @@ type ReceptionStats = {
   pendingCheckIn: number;
   checkedIn: number;
   checkedOut?: number;
+  cancelled?: number;
+  expired?: number;
   awaitingTableApproval: number;
   withFoodOrders: number;
 };
 
+type PaginationMeta = {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+  hasNext: boolean;
+  hasPrev: boolean;
+};
+
 type StatusFilter =
-  | "ALL"
-  | "PENDING_CHECKIN"
-  | "CHECKED_IN"
+  | "CHECK_IN"
+  | "CHECK_OUT"
   | "WITH_FOOD"
-  | "CHECKED_OUT";
+  | "CHECKED_OUT"
+  | "CANCELLED"
+  | "EXPIRED"
+  | "ALL";
+
+function getPageNumbers(current: number, total: number): Array<number | "ELLIPSIS"> {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, idx) => idx + 1);
+  }
+  const pages: Array<number | "ELLIPSIS"> = [1];
+  const left = Math.max(2, current - 1);
+  const right = Math.min(total - 1, current + 1);
+  if (left > 2) pages.push("ELLIPSIS");
+  for (let i = left; i <= right; i += 1) pages.push(i);
+  if (right < total - 1) pages.push("ELLIPSIS");
+  pages.push(total);
+  return pages;
+}
+
+function ReceptionPaginationBar({
+  pagination,
+  pageSize,
+  loading,
+  onPageChange,
+  onPageSizeChange,
+  label = "guests",
+  showPageSizeSelector = true,
+}: {
+  pagination: PaginationMeta;
+  pageSize: number;
+  loading: boolean;
+  onPageChange: (nextPage: number) => void;
+  onPageSizeChange: (nextSize: number) => void;
+  label?: string;
+  showPageSizeSelector?: boolean;
+}) {
+  const safeTotal = Math.max(0, pagination.total);
+  const safeTotalPages = Math.max(1, pagination.totalPages);
+  const safePage = Math.min(Math.max(1, pagination.page), safeTotalPages);
+  const start = safeTotal === 0 ? 0 : (safePage - 1) * pagination.limit + 1;
+  const end = Math.min(safeTotal, safePage * pagination.limit);
+  const pages = getPageNumbers(safePage, safeTotalPages);
+
+  return (
+    <div className="flex flex-col gap-3 border-t border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-wrap items-center gap-3 text-xs text-[#4B5563]">
+        <span>
+          Showing{" "}
+          <strong className="font-semibold text-[#111827] tabular-nums">
+            {start}–{end}
+          </strong>{" "}
+          of{" "}
+          <strong className="font-semibold text-[#111827] tabular-nums">
+            {safeTotal}
+          </strong>{" "}
+          {label}
+        </span>
+
+        {showPageSizeSelector && (
+          <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#6B7280]">
+            <span>Rows:</span>
+            <select
+              value={pageSize}
+              disabled={loading}
+              onChange={(e) => {
+                const parsed = Number.parseInt(e.target.value, 10);
+                if (Number.isFinite(parsed) && parsed > 0) {
+                  onPageSizeChange(parsed);
+                }
+              }}
+              className="h-7 rounded-lg border border-[#E5E7EB] bg-white px-2 text-xs font-semibold text-[#111827] outline-none focus:border-[#C9687A] cursor-pointer disabled:opacity-50"
+            >
+              <option value={10}>10</option>
+              <option value={20}>20</option>
+              <option value={50}>50</option>
+            </select>
+          </label>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1">
+        <button
+          type="button"
+          disabled={loading || safePage <= 1}
+          onClick={() => onPageChange(1)}
+          aria-label="First page"
+          className="grid h-8 w-8 cursor-pointer place-items-center rounded-lg border border-[#E5E7EB] bg-white text-[#4B5563] transition hover:border-[#C9687A] hover:text-[#A84D5F] disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <ChevronsLeft className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          disabled={loading || safePage <= 1}
+          onClick={() => onPageChange(safePage - 1)}
+          aria-label="Previous page"
+          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-semibold text-[#4B5563] transition hover:border-[#C9687A] hover:text-[#A84D5F] disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <ChevronLeft className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">Prev</span>
+        </button>
+
+        {pages.map((p, idx) =>
+          p === "ELLIPSIS" ? (
+            <span
+              key={`el-${idx}`}
+              className="px-1.5 text-xs font-semibold text-[#9CA3AF]"
+            >
+              …
+            </span>
+          ) : (
+            <button
+              key={p}
+              type="button"
+              disabled={loading}
+              onClick={() => onPageChange(p)}
+              aria-current={p === safePage ? "page" : undefined}
+              className={`grid h-8 min-w-8 cursor-pointer place-items-center rounded-lg border px-2 text-xs font-semibold tabular-nums transition ${
+                p === safePage
+                  ? "border-[#C9687A] bg-[#C9687A] text-white"
+                  : "border-[#E5E7EB] bg-white text-[#374151] hover:border-[#C9687A] hover:text-[#A84D5F]"
+              } disabled:opacity-60`}
+            >
+              {p}
+            </button>
+          )
+        )}
+
+        <button
+          type="button"
+          disabled={loading || safePage >= safeTotalPages}
+          onClick={() => onPageChange(safePage + 1)}
+          aria-label="Next page"
+          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-semibold text-[#4B5563] transition hover:border-[#C9687A] hover:text-[#A84D5F] disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <span className="hidden sm:inline">Next</span>
+          <ChevronRight className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          disabled={loading || safePage >= safeTotalPages}
+          onClick={() => onPageChange(safeTotalPages)}
+          aria-label="Last page"
+          className="grid h-8 w-8 cursor-pointer place-items-center rounded-lg border border-[#E5E7EB] bg-white text-[#4B5563] transition hover:border-[#C9687A] hover:text-[#A84D5F] disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <ChevronsRight className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+}
 
 function getInitials(name: string) {
   return (
@@ -171,8 +357,9 @@ function elapsedPlaySeconds(
   now: number,
   clipStartIso?: string
 ) {
-  if (!booking.checkedInAt || now <= 0) return 0;
-  const rawStart = new Date(booking.checkedInAt).getTime();
+  // Play timer strictly starts at seatInAt (when GR hands coins to member)
+  if (!booking.seatInAt || now <= 0) return 0;
+  const rawStart = new Date(booking.seatInAt).getTime();
   const clipStart = clipStartIso ? new Date(clipStartIso).getTime() : 0;
   const start = Math.max(rawStart, clipStart);
   const end = booking.checkedOutAt ? new Date(booking.checkedOutAt).getTime() : now;
@@ -210,14 +397,23 @@ function shiftIstDayKey(dayKey: string, deltaDays: number): string {
 
 function BookingPlayTimer({ booking }: { booking: ReceptionBooking }) {
   const [now, setNow] = React.useState(0);
+  const hasTimer = Boolean(booking.seatInAt);
   React.useEffect(() => {
+    if (!hasTimer) return;
     const immediate = window.setTimeout(() => setNow(Date.now()), 0);
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => {
       window.clearTimeout(immediate);
       window.clearInterval(timer);
     };
-  }, []);
+  }, [hasTimer]);
+  if (!hasTimer) {
+    return (
+      <span className="font-mono text-xs font-semibold tabular-nums text-[#6B7280]">
+        00:00:00
+      </span>
+    );
+  }
   const priorSeconds = booking.priorWeekPlayingSeconds ?? 0;
   const currentSessionSeconds = elapsedPlaySeconds(
     booking,
@@ -226,13 +422,13 @@ function BookingPlayTimer({ booking }: { booking: ReceptionBooking }) {
   );
   const totalSeconds = priorSeconds + currentSessionSeconds;
   return (
-    <div className="text-right">
-      <span className="font-mono font-bold tabular-nums text-[#A84D5F]">
+    <div className="text-left">
+      <span className="font-mono text-xs font-bold tabular-nums text-emerald-700">
         {formatDuration(totalSeconds)}
       </span>
       {priorSeconds > 0 && (
         <p className="font-mono text-[10px] tabular-nums text-[#4B5563]">
-          This seat: {formatDuration(currentSessionSeconds)}
+          Seat: {formatDuration(currentSessionSeconds)}
         </p>
       )}
     </div>
@@ -260,16 +456,33 @@ export function ReceptionDashboardView() {
     withFoodOrders: 0,
   });
   const [loading, setLoading] = React.useState(true);
+  const [tableLoading, setTableLoading] = React.useState(false);
+  const [fetchError, setFetchError] = React.useState("");
   const [refreshing, setRefreshing] = React.useState(false);
   const [actingId, setActingId] = React.useState("");
   const [search, setSearch] = React.useState("");
-  const [filter, setFilter] = React.useState<StatusFilter>("ALL");
+  const [debouncedSearch, setDebouncedSearch] = React.useState("");
+  // First priority: Check-In Queue! Check-Out Queue is cleanly separated.
+  const [filter, setFilter] = React.useState<StatusFilter>("CHECK_IN");
+  const [page, setPage] = React.useState(1);
+  const [pageSize, setPageSize] = React.useState(10);
+  const [pagination, setPagination] = React.useState<PaginationMeta>({
+    page: 1,
+    limit: 10,
+    total: 0,
+    totalPages: 1,
+    hasNext: false,
+    hasPrev: false,
+  });
+  const [waitlistPage, setWaitlistPage] = React.useState(1);
   const todayIstKey = React.useMemo(() => getIstDayKey(new Date().toISOString()), []);
   const yesterdayIstKey = React.useMemo(
     () => shiftIstDayKey(todayIstKey, -1),
     [todayIstKey]
   );
   const [selectedDate, setSelectedDate] = React.useState("");
+  const bookingsAbortRef = React.useRef<AbortController | null>(null);
+  const bookingsReqIdRef = React.useRef(0);
   const [zoomBooking, setZoomBooking] = React.useState<ReceptionBooking | null>(
     null
   );
@@ -289,31 +502,19 @@ export function ReceptionDashboardView() {
   const [tokenAllocations, setTokenAllocations] = React.useState<
     Record<string, TokenAllocationSummary>
   >({});
-  const [tokenModalBooking, setTokenModalBooking] =
-    React.useState<AllocationBookingContext | null>(null);
-  const cardsGridRef = React.useRef<HTMLDivElement | null>(null);
+  const [verifyCheckInTarget, setVerifyCheckInTarget] =
+    React.useState<ReceptionBooking | null>(null);
 
   React.useEffect(() => {
-    const grid = cardsGridRef.current;
-    if (!grid) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const cards = grid.querySelectorAll(".reception-guest-card");
-    if (!cards.length) return;
-    const tween = gsap.fromTo(
-      cards,
-      { opacity: 0 },
-      {
-        opacity: 1,
-        duration: 0.25,
-        stagger: 0.03,
-        ease: "power2.out",
-        clearProps: "opacity",
-      }
-    );
-    return () => {
-      tween.kill();
-    };
-  }, [filter]);
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(search.trim());
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  React.useEffect(() => {
+    setPage(1);
+  }, [filter, debouncedSearch, selectedDate, pageSize]);
 
   const loadFloorTables = React.useCallback(async () => {
     try {
@@ -334,22 +535,85 @@ export function ReceptionDashboardView() {
     }
   }, []);
 
-  const loadBookings = React.useCallback(async () => {
-    const response = await fetch("/api/reception/bookings", {
-      cache: "no-store",
-    });
-    const result = (await response.json()) as {
-      bookings?: ReceptionBooking[];
-      auditLogs?: AuditLogEntry[];
-      stats?: ReceptionStats;
-      error?: string;
+  const loadBookings = React.useCallback(
+    async (opts?: { showTableSpinner?: boolean }) => {
+      bookingsAbortRef.current?.abort();
+      const controller = new AbortController();
+      bookingsAbortRef.current = controller;
+      const reqId = ++bookingsReqIdRef.current;
+
+      if (opts?.showTableSpinner) setTableLoading(true);
+      try {
+        const params = new URLSearchParams({
+          tab: filter,
+          page: String(Math.max(1, page)),
+          limit: String(Math.max(1, Math.min(50, pageSize))),
+        });
+        if (debouncedSearch) params.set("search", debouncedSearch);
+        if (selectedDate) params.set("date", selectedDate);
+
+        const response = await fetch(`/api/reception/bookings?${params.toString()}`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const result = (await response.json().catch(() => ({}))) as {
+          bookings?: ReceptionBooking[];
+          auditLogs?: AuditLogEntry[];
+          stats?: ReceptionStats;
+          pagination?: PaginationMeta;
+          error?: string;
+        };
+        if (reqId !== bookingsReqIdRef.current) return;
+        if (!response.ok) {
+          throw new Error(result.error || "Could not load reception bookings.");
+        }
+        const safeRows = Array.isArray(result.bookings) ? result.bookings : [];
+        setBookings(safeRows);
+        setAuditLogs(Array.isArray(result.auditLogs) ? result.auditLogs : []);
+        if (result.stats) setStats(result.stats);
+        if (result.pagination) {
+          const safeTotal = Math.max(0, result.pagination.total || 0);
+          const safeLimit = Math.max(1, result.pagination.limit || pageSize);
+          const safeTotalPages = Math.max(1, result.pagination.totalPages || Math.ceil(safeTotal / safeLimit));
+          const safePage = Math.min(Math.max(1, result.pagination.page || 1), safeTotalPages);
+          setPagination({
+            page: safePage,
+            limit: safeLimit,
+            total: safeTotal,
+            totalPages: safeTotalPages,
+            hasNext: safePage < safeTotalPages,
+            hasPrev: safePage > 1,
+          });
+          if (safePage !== page) setPage(safePage);
+        } else {
+          setPagination({
+            page: 1,
+            limit: pageSize,
+            total: safeRows.length,
+            totalPages: 1,
+            hasNext: false,
+            hasPrev: false,
+          });
+        }
+        setFetchError("");
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") return;
+        if (reqId !== bookingsReqIdRef.current) return;
+        const msg = err instanceof Error ? err.message : "Could not load reception bookings.";
+        setFetchError(msg);
+      } finally {
+        if (reqId === bookingsReqIdRef.current) {
+          setTableLoading(false);
+        }
+      }
+    },
+    [debouncedSearch, filter, page, pageSize, selectedDate]
+  );
+
+  React.useEffect(() => {
+    return () => {
+      bookingsAbortRef.current?.abort();
     };
-    if (!response.ok) {
-      throw new Error(result.error || "Could not load reception bookings.");
-    }
-    setBookings(result.bookings ?? []);
-    setAuditLogs(result.auditLogs ?? []);
-    if (result.stats) setStats(result.stats);
   }, []);
 
   const loadWaitlist = React.useCallback(async () => {
@@ -396,6 +660,8 @@ export function ReceptionDashboardView() {
       "waitlist.updated",
       "checkin.updated",
       "tokens.updated",
+      "chip-requests.updated",
+      "chip-custody.updated",
       "profile.photo.updated",
       "table.requests.updated",
       "orders.updated",
@@ -407,14 +673,10 @@ export function ReceptionDashboardView() {
     if (!hydrated || !canView) return;
     let active = true;
     void Promise.resolve()
-      .then(refreshAll)
-      .catch((error: unknown) => {
-        console.error("Failed to load reception dashboard.", error);
-        if (active) toast.error("Could not load guest bookings.");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+      .then(() =>
+        Promise.all([loadFloorTables(), loadWaitlist(), loadTokenAllocations()])
+      )
+      .catch(() => undefined);
 
     const timer = window.setInterval(() => {
       void loadBookings().catch(() => undefined);
@@ -422,8 +684,21 @@ export function ReceptionDashboardView() {
     return () => {
       active = false;
       window.clearInterval(timer);
+      void active;
     };
-  }, [canView, hydrated, loadBookings, refreshAll]);
+  }, [canView, hydrated, loadBookings, loadFloorTables, loadTokenAllocations, loadWaitlist]);
+
+  React.useEffect(() => {
+    if (!hydrated || !canView) return;
+    let active = true;
+    void loadBookings({ showTableSpinner: !loading }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canView, hydrated, filter, page, pageSize, debouncedSearch, selectedDate]);
 
   const handleManualRefresh = async () => {
     setRefreshing(true);
@@ -454,19 +729,11 @@ export function ReceptionDashboardView() {
       if (!response.ok) {
         throw new Error(result.error || "Check-in failed.");
       }
+      setVerifyCheckInTarget(null);
       await Promise.all([loadBookings(), loadTokenAllocations()]);
-      toast.success(`${booking.fullName} marked as Checked-In.`);
-      // Automatically open mandatory token allocation popup immediately after successful check-in
-      if (!tokenAllocations[booking.id]) {
-        setTokenModalBooking({
-          bookingId: booking.id,
-          playerName: booking.fullName,
-          tableLabel: booking.tableName,
-          zone: booking.zone,
-          chairs: booking.chairs,
-          checkedInAt: result.checkedInAt || new Date().toISOString(),
-        });
-      }
+      toast.success(
+        `${booking.fullName} checked in. GR can now give chips & record the time on /gr.`
+      );
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "Could not check in guest."
@@ -477,13 +744,25 @@ export function ReceptionDashboardView() {
     }
   };
 
-  const handleCheckOut = async (booking: ReceptionBooking) => {
+  const handleCheckOut = async (
+    booking: ReceptionBooking,
+    overrideReason?: string
+  ) => {
     if (!canManageCheckIn) return;
     setActingId(booking.id);
     try {
       const response = await fetch(
         `/api/reception/bookings/${booking.id}/check-out`,
-        { method: "POST" }
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            confirmed: true,
+            ...(overrideReason?.trim()
+              ? { overrideReason: overrideReason.trim() }
+              : {}),
+          }),
+        }
       );
       const result = (await response.json()) as {
         checkedOutAt?: string;
@@ -573,73 +852,23 @@ export function ReceptionDashboardView() {
     }
   };
 
-  const checkedOutStats = React.useMemo(() => {
-    const counts = new Map<string, number>();
-    const latestByUser = new Map<string, ReceptionBooking>();
-    const toTime = (b: ReceptionBooking) =>
-      new Date(b.checkedOutAt ?? b.checkedInAt ?? b.requestedAt).getTime();
+  // Bookings are now paginated & filtered on the server (crash-proof at any scale)
+  const filteredBookings = bookings;
+  const waitlistPageSize = 6;
+  const waitlistTotalPages = Math.max(1, Math.ceil(waitlist.length / waitlistPageSize));
+  const safeWaitlistPage = Math.min(waitlistPage, waitlistTotalPages);
+  const pagedWaitlist = React.useMemo(
+    () =>
+      waitlist.slice(
+        (safeWaitlistPage - 1) * waitlistPageSize,
+        safeWaitlistPage * waitlistPageSize
+      ),
+    [waitlist, safeWaitlistPage]
+  );
 
-    for (const b of bookings) {
-      if (b.checkInStatus !== "CHECKED_OUT") continue;
-      counts.set(b.userId, (counts.get(b.userId) ?? 0) + 1);
-      const prev = latestByUser.get(b.userId);
-      if (!prev || toTime(b) > toTime(prev)) {
-        latestByUser.set(b.userId, b);
-      }
-    }
-    return {
-      counts,
-      uniqueCheckedOut: Array.from(latestByUser.values()),
-    };
-  }, [bookings]);
-
-  const filteredBookings = React.useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const source =
-      filter === "CHECKED_OUT"
-        ? selectedDate
-          ? bookings.filter((b) => b.checkInStatus === "CHECKED_OUT")
-          : checkedOutStats.uniqueCheckedOut
-        : bookings;
-
-    return source.filter((b) => {
-      const matchesFilter =
-        (filter === "ALL" && b.checkInStatus !== "CHECKED_OUT") ||
-        (filter === "PENDING_CHECKIN" &&
-          b.bookingStatus === "APPROVED" &&
-          b.checkInStatus === "PENDING") ||
-        (filter === "CHECKED_IN" &&
-          (b.checkInStatus === "CHECKED_IN" ||
-            b.checkInStatus === "ON_BREAK")) ||
-        (filter === "WITH_FOOD" &&
-          b.checkInStatus !== "CHECKED_OUT" &&
-          b.foodOrders.length > 0) ||
-        (filter === "CHECKED_OUT" && b.checkInStatus === "CHECKED_OUT");
-
-      const matchesDate =
-        !selectedDate ||
-        (filter === "CHECKED_OUT"
-          ? getIstDayKey(b.checkedOutAt) === selectedDate
-          : filter === "CHECKED_IN"
-            ? getIstDayKey(b.checkedInAt) === selectedDate
-            : getIstDayKey(b.requestedAt) === selectedDate ||
-              getIstDayKey(b.checkedInAt) === selectedDate ||
-              getIstDayKey(b.checkedOutAt) === selectedDate);
-
-      const matchesSearch =
-        !q ||
-        b.fullName.toLowerCase().includes(q) ||
-        b.phone.toLowerCase().includes(q) ||
-        b.email.toLowerCase().includes(q) ||
-        (b.panNumber ?? "").toLowerCase().includes(q) ||
-        b.tableNumber.toLowerCase().includes(q) ||
-        b.tableName.toLowerCase().includes(q) ||
-        b.zone.toLowerCase().includes(q) ||
-        b.chairs.some((c) => c.toLowerCase().includes(q));
-
-      return matchesFilter && matchesDate && matchesSearch;
-    });
-  }, [bookings, checkedOutStats.uniqueCheckedOut, filter, search, selectedDate]);
+  React.useEffect(() => {
+    if (waitlistPage > waitlistTotalPages) setWaitlistPage(waitlistTotalPages);
+  }, [waitlistPage, waitlistTotalPages]);
 
   if (!hydrated || !canView) return null;
 
@@ -698,37 +927,134 @@ export function ReceptionDashboardView() {
       {/* Summary KPIs */}
       <section
         aria-label="Reception check-in metrics"
-        className="grid grid-cols-2 gap-3 xl:grid-cols-4"
+        className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5"
       >
         <SummaryCard
           title="Active Bookings"
           value={stats.totalBookings}
-          subtitle="All booked tables & guests"
+          subtitle="All live tables & guests"
           icon={<Users className="h-4 w-4" />}
         />
         <SummaryCard
           title="Pending Check-In"
           value={stats.pendingCheckIn}
-          subtitle="Ready for door verification"
+          subtitle="Ready for verification"
           icon={<Clock3 className="h-4 w-4" />}
           accent="gold"
         />
         <SummaryCard
-          title="Checked In"
+          title="Playing Now"
           value={stats.checkedIn}
-          subtitle="Guests verified & entered"
+          subtitle="Checked in & live timer"
           icon={<CheckCircle2 className="h-4 w-4" />}
         />
         <SummaryCard
           title="Food Orders"
           value={stats.withFoodOrders}
-          subtitle="Guests with free food orders"
+          subtitle="Active guest orders"
           icon={<Coffee className="h-4 w-4" />}
           accent="gold"
         />
+        <SummaryCard
+          title="Cancel / Expired"
+          value={(stats.cancelled ?? 0) + (stats.expired ?? 0)}
+          subtitle={`${stats.cancelled ?? 0} cancelled · ${stats.expired ?? 0} expired`}
+          icon={<X className="h-4 w-4" />}
+        />
       </section>
 
-      {/* Search, Status Tabs & Calendar Filter */}
+      {/* Primary Separated Queues: Check-In (Priority #1) vs Check-Out */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <button
+          type="button"
+          onClick={() => setFilter("CHECK_IN")}
+          className={`flex cursor-pointer items-center justify-between gap-4 rounded-2xl border-2 p-4 text-left transition ${
+            filter === "CHECK_IN"
+              ? "border-[#C9687A] bg-[#FDF2F4] shadow-[0_8px_22px_-12px_rgba(201,104,122,0.5)]"
+              : "border-[#E5E7EB] bg-white hover:border-[#F0B8C2] hover:bg-[#FDF2F4]/40"
+          }`}
+        >
+          <div className="flex items-center gap-3.5">
+            <span
+              className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${
+                filter === "CHECK_IN"
+                  ? "bg-[#C9687A] text-white"
+                  : "bg-[#FDF2F4] text-[#A84D5F]"
+              }`}
+            >
+              <UserCheck className="h-5 w-5" />
+            </span>
+            <div>
+              <div className="flex items-center gap-2">
+                <p className="text-sm font-bold text-[#111827]">
+                  1. Check-In Queue
+                </p>
+                <span className="rounded-full bg-[#C9687A]/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#A84D5F]">
+                  Priority
+                </span>
+              </div>
+              <p className="text-xs text-[#6B7280]">
+                Verify arriving guests &amp; approve tables first
+              </p>
+            </div>
+          </div>
+          <span className="font-mono text-3xl font-extrabold tabular-nums text-[#A84D5F]">
+            {stats.pendingCheckIn}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setFilter("CHECK_OUT")}
+          className={`flex cursor-pointer items-center justify-between gap-4 rounded-2xl border-2 p-4 text-left transition ${
+            filter === "CHECK_OUT"
+              ? "border-emerald-500 bg-emerald-50/75 shadow-[0_8px_22px_-12px_rgba(5,150,105,0.4)]"
+              : "border-[#E5E7EB] bg-white hover:border-emerald-300 hover:bg-emerald-50/30"
+          }`}
+        >
+          <div className="flex items-center gap-3.5">
+            <span
+              className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${
+                filter === "CHECK_OUT"
+                  ? "bg-emerald-600 text-white"
+                  : "bg-emerald-50 text-emerald-700"
+              }`}
+            >
+              <LogOut className="h-5 w-5" />
+            </span>
+            <div>
+              <p className="text-sm font-bold text-[#111827]">
+                2. Check-Out Queue
+              </p>
+              <p className="text-xs text-[#6B7280]">
+                Manage breaks &amp; depart seated players
+              </p>
+            </div>
+          </div>
+          <span className="font-mono text-3xl font-extrabold tabular-nums text-emerald-700">
+            {stats.checkedIn}
+          </span>
+        </button>
+      </div>
+
+      {/* Priority alert when Reception is on another tab and someone arrives */}
+      {filter !== "CHECK_IN" && stats.pendingCheckIn > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F0B8C2] bg-[#FDF2F4] px-4 py-2.5 text-xs">
+          <span className="inline-flex items-center gap-2 font-semibold text-[#A84D5F]">
+            <Clock3 className="h-4 w-4 text-[#C9687A]" />
+            {stats.pendingCheckIn} guest{stats.pendingCheckIn === 1 ? " is" : "s are"} waiting in the Check-In Queue.
+          </span>
+          <button
+            type="button"
+            onClick={() => setFilter("CHECK_IN")}
+            className="cursor-pointer rounded-lg bg-[#C9687A] px-3 py-1 text-xs font-semibold text-white transition hover:bg-[#A84D5F]"
+          >
+            Go to Check-In →
+          </button>
+        </div>
+      )}
+
+      {/* Search, Secondary Tabs & Calendar Filter */}
       <Card className="border-[#E5E7EB] bg-white shadow-xs">
         <CardContent className="space-y-3 p-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -736,27 +1062,20 @@ export function ReceptionDashboardView() {
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               leftIcon={<Search className="h-4 w-4" />}
-              placeholder="Search by guest name, mobile, email, or table #..."
+              placeholder="Search name, Player ID, Booking ID, mobile, or table..."
               containerClassName="w-full sm:max-w-sm"
             />
 
             <div className="flex flex-wrap gap-1.5">
               {(
                 [
-                  { id: "ALL", label: `All (${stats.totalBookings})` },
-                  {
-                    id: "PENDING_CHECKIN",
-                    label: `Pending Check-In (${stats.pendingCheckIn})`,
-                  },
-                  { id: "CHECKED_IN", label: `Checked In (${stats.checkedIn})` },
-                  {
-                    id: "WITH_FOOD",
-                    label: `With Food (${stats.withFoodOrders})`,
-                  },
-                  {
-                    id: "CHECKED_OUT",
-                    label: `Checked Out (${checkedOutStats.uniqueCheckedOut.length})`,
-                  },
+                  { id: "CHECK_IN", label: `Check-In (${stats.pendingCheckIn})` },
+                  { id: "CHECK_OUT", label: `Check-Out (${stats.checkedIn})` },
+                  { id: "WITH_FOOD", label: `Food (${stats.withFoodOrders})` },
+                  { id: "CHECKED_OUT", label: `Departed (${stats.checkedOut ?? 0})` },
+                  { id: "CANCELLED", label: `Cancelled (${stats.cancelled ?? 0})` },
+                  { id: "EXPIRED", label: `Expired (${stats.expired ?? 0})` },
+                  { id: "ALL", label: `All Active (${stats.totalBookings})` },
                 ] as const
               ).map((item) => (
                 <button
@@ -765,7 +1084,9 @@ export function ReceptionDashboardView() {
                   onClick={() => setFilter(item.id)}
                   className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                     filter === item.id
-                      ? "border-[#C9687A] bg-[#C9687A] text-white"
+                      ? item.id === "CHECK_OUT"
+                        ? "border-emerald-600 bg-emerald-600 text-white"
+                        : "border-[#C9687A] bg-[#C9687A] text-white"
                       : "border-[#E5E7EB] bg-[#F8FAFC] text-[#4B5563] hover:bg-[#FDF2F4] hover:text-[#111827]"
                   }`}
                 >
@@ -865,61 +1186,118 @@ export function ReceptionDashboardView() {
         </CardContent>
       </Card>
 
-      {/* Guest Bookings — Aligned Table Format */}
-      {filteredBookings.length === 0 ? (
+      {/* Fetch Error Banner (never crashes UI) */}
+      {fetchError && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F0B8C2] bg-[#FEF2F2] px-4 py-3 text-xs text-[#A84D5F]">
+          <span>{fetchError}</span>
+          <button
+            type="button"
+            onClick={() => void loadBookings({ showTableSpinner: true })}
+            className="cursor-pointer rounded-lg border border-[#F0B8C2] bg-white px-3 py-1 font-semibold hover:bg-[#FDF2F4]"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {/* Guest Bookings — Separated Queues & Server+Client Paginated Table */}
+      {filteredBookings.length === 0 && !tableLoading ? (
         <Card className="border-[#E5E7EB] bg-white">
-          <CardContent className="flex flex-col items-center px-5 py-7 text-center sm:py-8">
+          <CardContent className="flex flex-col items-center px-5 py-8 text-center">
             <span className="grid h-11 w-11 place-items-center rounded-2xl border border-[#F0B8C2] bg-[#FDF2F4] text-[#A84D5F]">
-              <UserCheck className="h-5 w-5" />
+              {filter === "CHECK_OUT" ? (
+                <LogOut className="h-5 w-5" />
+              ) : (
+                <UserCheck className="h-5 w-5" />
+              )}
             </span>
             <h2 className="mt-3 text-base font-semibold text-[#111827]">
-              {filter === "ALL" && !search.trim()
-                ? "No active bookings right now"
-                : search.trim()
-                  ? "No guests match your search"
-                  : filter === "CHECKED_OUT"
-                    ? "No checked-out visits yet"
-                    : "No guests in this view"}
+              {search.trim() || selectedDate
+                ? "No guests match your search or date filter"
+                : filter === "CHECK_IN"
+                  ? "No guests waiting to check in"
+                  : filter === "CHECK_OUT"
+                    ? "No guests currently checked in"
+                    : filter === "CHECKED_OUT"
+                      ? "No departed visits recorded yet"
+                      : "No guests in this view"}
             </h2>
             <p className="mt-1 max-w-lg text-sm text-[#4B5563]">
-              {filter === "ALL" && !search.trim()
-                ? checkedOutStats.uniqueCheckedOut.length > 0
-                  ? `${checkedOutStats.uniqueCheckedOut.length} guest${checkedOutStats.uniqueCheckedOut.length === 1 ? " is" : "s are"} checked out. Open the latest visits below.`
-                  : "New table requests and check-in updates will appear here as they arrive."
-                : "Try another search or clear the filters to see all current visits."}
+              {search.trim() || selectedDate
+                ? "Try clearing the search box or switching to All Dates."
+                : filter === "CHECK_IN" && stats.checkedIn > 0
+                  ? `${stats.checkedIn} guest${stats.checkedIn === 1 ? " is" : "s are"} currently inside the club in the Check-Out Queue.`
+                  : "New bookings and door updates appear here automatically."}
             </p>
-            {filter === "ALL" && !search.trim() &&
-            checkedOutStats.uniqueCheckedOut.length > 0 ? (
-              <button
-                type="button"
-                onClick={() => setFilter("CHECKED_OUT")}
-                className="mt-4 inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl bg-[#A84D5F] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#873C4B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A84D5F]/50 focus-visible:ring-offset-2"
-              >
-                <Eye className="h-4 w-4" />
-                View checked-out guests
-              </button>
-            ) : (filter !== "ALL" || search.trim() || selectedDate) ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setFilter("ALL");
-                  setSearch("");
-                  setSelectedDate("");
-                }}
-                className="mt-4 inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-4 text-sm font-semibold text-[#374151] transition hover:border-[#F0B8C2] hover:bg-[#FDF2F4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A84D5F]/40 focus-visible:ring-offset-2"
-              >
-                <X className="h-4 w-4" />
-                Clear search and filters
-              </button>
-            ) : null}
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              {filter === "CHECK_IN" && !search.trim() && !selectedDate && stats.checkedIn > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setFilter("CHECK_OUT")}
+                  className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white shadow-xs transition hover:bg-emerald-700"
+                >
+                  <LogOut className="h-4 w-4" />
+                  Open Check-Out Queue ({stats.checkedIn})
+                </button>
+              )}
+              {(search.trim() || selectedDate) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch("");
+                    setSelectedDate("");
+                  }}
+                  className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-4 text-sm font-semibold text-[#374151] transition hover:border-[#F0B8C2] hover:bg-[#FDF2F4]"
+                >
+                  <X className="h-4 w-4" />
+                  Clear search &amp; date
+                </button>
+              )}
+            </div>
           </CardContent>
         </Card>
       ) : (
         <div
-          ref={cardsGridRef}
-          className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-[0_6px_24px_-6px_rgba(15,23,42,0.10)]"
+          className={`overflow-hidden rounded-xl border bg-white shadow-[0_6px_24px_-6px_rgba(15,23,42,0.10)] ${
+            filter === "CHECK_OUT" ? "border-emerald-200" : "border-[#E5E7EB]"
+          }`}
         >
-          <div className="overflow-x-auto">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] bg-[#F8FAFC] px-4 py-2.5 text-xs">
+            <div className="flex items-center gap-2 font-semibold text-[#111827]">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  filter === "CHECK_OUT"
+                    ? "bg-emerald-500"
+                    : filter === "CHECK_IN"
+                      ? "bg-[#C9687A]"
+                      : "bg-[#6B7280]"
+                }`}
+              />
+              <span>
+                {filter === "CHECK_IN"
+                  ? "Check-In Queue · First-come, first-served"
+                  : filter === "CHECK_OUT"
+                    ? "Check-Out Queue · Currently inside club"
+                    : filter === "CHECKED_OUT"
+                      ? "Departed Visits History"
+                      : filter === "WITH_FOOD"
+                        ? "Active Guests with Food Orders"
+                        : filter === "CANCELLED"
+                          ? "Cancelled Bookings"
+                          : filter === "EXPIRED"
+                            ? "Expired Bookings"
+                            : "All Active Bookings (Check-In First)"}
+              </span>
+            </div>
+            {tableLoading && (
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#A84D5F]">
+                <RefreshCw className="h-3 w-3 animate-spin" />
+                Updating page…
+              </span>
+            )}
+          </div>
+
+          <div className={`overflow-x-auto transition-opacity ${tableLoading ? "opacity-60" : "opacity-100"}`}>
             <table className="w-full border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-[#E5E7EB] bg-[#FDF2F4]/70 text-xs font-semibold uppercase tracking-wider text-[#A84D5F]">
@@ -942,19 +1320,30 @@ export function ReceptionDashboardView() {
                   const isCheckedIn =
                     booking.checkInStatus === "CHECKED_IN" || isOnBreak;
                   const isCheckedOut = booking.checkInStatus === "CHECKED_OUT";
-                  const isPendingTable = booking.bookingStatus === "PENDING_REVIEW";
+                  const isCancelled = booking.bookingState === "CANCELLED";
+                  const isExpired = booking.bookingState === "EXPIRED";
+                  const isClosed = isCancelled || isExpired;
+                  const isPendingTable =
+                    !isClosed && booking.bookingStatus === "PENDING_REVIEW";
+                  const isKycApproved = booking.kycStatus === "APPROVED";
+                  const playerCode =
+                    booking.playerCode ||
+                    `PK-${booking.userId.slice(0, 6).toUpperCase()}`;
+                  const bookingCode =
+                    booking.bookingCode || booking.id.slice(0, 8).toUpperCase();
                   const isBusy = actingId === booking.id;
-                  const alloc = tokenAllocations[booking.id];
-                  const totalVisits = checkedOutStats.counts.get(booking.userId) ?? 1;
+                  const alloc =
+                    booking.tokenSummary ?? tokenAllocations[booking.id];
+                  const totalVisits = booking.totalVisits ?? 1;
 
                   return (
                     <tr
                       key={booking.id}
                       className="reception-guest-card align-middle transition-colors hover:bg-[#FDF2F4]/35"
                     >
-                      {/* Member Photo + Name + Email */}
+                      {/* Member Photo + Name + Player ID + Booking ID + KYC */}
                       <td className="px-4 py-3">
-                        <div className="flex min-w-[200px] max-w-[260px] items-center gap-2.5">
+                        <div className="flex min-w-[220px] max-w-[280px] items-center gap-2.5">
                           <button
                             type="button"
                             onClick={() => setZoomBooking(booking)}
@@ -985,9 +1374,23 @@ export function ReceptionDashboardView() {
                             >
                               {booking.fullName}
                             </button>
-                            <p className="truncate text-xs text-[#4B5563]">
-                              {booking.email || booking.address || "—"}
-                            </p>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1 font-mono text-[10px]">
+                              <span className="rounded bg-[#FDF2F4] px-1.5 py-0.5 font-semibold text-[#A84D5F]">
+                                {playerCode}
+                              </span>
+                              <span className="rounded border border-[#E5E7EB] bg-[#F8FAFC] px-1.5 py-0.5 font-medium text-[#4B5563]">
+                                #{bookingCode}
+                              </span>
+                              <span
+                                className={`rounded px-1.5 py-0.5 font-sans font-semibold ${
+                                  isKycApproved
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : "bg-amber-50 text-amber-800"
+                                }`}
+                              >
+                                {isKycApproved ? "KYC OK" : booking.kycStatus}
+                              </span>
+                            </div>
                           </div>
                         </div>
                       </td>
@@ -1008,24 +1411,30 @@ export function ReceptionDashboardView() {
                             </span>
                             <StatusBadge
                               label={
-                                isCheckedOut
-                                  ? "Checked Out"
-                                  : isCheckedIn
-                                    ? isOnBreak
-                                      ? "On Break"
-                                      : "Checked In"
-                                    : isPendingTable
-                                      ? "Awaiting Table"
-                                      : "Pending"
+                                isCancelled
+                                  ? "Cancelled"
+                                  : isExpired
+                                    ? "Expired"
+                                    : isCheckedOut
+                                      ? "Checked Out"
+                                      : isCheckedIn
+                                        ? isOnBreak
+                                          ? "On Break"
+                                          : "Playing"
+                                        : isPendingTable
+                                          ? "Awaiting Table"
+                                          : "Confirmed"
                               }
                               variant={
-                                isCheckedOut
+                                isClosed || isCheckedOut
                                   ? "neutral"
                                   : isCheckedIn
                                     ? isOnBreak
                                       ? "warning"
                                       : "success"
-                                    : "warning"
+                                    : isPendingTable
+                                      ? "warning"
+                                      : "info"
                               }
                             />
                           </div>
@@ -1132,19 +1541,31 @@ export function ReceptionDashboardView() {
                         ) : isCheckedIn ? (
                           <div className="space-y-0.5 text-xs">
                             <div className="flex items-center gap-1.5">
-                              <BookingPlayTimer booking={booking} />
+                              {booking.seatInAt ? (
+                                <BookingPlayTimer booking={booking} />
+                              ) : (
+                                <span className="rounded bg-[#FDF2F4] px-1.5 py-0.5 text-[10px] font-semibold text-[#A84D5F]">
+                                  Awaiting GR chips
+                                </span>
+                              )}
                             </div>
                             <p className="text-[11px] text-[#6B7280]">
                               {isOnBreak ? "Paused · " : "In "}
                               {formatClubTime(booking.checkedInAt)}
                             </p>
-                            {alloc && (
+                            {alloc ? (
                               <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#A84D5F]">
                                 <Coins className="h-3 w-3" />
-                                {alloc.tokensAllocated} chips · ₹
-                                {alloc.amountInr.toLocaleString("en-IN")}
+                                {alloc.tokensAllocated} chips · {alloc.amountInr.toLocaleString("en-IN")}
+                                {alloc.givenAt
+                                  ? ` · GR ${formatClubTime(alloc.givenAt)}`
+                                  : ""}
                               </span>
-                            )}
+                            ) : booking.seatInAt ? (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-700">
+                                Chips handed · Timer live
+                              </span>
+                            ) : null}
                           </div>
                         ) : (
                           <div className="space-y-0.5 text-xs">
@@ -1154,7 +1575,13 @@ export function ReceptionDashboardView() {
                                 minute: "2-digit",
                               })}
                             </p>
-                            <p className="text-[11px] text-[#6B7280]">Requested</p>
+                            <p className="text-[11px] text-[#6B7280]">
+                              {isCancelled
+                                ? "Cancelled"
+                                : isExpired
+                                  ? "Expired"
+                                  : "Booked"}
+                            </p>
                           </div>
                         )}
                       </td>
@@ -1163,7 +1590,11 @@ export function ReceptionDashboardView() {
                       {(canManageCheckIn || filter === "CHECKED_OUT") && (
                       <td className="px-4 py-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-1.5">
-                          {isCheckedOut ? (
+                          {isClosed ? (
+                            <span className="rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-semibold text-[#6B7280]">
+                              Closed
+                            </span>
+                          ) : isCheckedOut ? (
                             <button
                               type="button"
                               onClick={() => setHistoryMember(booking)}
@@ -1174,28 +1605,6 @@ export function ReceptionDashboardView() {
                             </button>
                           ) : isCheckedIn ? (
                             <>
-                              {!alloc && canManageCheckIn && (
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  className="border-[#F0B8C2] px-2.5 text-[#A84D5F]"
-                                  leftIcon={<Coins className="h-3.5 w-3.5" />}
-                                  onClick={() =>
-                                    setTokenModalBooking({
-                                      bookingId: booking.id,
-                                      playerName: booking.fullName,
-                                      tableLabel: booking.tableName,
-                                      zone: booking.zone,
-                                      chairs: booking.chairs,
-                                      checkedInAt:
-                                        booking.checkedInAt ||
-                                        new Date().toISOString(),
-                                    })
-                                  }
-                                >
-                                  Chips
-                                </Button>
-                              )}
                               {canManageCheckIn && (
                                 <>
                                   <Button
@@ -1261,7 +1670,7 @@ export function ReceptionDashboardView() {
                               isLoading={isBusy}
                               disabled={Boolean(actingId)}
                               leftIcon={<UserCheck className="h-3.5 w-3.5" />}
-                              onClick={() => void handleCheckIn(booking)}
+                              onClick={() => setVerifyCheckInTarget(booking)}
                             >
                               Check In
                             </Button>
@@ -1275,10 +1684,26 @@ export function ReceptionDashboardView() {
               </tbody>
             </table>
           </div>
+          <ReceptionPaginationBar
+            pagination={pagination}
+            pageSize={pageSize}
+            loading={tableLoading}
+            onPageChange={(next) => setPage(next)}
+            onPageSizeChange={(nextSize) => setPageSize(nextSize)}
+            label={
+              filter === "CHECK_IN"
+                ? "waiting check-in"
+                : filter === "CHECK_OUT"
+                  ? "inside club"
+                  : filter === "CHECKED_OUT"
+                    ? "departed visits"
+                    : "bookings"
+            }
+          />
         </div>
       )}
 
-      {/* Table Waiting List Queue */}
+      {/* Table Waiting List Queue (client-side paginated) */}
       {waitlist.length > 0 && (
         <Card className="border-[#F0B8C2] bg-white shadow-xs">
           <CardHeader className="border-b border-[#E5E7EB] bg-[#F8FAFC] py-3.5">
@@ -1291,7 +1716,7 @@ export function ReceptionDashboardView() {
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-2.5 p-4 sm:grid-cols-2 lg:grid-cols-3">
-            {waitlist.map((entry) => (
+            {pagedWaitlist.map((entry) => (
               <div
                 key={entry.id}
                 className="flex items-center justify-between gap-3 rounded-xl border border-[#F6D8DD] bg-[#F8FAFC] px-3.5 py-2.5"
@@ -1305,7 +1730,9 @@ export function ReceptionDashboardView() {
                       {entry.memberName}
                     </p>
                     <p className="truncate text-[11px] text-[#4B5563]">
-                      {entry.tableLabel} · {entry.zone}
+                      {entry.tableLabel}
+                      {entry.chairLabel ? ` · ${entry.chairLabel}` : " · Any Seat"} ·{" "}
+                      {entry.zone}
                       {entry.memberPhone ? ` · +91 ${entry.memberPhone}` : ""}
                     </p>
                   </div>
@@ -1338,6 +1765,24 @@ export function ReceptionDashboardView() {
               </div>
             ))}
           </CardContent>
+          {waitlist.length > waitlistPageSize && (
+            <ReceptionPaginationBar
+              pagination={{
+                page: safeWaitlistPage,
+                limit: waitlistPageSize,
+                total: waitlist.length,
+                totalPages: waitlistTotalPages,
+                hasNext: safeWaitlistPage < waitlistTotalPages,
+                hasPrev: safeWaitlistPage > 1,
+              }}
+              pageSize={waitlistPageSize}
+              loading={false}
+              onPageChange={(next) => setWaitlistPage(next)}
+              onPageSizeChange={() => undefined}
+              showPageSizeSelector={false}
+              label="waiting"
+            />
+          )}
         </Card>
       )}
 
@@ -1465,71 +1910,52 @@ export function ReceptionDashboardView() {
         </div>
       )}
 
-      {/* Check-Out Confirmation Modal */}
-      {checkOutTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Confirm guest check-out"
-        >
-          <div
-            className="fixed inset-0 bg-[#111827]/45 backdrop-blur-[2px]"
-            onClick={() => {
-              if (!actingId) setCheckOutTarget(null);
-            }}
-            aria-hidden="true"
-          />
-          <div className="relative z-10 w-full max-w-md overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-2xl">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-base font-semibold text-[#111827]">
-                  Check out {checkOutTarget.fullName}?
-                </h3>
-                <p className="mt-1 text-xs text-[#4B5563]">
-                  This will mark the visit completed and immediately reopen{" "}
-                  <span className="font-semibold text-[#111827]">
-                    {checkOutTarget.tableName}
-                    {checkOutTarget.chairs.length > 0
-                      ? ` (${checkOutTarget.chairs.join(", ")})`
-                      : ""}
-                  </span>{" "}
-                  for other guests.
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={Boolean(actingId)}
-                onClick={() => setCheckOutTarget(null)}
-                aria-label="Close check-out dialog"
-                className="rounded-lg p-1.5 text-[#4B5563] hover:bg-[#FDF2F4] hover:text-[#111827] cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="mt-5 flex items-center justify-end gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={Boolean(actingId)}
-                onClick={() => setCheckOutTarget(null)}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                isLoading={actingId === checkOutTarget.id}
-                disabled={Boolean(actingId)}
-                leftIcon={<LogOut className="h-3.5 w-3.5" />}
-                onClick={() => void handleCheckOut(checkOutTarget)}
-              >
-                Confirm Check-Out
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Verify Guest & Check-In Modal */}
+      <CheckInVerifyModal
+        booking={verifyCheckInTarget}
+        busy={Boolean(
+          verifyCheckInTarget && actingId === verifyCheckInTarget.id
+        )}
+        onClose={() => {
+          if (!actingId) setVerifyCheckInTarget(null);
+        }}
+        onConfirm={() => {
+          if (verifyCheckInTarget) {
+            void handleCheckIn(verifyCheckInTarget);
+          }
+        }}
+        onPreviewDoc={(guestName, doc) => {
+          const fullDoc = verifyCheckInTarget?.documents?.find(
+            (d) => d.field === doc.field
+          );
+          if (fullDoc) setDocPreview({ guestName, doc: fullDoc });
+        }}
+      />
+
+      {/* Check-Out Checklist & Authorization Modal */}
+      <CheckoutChecklistModal
+        booking={checkOutTarget}
+        nextWaiterName={
+          checkOutTarget
+            ? (waitlist.find(
+                (w) =>
+                  w.tableId === checkOutTarget.tableId &&
+                  (!w.chairLabel ||
+                    checkOutTarget.chairs.includes(w.chairLabel)) &&
+                  w.queuePosition === 1
+              )?.memberName ?? null)
+            : null
+        }
+        busy={Boolean(checkOutTarget && actingId === checkOutTarget.id)}
+        onClose={() => {
+          if (!actingId) setCheckOutTarget(null);
+        }}
+        onConfirm={(_bookingId, overrideReason) => {
+          if (checkOutTarget) {
+            void handleCheckOut(checkOutTarget, overrideReason);
+          }
+        }}
+      />
 
       {historyMember && (
         <MemberProfileDialog
@@ -1660,13 +2086,7 @@ export function ReceptionDashboardView() {
         </div>
       )}
 
-      <TokenAllocationModal
-        booking={tokenModalBooking}
-        onClose={() => setTokenModalBooking(null)}
-        onAllocated={async () => {
-          await Promise.all([loadBookings(), loadTokenAllocations()]);
-        }}
-      />
+      {/* Chip & amount allocation moved to GR Dashboard (/gr) with given-time picker */}
     </main>
   );
 }

@@ -81,14 +81,7 @@ export class MemberController {
           message: `${result.application.fullName} submitted KYC details for your review and approval.`,
           href: `/kyc/${request.user.id}`,
         },
-        {
-          recipientRole: "SUPER_ADMIN",
-          category: "KYC",
-          type: "KYC_SUBMITTED",
-          title: `KYC Submitted · ${result.application.fullName}`,
-          message: `${result.application.fullName} submitted KYC documents (awaiting Reception approval).`,
-          href: `/kyc/${request.user.id}`,
-        },
+        // Super Admin monitors KYC live on dashboard without notifications
       ]);
       return result;
     } finally {
@@ -155,11 +148,13 @@ export class MemberController {
     "SUPER_ADMIN",
     "ADMIN",
     "MANAGER",
+    "DEALER",
     "CHIP_RUNNER",
     "GAME_RUNNER",
     "CASHIER",
     "KITCHEN_STAFF",
-    "LEADERBOARD"
+    "LEADERBOARD",
+    "BOUNCER"
   )
   async getProfilePhoto(@Req() request: AuthRequest, @Param("userId") userId: string) {
     if (request.user.role === "PLAYER" && request.user.id !== userId) {
@@ -244,6 +239,199 @@ export class MemberController {
     }
 
     return { application: this.serializeKyc(application, initialPhotoUrl) };
+  }
+
+  @Get("session-summary")
+  @Roles("PLAYER")
+  async getSessionSummary(@Req() request: AuthRequest) {
+    await this.requireApproved(request.user.id);
+    const now = new Date();
+
+    const [activeBooking, lastCheckedOut, orders, balanceAccount, bonusAgg] = await Promise.all([
+      this.prisma.seatBooking.findFirst({
+        where: {
+          userId: request.user.id,
+          checkedOutAt: null,
+          chairs: { some: { activeKey: { not: null } } },
+        },
+        include: {
+          table: { select: { number: true, name: true, zone: true } },
+          chairs: { orderBy: { chairLabel: "asc" } },
+          breaks: { orderBy: { startedAt: "asc" } },
+          tokenAllocation: {
+            select: { amountInr: true, tokensAllocated: true, givenAt: true, createdAt: true },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+      this.prisma.seatBooking.findFirst({
+        where: {
+          userId: request.user.id,
+          checkedOutAt: { not: null },
+        },
+        include: {
+          table: { select: { number: true, name: true, zone: true } },
+          chairs: { orderBy: { chairLabel: "asc" } },
+          breaks: { orderBy: { startedAt: "asc" } },
+          tokenAllocation: {
+            select: { amountInr: true, tokensAllocated: true, givenAt: true, createdAt: true },
+          },
+        },
+        orderBy: { checkedOutAt: "desc" },
+      }),
+      this.prisma.memberOrder.findMany({
+        where: { userId: request.user.id },
+        orderBy: { createdAt: "desc" },
+        take: 30,
+      }),
+      this.prisma.playerBalanceAccount.findUnique({
+        where: { userId: request.user.id },
+        select: { balanceInr: true, totalCreditedInr: true },
+      }),
+      this.prisma.playerBonus.aggregate({
+        where: { userId: request.user.id },
+        _sum: { amountInr: true },
+      }),
+    ]);
+
+    const computeDuration = (
+      timerStartAt: Date | null,
+      endAt: Date,
+      breaks: { startedAt: Date; endedAt: Date | null }[]
+    ) => {
+      if (!timerStartAt) {
+        return {
+          activeSeconds: 0,
+          breakSeconds: 0,
+          onBreak: breaks.some((br) => !br.endedAt),
+        };
+      }
+      const startMs = timerStartAt.getTime();
+      const endMs = Math.max(startMs, endAt.getTime());
+      let breakMs = 0;
+      let onBreak = false;
+      for (const br of breaks) {
+        if (!br.endedAt) onBreak = true;
+        const bStart = Math.max(startMs, br.startedAt.getTime());
+        const bEnd = Math.min(endMs, (br.endedAt ?? endAt).getTime());
+        if (bEnd > bStart) breakMs += bEnd - bStart;
+      }
+      const totalMs = endMs - startMs;
+      return {
+        activeSeconds: Math.max(0, Math.floor((totalMs - breakMs) / 1000)),
+        breakSeconds: Math.max(0, Math.floor(breakMs / 1000)),
+        onBreak,
+      };
+    };
+
+    const serializeBooking = (
+      b: NonNullable<typeof activeBooking>,
+      endAt: Date
+    ) => {
+      // Timer starts strictly from seatInAt (when GR hands physical coins to member)
+      const dur = computeDuration(b.seatInAt, endAt, b.breaks);
+      const status = b.checkedOutAt
+        ? "CHECKED_OUT"
+        : b.seatInAt
+          ? dur.onBreak
+            ? "ON_BREAK"
+            : "PLAYING"
+          : b.checkedInAt
+            ? "WAITING_CHIPS"
+            : "BOOKED";
+      return {
+        bookingId: b.id,
+        bookingCode: b.id.slice(0, 8).toUpperCase(),
+        status,
+        zone: b.zone,
+        tableNumber: b.table.number,
+        tableName: b.table.name,
+        tableLabel: b.tableLabel,
+        chairs: b.chairs.map((c) => c.chairLabel),
+        bookedAt: b.createdAt.toISOString(),
+        checkedInAt: b.checkedInAt?.toISOString() ?? null,
+        seatInAt: b.seatInAt?.toISOString() ?? null,
+        checkedOutAt: b.checkedOutAt?.toISOString() ?? null,
+        onBreak: dur.onBreak,
+        activeSeconds: dur.activeSeconds,
+        breakSeconds: dur.breakSeconds,
+        tokenAllocation: b.tokenAllocation
+          ? {
+              amountInr: b.tokenAllocation.amountInr,
+              tokensAllocated: b.tokenAllocation.tokensAllocated,
+              givenAt: (b.tokenAllocation.givenAt ?? b.tokenAllocation.createdAt).toISOString(),
+              createdAt: b.tokenAllocation.createdAt.toISOString(),
+            }
+          : null,
+      };
+    };
+
+    const activeSince = activeBooking?.createdAt.getTime() ?? null;
+    const serializedOrders = orders.map((order) => {
+      const rawItems = Array.isArray(order.items) ? order.items : [];
+      const items = rawItems.map((it) => {
+        const obj = it as { item_name?: string; quantity?: number };
+        return {
+          name: obj.item_name ?? "Item",
+          quantity: typeof obj.quantity === "number" ? obj.quantity : 1,
+        };
+      });
+      return {
+        id: order.id,
+        ticketNumber: order.ticketNumber,
+        status: order.status,
+        tableLabel: order.tableLabel,
+        seatLabel: order.seatLabel,
+        note: order.note,
+        cancelReason: order.cancelReason ?? null,
+        prepDurationSeconds: order.prepDurationSeconds ?? null,
+        items,
+        createdAt: order.createdAt.toISOString(),
+        isCurrentSession: Boolean(
+          activeSince !== null && order.createdAt.getTime() >= activeSince
+        ),
+      };
+    });
+
+    const lastSession = lastCheckedOut
+      ? serializeBooking(
+          lastCheckedOut,
+          lastCheckedOut.checkedOutAt ?? lastCheckedOut.createdAt
+        )
+      : null;
+
+    const lastSessionOrders = lastCheckedOut
+      ? orders.filter(
+          (o) =>
+            o.createdAt.getTime() >= lastCheckedOut.createdAt.getTime() &&
+            (!lastCheckedOut.checkedOutAt ||
+              o.createdAt.getTime() <= lastCheckedOut.checkedOutAt.getTime() + 60_000)
+        )
+      : [];
+    const lastSessionItemsCount = lastSessionOrders.reduce((sum, o) => {
+      const list = Array.isArray(o.items) ? o.items : [];
+      let orderQty = 0;
+      for (const it of list) {
+        orderQty += Number((it as { quantity?: number } | null)?.quantity) || 1;
+      }
+      return sum + orderQty;
+    }, 0);
+
+    return {
+      serverNow: now.toISOString(),
+      balanceInr: balanceAccount?.balanceInr ?? 0,
+      totalBalanceCreditedInr: balanceAccount?.totalCreditedInr ?? 0,
+      totalBonusInr: bonusAgg._sum.amountInr ?? 0,
+      activeSession: activeBooking ? serializeBooking(activeBooking, now) : null,
+      lastCompletedSession: lastSession
+        ? {
+            ...lastSession,
+            ordersCount: lastSessionOrders.length,
+            itemsCount: lastSessionItemsCount,
+          }
+        : null,
+      orders: serializedOrders,
+    };
   }
 
   @Get("orders")

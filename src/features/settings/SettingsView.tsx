@@ -481,7 +481,7 @@ function SettingsTabsContent({
                 }
               />
               <Input
-                label="Minimum Buy-In (₹)"
+                label="Minimum Buy-In"
                 type="number"
                 value={String(tableForm.minBuyIn)}
                 onChange={(e) =>
@@ -492,7 +492,7 @@ function SettingsTabsContent({
                 }
               />
               <Input
-                label="Maximum Buy-In (₹)"
+                label="Maximum Buy-In"
                 type="number"
                 value={String(tableForm.maxBuyIn)}
                 onChange={(e) =>

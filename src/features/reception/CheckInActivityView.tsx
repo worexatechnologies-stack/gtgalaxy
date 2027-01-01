@@ -86,9 +86,15 @@ function formatIstTime(iso: string): string {
 
 function classifyLog(action: string): Exclude<LogFilter, "ALL"> {
   if (action === "CHECKED_IN") return "CHECKED_IN";
-  if (action === "CHECKED_OUT") return "CHECKED_OUT";
+  if (action === "CHECKED_OUT" || action === "CHECKED_OUT_OVERRIDE") return "CHECKED_OUT";
   if (action.startsWith("BOOKING_")) return "BOOKINGS";
-  if (action.startsWith("TOKEN_")) return "TOKENS";
+  if (
+    action.startsWith("TOKEN_") ||
+    action.startsWith("CHIP_REQUEST_") ||
+    action.startsWith("CHIP_ISSUE") ||
+    action.startsWith("CHIP_RETURN") ||
+    action.startsWith("CHIP_DEALER")
+  ) return "TOKENS";
   return "OTHER";
 }
 
@@ -103,9 +109,9 @@ export function activityVisualMeta(action: string) {
       timeClass: "text-emerald-700 bg-emerald-50 border-emerald-200",
     };
   }
-  if (action === "CHECKED_OUT") {
+  if (action === "CHECKED_OUT" || action === "CHECKED_OUT_OVERRIDE") {
     return {
-      label: "CHECKED OUT",
+      label: action === "CHECKED_OUT_OVERRIDE" ? "CHECKED OUT (OVERRIDE)" : "CHECKED OUT",
       icon: LogOut,
       iconClass: "border-orange-200 bg-orange-50 text-orange-700",
       badgeClass: "border-orange-200 bg-orange-50 text-orange-800",
@@ -123,7 +129,13 @@ export function activityVisualMeta(action: string) {
       timeClass: "text-blue-700 bg-blue-50 border-blue-200",
     };
   }
-  if (action.startsWith("TOKEN_")) {
+  if (
+    action.startsWith("TOKEN_") ||
+    action.startsWith("CHIP_REQUEST_") ||
+    action.startsWith("CHIP_ISSUE") ||
+    action.startsWith("CHIP_RETURN") ||
+    action.startsWith("CHIP_DEALER")
+  ) {
     return {
       label: action.replaceAll("_", " "),
       icon: Coins,

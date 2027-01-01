@@ -62,7 +62,7 @@ export class RolesGuard implements CanActivate {
 
 export function authUser(user: User) {
   const roleLabel: Record<User["role"], string> = {
-    SUPER_ADMIN: "Super Admin", ADMIN: "Administrator", MANAGER: "Manager", CASHIER: "Cashier", DEALER: "Cashier", RECEPTIONIST: "Receptionist", CHIP_RUNNER: "Chip Runner", GAME_RUNNER: "Game Runner (GR)", KITCHEN_STAFF: "Kitchen Staff", LEADERBOARD: "Leaderboard", PLAYER: "Member",
+    SUPER_ADMIN: "Super Admin", ADMIN: "Administrator", MANAGER: "Manager", CASHIER: "Cashier", DEALER: "Dealer", RECEPTIONIST: "Receptionist", CHIP_RUNNER: "Chip Runner", GAME_RUNNER: "Game Runner (GR)", KITCHEN_STAFF: "Kitchen Staff", LEADERBOARD: "Leaderboard", BOUNCER: "Bouncer", PLAYER: "Member",
   };
   const name = user.fullName || "Club Member";
   return {

@@ -27,6 +27,42 @@ function assertTokenUuid(value: string, label: string) {
   }
 }
 
+function parseGivenAt(raw: unknown): Date {
+  if (raw === undefined || raw === null || raw === "") {
+    return new Date();
+  }
+  if (typeof raw !== "string") {
+    throw new BadRequestException("Invalid chip given time.");
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) return new Date();
+  // Interpret naive YYYY-MM-DDTHH:mm(:ss) strings as Asia/Kolkata (+05:30)
+  const normalized =
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(trimmed)
+      ? `${trimmed.length === 16 ? `${trimmed}:00` : trimmed}+05:30`
+      : trimmed;
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new BadRequestException("Enter a valid date and time for when GR gave chips.");
+  }
+  const maxFutureMs = Date.now() + 10 * 60 * 1000;
+  if (parsed.getTime() > maxFutureMs) {
+    throw new BadRequestException("Chip given time cannot be in the future.");
+  }
+  return parsed;
+}
+
+function formatIstShort(date: Date): string {
+  return `${date.toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  })} IST`;
+}
+
 export const TOKEN_CONVERSION_RATE_INR = 100;
 const MAX_ALLOCATION_INR = 10_000_000;
 const MAX_TX_QUANTITY = 100_000;
@@ -57,17 +93,17 @@ function validateAmountAndTokens(rawAmount: unknown): {
   }
   if (amount < TOKEN_CONVERSION_RATE_INR) {
     throw new BadRequestException(
-      `Minimum allocation is ₹${TOKEN_CONVERSION_RATE_INR} (1 chip token).`
+      `Minimum allocation is ${TOKEN_CONVERSION_RATE_INR} (1 chip token).`
     );
   }
   if (amount > MAX_ALLOCATION_INR) {
     throw new BadRequestException(
-      `Maximum single allocation is ₹${MAX_ALLOCATION_INR.toLocaleString("en-IN")}.`
+      `Maximum single allocation is ${MAX_ALLOCATION_INR.toLocaleString("en-IN")}.`
     );
   }
   if (amount % TOKEN_CONVERSION_RATE_INR !== 0) {
     throw new BadRequestException(
-      `Amount must be a multiple of ₹${TOKEN_CONVERSION_RATE_INR} (₹${TOKEN_CONVERSION_RATE_INR} = 1 chip token).`
+      `Amount must be a multiple of ${TOKEN_CONVERSION_RATE_INR} (${TOKEN_CONVERSION_RATE_INR} = 1 chip token).`
     );
   }
   return {
@@ -183,7 +219,7 @@ export class TokensController {
   }
 
   @Get("config")
-  @Roles("PLAYER", "RECEPTIONIST", "CASHIER", "GAME_RUNNER", "SUPER_ADMIN")
+  @Roles("PLAYER", "RECEPTIONIST", "CASHIER", "DEALER", "GAME_RUNNER", "SUPER_ADMIN")
   getConfig() {
     return {
       conversionRateInr: TOKEN_CONVERSION_RATE_INR,
@@ -195,13 +231,14 @@ export class TokensController {
   }
 
   @Post("allocate")
-  @Roles("RECEPTIONIST")
+  @Roles("GAME_RUNNER")
   async allocateTokens(
     @Req() request: AuthRequest,
     @Body()
     body: {
       seatBookingId?: string;
       amountInr?: number | string;
+      givenAt?: string;
       paymentReference?: string;
       note?: string;
     }
@@ -210,7 +247,11 @@ export class TokensController {
     if (!seatBookingId) {
       throw new BadRequestException("Select a checked-in booking to allocate tokens.");
     }
+    assertTokenUuid(seatBookingId, "booking ID");
     const { amountInr, tokensAllocated } = validateAmountAndTokens(body.amountInr);
+    const givenAt = parseGivenAt(body.givenAt);
+    const givenAtIstLabel = formatIstShort(givenAt);
+    const grName = request.user.fullName || "Game Runner (GR)";
     const paymentReference =
       typeof body.paymentReference === "string"
         ? body.paymentReference.trim().slice(0, 80) || null
@@ -252,7 +293,7 @@ export class TokensController {
       });
       if (existingAlloc) {
         throw new ConflictException(
-          `Tokens are already allocated for this booking (₹${existingAlloc.amountInr.toLocaleString("en-IN")} / ${existingAlloc.tokensAllocated} tokens).`
+          `Tokens are already allocated for this booking (${existingAlloc.amountInr.toLocaleString("en-IN")} / ${existingAlloc.tokensAllocated} tokens).`
         );
       }
 
@@ -283,6 +324,7 @@ export class TokensController {
           tokensAllocated,
           paymentReference,
           note,
+          givenAt,
         },
       });
 
@@ -313,10 +355,10 @@ export class TokensController {
           type: "ALLOCATION",
           quantity: tokensAllocated,
           amountInr,
-          source: "RECEPTION",
+          source: "GAME_RUNNER",
           note:
             note ??
-            `Allocated ${tokensAllocated} chip tokens for ₹${amountInr.toLocaleString("en-IN")}`,
+            `GR (${grName}) gave ${tokensAllocated} chip tokens (${amountInr.toLocaleString("en-IN")}) at ${givenAtIstLabel}`,
         },
       });
 
@@ -325,9 +367,9 @@ export class TokensController {
           tableRequestId: booking.id,
           memberId: booking.userId,
           actorId: request.user.id,
-          actorName: request.user.fullName || "Receptionist",
+          actorName: grName,
           action: "TOKEN_ALLOCATED",
-          details: `Allocated ${tokensAllocated} tokens (₹${amountInr.toLocaleString("en-IN")}) on ${booking.tableLabel}${paymentReference ? ` · Ref: ${paymentReference}` : ""}`,
+          details: `GR gave ${tokensAllocated} tokens (${amountInr.toLocaleString("en-IN")}) on ${booking.tableLabel} at ${givenAtIstLabel}${paymentReference ? ` · Ref: ${paymentReference}` : ""}`,
         },
       });
 
@@ -343,6 +385,8 @@ export class TokensController {
           conversionRateInr: allocation.conversionRateInr,
           tokensAllocated: allocation.tokensAllocated,
           paymentReference: allocation.paymentReference,
+          givenAt: (allocation.givenAt ?? allocation.createdAt).toISOString(),
+          givenByName: grName,
           createdAt: allocation.createdAt.toISOString(),
         },
         balance: updatedBalance,
@@ -357,23 +401,39 @@ export class TokensController {
         category: "TOKENS",
         type: "TOKENS_ALLOCATED",
         title: "Chip Tokens Added",
-        message: `${result.allocation.tokensAllocated} chip tokens (₹${result.allocation.amountInr.toLocaleString("en-IN")}) added at Reception for ${result.allocation.tableLabel}.`,
+        message: `${result.allocation.tokensAllocated} chip tokens (${result.allocation.amountInr.toLocaleString("en-IN")}) given by GR (${grName}) at ${givenAtIstLabel} for ${result.allocation.tableLabel}.`,
         href: "/member-dashboard",
+      },
+      {
+        recipientRole: "RECEPTIONIST",
+        category: "TOKENS",
+        type: "TOKENS_ALLOCATED",
+        title: `GR Gave Chips · ${result.playerName}`,
+        message: `${result.allocation.tokensAllocated} chips (${result.allocation.amountInr.toLocaleString("en-IN")}) given by ${grName} at ${givenAtIstLabel}.`,
+        href: "/reception",
       },
       {
         recipientRole: "CASHIER",
         category: "TOKENS",
         type: "TOKENS_ALLOCATED",
         title: `New Chips · ${result.playerName}`,
-        message: `${result.allocation.tokensAllocated} chips (₹${result.allocation.amountInr.toLocaleString("en-IN")}) ready in wallet at ${result.allocation.tableLabel}.`,
+        message: `${result.allocation.tokensAllocated} chips (${result.allocation.amountInr.toLocaleString("en-IN")}) given by GR at ${givenAtIstLabel} · ${result.allocation.tableLabel}.`,
         href: "/cashier",
+      },
+      {
+        recipientRole: "DEALER",
+        category: "TOKENS",
+        type: "TOKENS_ALLOCATED",
+        title: `New Chips · ${result.playerName}`,
+        message: `${result.allocation.tokensAllocated} chips (${result.allocation.amountInr.toLocaleString("en-IN")}) given by GR at ${givenAtIstLabel} · ${result.allocation.tableLabel}.`,
+        href: "/dealer",
       },
       {
         recipientRole: "GAME_RUNNER",
         category: "TOKENS",
         type: "TOKENS_ALLOCATED",
-        title: `New Chips · ${result.playerName}`,
-        message: `${result.allocation.tokensAllocated} chips (₹${result.allocation.amountInr.toLocaleString("en-IN")}) ready in wallet at ${result.allocation.tableLabel}.`,
+        title: `Chips Recorded · ${result.playerName}`,
+        message: `${result.allocation.tokensAllocated} chips (${result.allocation.amountInr.toLocaleString("en-IN")}) recorded at ${givenAtIstLabel}.`,
         href: "/gr",
       },
     ]);
@@ -381,7 +441,7 @@ export class TokensController {
   }
 
   @Get("reception")
-  @Roles("RECEPTIONIST", "SUPER_ADMIN")
+  @Roles("RECEPTIONIST", "GAME_RUNNER", "SUPER_ADMIN")
   async getReceptionAllocations() {
     const allocations = await this.prisma.tokenAllocation.findMany({
       include: {
@@ -402,6 +462,8 @@ export class TokensController {
           tokensAllocated: a.tokensAllocated,
           conversionRateInr: a.conversionRateInr,
           receptionistName: a.receptionist.fullName,
+          givenByName: a.receptionist.fullName,
+          givenAt: (a.givenAt ?? a.createdAt).toISOString(),
           dealerName: a.dealer?.fullName ?? null,
           reconciledAt: a.reconciledAt?.toISOString() ?? null,
           paymentReference: a.paymentReference,
@@ -461,6 +523,8 @@ export class TokensController {
         conversionRateInr: a.conversionRateInr,
         tokensAllocated: a.tokensAllocated,
         receptionistName: a.receptionist.fullName,
+        givenByName: a.receptionist.fullName,
+        givenAt: (a.givenAt ?? a.createdAt).toISOString(),
         dealerName: a.dealer?.fullName ?? null,
         createdAt: a.createdAt.toISOString(),
       })),
@@ -469,13 +533,13 @@ export class TokensController {
   }
 
   @Get("floor")
-  @Roles("CASHIER", "GAME_RUNNER", "SUPER_ADMIN")
+  @Roles("CASHIER", "DEALER", "GAME_RUNNER", "MANAGER", "ADMIN", "SUPER_ADMIN")
   async getFloorTokens() {
     return this.loadFloorTokens();
   }
 
   @Get("dealer")
-  @Roles("CASHIER", "GAME_RUNNER", "SUPER_ADMIN")
+  @Roles("CASHIER", "DEALER", "GAME_RUNNER", "MANAGER", "ADMIN", "SUPER_ADMIN")
   async getDealerTokens() {
     return this.loadFloorTokens();
   }
@@ -540,6 +604,10 @@ export class TokensController {
       amountInr: b.tokenAllocation?.amountInr ?? 0,
       bookingAllocatedTokens: b.tokenAllocation?.tokensAllocated ?? 0,
       receptionistName: b.tokenAllocation?.receptionist.fullName ?? null,
+      givenByName: b.tokenAllocation?.receptionist.fullName ?? null,
+      givenAt: b.tokenAllocation
+        ? (b.tokenAllocation.givenAt ?? b.tokenAllocation.createdAt).toISOString()
+        : null,
       dealerName: b.tokenAllocation?.dealer?.fullName ?? null,
       allocatedTokens: b.user.tokenBalance?.totalAllocated ?? 0,
       availableTokens: b.user.tokenBalance?.availableTokens ?? 0,
@@ -605,7 +673,7 @@ export class TokensController {
   }
 
   @Post("floor/transaction")
-  @Roles("CASHIER", "GAME_RUNNER")
+  @Roles("CASHIER", "DEALER", "GAME_RUNNER")
   async recordFloorTransaction(
     @Req() request: AuthRequest,
     @Body()
@@ -623,7 +691,7 @@ export class TokensController {
   }
 
   @Post("dealer/transaction")
-  @Roles("CASHIER", "GAME_RUNNER")
+  @Roles("CASHIER", "DEALER", "GAME_RUNNER")
   async recordDealerTransaction(
     @Req() request: AuthRequest,
     @Body()
@@ -654,12 +722,18 @@ export class TokensController {
   ) {
     const type = (body.type ?? "").trim().toUpperCase();
     const isGameRunner = request.user.role === "GAME_RUNNER";
+    const isDealer = request.user.role === "DEALER";
     if (isGameRunner && !["MOVE_TO_TABLE", "CHIPS_RECEIVED", "TRANSFER"].includes(type)) {
       throw new ForbiddenException(
-        "Only Cashier can record chips used, cage returns, or reversals."
+        "Only Cashier or Dealer can record chips used. Cage returns and reversals are Cashier-only."
       );
     }
-    const actorFallbackName = isGameRunner ? "Game Runner" : "Cashier";
+    if (isDealer && !["MOVE_TO_TABLE", "CHIPS_RECEIVED", "CHIPS_USED", "TRANSFER"].includes(type)) {
+      throw new ForbiddenException(
+        "Only Cashier can record cage returns or reversals."
+      );
+    }
+    const actorFallbackName = isGameRunner ? "Game Runner" : isDealer ? "Dealer" : "Cashier";
     const note =
       typeof body.note === "string" ? body.note.trim().slice(0, 300) || null : null;
 
@@ -1113,7 +1187,7 @@ export class TokensController {
   }
 
   @Get("cashier")
-  @Roles("CASHIER", "GAME_RUNNER", "SUPER_ADMIN")
+  @Roles("CASHIER", "DEALER", "GAME_RUNNER", "MANAGER", "ADMIN", "SUPER_ADMIN")
   async getCashierMonitoring() {
     const { startUtc, endUtc } = getIndiaTodayRangeUtc();
 
@@ -1188,6 +1262,8 @@ export class TokensController {
       tableNumber: a.table.number,
       tableName: a.table.name,
       receptionistName: a.receptionist.fullName,
+      givenByName: a.receptionist.fullName,
+      givenAt: (a.givenAt ?? a.createdAt).toISOString(),
       dealerName: a.dealer?.fullName ?? null,
       paymentReference: a.paymentReference,
       reconciledAt: a.reconciledAt?.toISOString() ?? null,
@@ -1246,7 +1322,7 @@ export class TokensController {
           actorId: request.user.id,
           actorName: request.user.fullName || "Cashier",
           action: "TOKEN_RECONCILED",
-          details: `Reconciled ${existing.tokensAllocated} tokens (₹${existing.amountInr.toLocaleString("en-IN")})${paymentReference ? ` · Ref: ${paymentReference}` : ""}${note ? ` · ${note}` : ""}`,
+          details: `Reconciled ${existing.tokensAllocated} tokens (${existing.amountInr.toLocaleString("en-IN")})${paymentReference ? ` · Ref: ${paymentReference}` : ""}${note ? ` · ${note}` : ""}`,
         },
       });
       return row;

@@ -17,7 +17,9 @@ import {
 } from "@/components/ui";
 import { PaginationBar } from "@/features/players/PaginationBar";
 import {
+  formatPrepDuration,
   formatTicketNumber,
+  isCancellableOrderStatus,
   MemberOrder,
   nextOrderActionLabel,
   nextOrderFullActionLabel,
@@ -26,6 +28,8 @@ import {
   ORDER_STATUS_VARIANTS,
   parseTableParts,
 } from "./types";
+
+type BulkTargetStatus = "ACCEPTED" | "PREPARING" | "READY" | "SERVED" | "COMPLETED";
 
 interface KitchenOrdersTableProps {
   orders: MemberOrder[];
@@ -50,7 +54,7 @@ interface KitchenOrdersTableProps {
   onToggleSelect: (id: string) => void;
   onToggleSelectAllVisible: (checked: boolean) => void;
   onClearSelection: () => void;
-  onBulkAdvance: (targetStatus: "PREPARING" | "SERVED" | "COMPLETED") => void;
+  onBulkAdvance: (targetStatus: BulkTargetStatus) => void;
   onAdvanceOrder: (order: MemberOrder) => void;
   onSelectOrder: (order: MemberOrder) => void;
 }
@@ -126,15 +130,21 @@ export function KitchenOrdersTable({
   onAdvanceOrder,
   onSelectOrder,
 }: KitchenOrdersTableProps) {
-  const selectableVisible = orders.filter((o) => o.status !== "COMPLETED");
+  const selectableVisible = orders.filter((o) => isCancellableOrderStatus(o.status));
   const allVisibleSelected =
     selectableVisible.length > 0 &&
     selectableVisible.every((o) => selectedIds.includes(o.id));
 
   const selectedOrders = orders.filter((o) => selectedIds.includes(o.id));
   const selectedNewCount = selectedOrders.filter((o) => o.status === "NEW").length;
+  const selectedAcceptedCount = selectedOrders.filter(
+    (o) => o.status === "ACCEPTED"
+  ).length;
   const selectedPrepCount = selectedOrders.filter(
     (o) => o.status === "PREPARING"
+  ).length;
+  const selectedReadyCount = selectedOrders.filter(
+    (o) => o.status === "READY"
   ).length;
   const selectedServedCount = selectedOrders.filter(
     (o) => o.status === "SERVED"
@@ -210,13 +220,13 @@ export function KitchenOrdersTable({
     {
       key: "table",
       header: "Table / Seat",
-      width: "136px",
+      width: "152px",
       sortable: true,
       render: (row) => {
         const parts = parseTableParts(row.table_label);
         return (
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-1.5">
               <span className="rounded-md bg-[#FDF2F4] px-2 py-0.5 font-mono text-[11px] font-bold text-[#A84D5F] whitespace-nowrap">
                 {parts.code}
               </span>
@@ -226,8 +236,8 @@ export function KitchenOrdersTable({
                 </span>
               )}
             </div>
-            <p className="mt-0.5 truncate text-[11px] text-[#4B5563]">
-              {row.seat_label || parts.name || "Standard"}
+            <p className="truncate font-mono text-[11px] text-[#4B5563]">
+              Seat: <span className="font-semibold text-[#111827]">{row.seat_label || parts.name || "Standard"}</span>
             </p>
           </div>
         );
@@ -235,32 +245,35 @@ export function KitchenOrdersTable({
     },
     {
       key: "items",
-      header: "Items",
+      header: "Items & Notes",
       render: (row) => {
         const summary = summarizeItems(row);
         return (
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <p className="truncate text-sm font-medium text-[#111827]">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <p className="text-sm font-medium leading-snug text-[#111827]">
                 {summary.primary}
               </p>
               {summary.extraCount > 0 && (
                 <span className="shrink-0 rounded-full border border-[#E5E7EB] bg-[#F8FAFC] px-1.5 py-0.5 text-[10px] font-semibold text-[#4B5563]">
-                  +{summary.extraCount}
+                  +{summary.extraCount} more
                 </span>
               )}
-            </div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px]">
-              <span className="text-[#4B5563] tabular-nums">
-                {summary.totalQty} {summary.totalQty === 1 ? "unit" : "units"}
+              <span className="text-[11px] text-[#6B7280] tabular-nums">
+                ({summary.totalQty} {summary.totalQty === 1 ? "unit" : "units"})
               </span>
-              {row.note && (
-                <span className="inline-flex items-center gap-0.5 rounded bg-[#FDF2F4] px-1.5 py-0.5 text-[10px] font-semibold text-[#A84D5F]">
-                  <StickyNote className="h-2.5 w-2.5" />
-                  Note
-                </span>
-              )}
             </div>
+            {row.note && (
+              <div className="inline-flex max-w-full items-start gap-1 rounded-md border border-[#F6D8DD] bg-[#FDF2F4]/80 px-2 py-0.5 text-[11px] font-medium text-[#A84D5F]">
+                <StickyNote className="mt-0.5 h-3 w-3 shrink-0" />
+                <span className="break-words">{row.note}</span>
+              </div>
+            )}
+            {row.status === "CANCELLED" && row.cancel_reason && (
+              <div className="inline-flex max-w-full items-start gap-1 rounded-md border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-700">
+                <span className="break-words">Reason: {row.cancel_reason}</span>
+              </div>
+            )}
           </div>
         );
       },
@@ -279,20 +292,28 @@ export function KitchenOrdersTable({
     },
     {
       key: "createdAt",
-      header: isCompletedTab ? "Completed" : "Wait",
-      width: "84px",
+      header: isCompletedTab ? "Prep / Time" : "Wait / Prep",
+      width: "102px",
       sortable: true,
       render: (row) => {
-        if (row.status === "COMPLETED") {
-          const stamp = formatCompletedStamp(row.completed_at ?? row.created_at);
+        if (
+          row.status === "SERVED" ||
+          row.status === "COMPLETED" ||
+          row.status === "CANCELLED"
+        ) {
+          const stamp = formatCompletedStamp(
+            row.cancelled_at ?? row.served_at ?? row.completed_at ?? row.created_at
+          );
           if (typeof stamp === "string") return stamp;
           return (
             <div className="whitespace-nowrap">
-              <p className="font-mono text-xs font-medium text-[#111827] tabular-nums">
-                {stamp.time}
+              <p className="font-mono text-xs font-semibold text-[#A84D5F] tabular-nums">
+                {row.status === "CANCELLED"
+                  ? "Cancelled"
+                  : formatPrepDuration(row.prep_duration_seconds)}
               </p>
               <p className="font-mono text-[10px] text-[#6B7280] tabular-nums">
-                {stamp.day}
+                {stamp.time}
               </p>
             </div>
           );
@@ -301,26 +322,36 @@ export function KitchenOrdersTable({
         const mins = getAgeMinutes(row.created_at, nowMs);
         const urgent = mins >= 20;
         const warn = mins >= 10 && mins < 20;
+        const prepElapsed = row.preparing_at
+          ? Math.max(0, Math.floor((nowMs - new Date(row.preparing_at).getTime()) / 1000))
+          : null;
         return (
-          <span
-            className={`inline-flex items-center gap-1 whitespace-nowrap font-mono text-xs font-semibold tabular-nums ${
-              urgent
-                ? "text-[#A94452]"
-                : warn
-                  ? "text-[#A84D5F]"
-                  : "text-[#4B5563]"
-            }`}
-          >
-            {urgent && <AlertTriangle className="h-3 w-3 shrink-0" />}
-            {formatAgeLabel(row.created_at, nowMs)}
-          </span>
+          <div className="whitespace-nowrap">
+            <span
+              className={`inline-flex items-center gap-1 font-mono text-xs font-semibold tabular-nums ${
+                urgent
+                  ? "text-[#A94452]"
+                  : warn
+                    ? "text-[#A84D5F]"
+                    : "text-[#4B5563]"
+              }`}
+            >
+              {urgent && <AlertTriangle className="h-3 w-3 shrink-0" />}
+              {formatAgeLabel(row.created_at, nowMs)}
+            </span>
+            {prepElapsed !== null && row.status === "PREPARING" && (
+              <p className="font-mono text-[10px] text-amber-800">
+                Prep {formatPrepDuration(prepElapsed)}
+              </p>
+            )}
+          </div>
         );
       },
     },
     {
       key: "actions",
       header: "Action",
-      width: "102px",
+      width: "168px",
       align: "right",
       render: (row) => {
         const nextStatus = nextOrderStatus(row.status);
@@ -341,26 +372,42 @@ export function KitchenOrdersTable({
           );
         }
         return (
-          <Button
-            size="sm"
-            isLoading={updatingOrderId === row.id}
-            disabled={bulkUpdating}
-            title={nextOrderFullActionLabel(row.status) ?? label}
-            className={`min-w-[84px] ${actionButtonClass(row.status)}`}
-            rightIcon={
-              row.status === "SERVED" ? (
-                <Check className="h-3.5 w-3.5" />
-              ) : (
-                <ArrowRight className="h-3.5 w-3.5" />
-              )
-            }
-            onClick={(e) => {
-              e.stopPropagation();
-              onAdvanceOrder(row);
-            }}
-          >
-            {label}
-          </Button>
+          <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
+            {isCancellableOrderStatus(row.status) && (
+              <Button
+                variant="outline"
+                size="sm"
+                title="Cancel order"
+                className="border-red-200 px-2.5 text-red-700 hover:border-red-300 hover:bg-red-50"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectOrder(row);
+                }}
+              >
+                Cancel
+              </Button>
+            )}
+            <Button
+              size="sm"
+              isLoading={updatingOrderId === row.id}
+              disabled={bulkUpdating}
+              title={nextOrderFullActionLabel(row.status) ?? label}
+              className={`min-w-[82px] ${actionButtonClass(row.status)}`}
+              rightIcon={
+                row.status === "SERVED" ? (
+                  <Check className="h-3.5 w-3.5" />
+                ) : (
+                  <ArrowRight className="h-3.5 w-3.5" />
+                )
+              }
+              onClick={(e) => {
+                e.stopPropagation();
+                onAdvanceOrder(row);
+              }}
+            >
+              {label}
+            </Button>
+          </div>
         );
       },
     }
@@ -376,7 +423,9 @@ export function KitchenOrdersTable({
             <span className="ml-2 font-normal text-[#4B5563]">
               ({[
                 selectedNewCount > 0 ? `${selectedNewCount} New` : null,
+                selectedAcceptedCount > 0 ? `${selectedAcceptedCount} Accepted` : null,
                 selectedPrepCount > 0 ? `${selectedPrepCount} Preparing` : null,
+                selectedReadyCount > 0 ? `${selectedReadyCount} Ready` : null,
                 selectedServedCount > 0 ? `${selectedServedCount} Served` : null,
               ]
                 .filter(Boolean)
@@ -389,9 +438,19 @@ export function KitchenOrdersTable({
                 size="sm"
                 isLoading={bulkUpdating}
                 className={actionButtonClass("NEW")}
+                onClick={() => onBulkAdvance("ACCEPTED")}
+              >
+                Accept ({selectedNewCount})
+              </Button>
+            )}
+            {selectedAcceptedCount > 0 && (
+              <Button
+                size="sm"
+                isLoading={bulkUpdating}
+                className={actionButtonClass("ACCEPTED")}
                 onClick={() => onBulkAdvance("PREPARING")}
               >
-                Start ({selectedNewCount})
+                Prepare ({selectedAcceptedCount})
               </Button>
             )}
             {selectedPrepCount > 0 && (
@@ -399,9 +458,19 @@ export function KitchenOrdersTable({
                 size="sm"
                 isLoading={bulkUpdating}
                 className={actionButtonClass("PREPARING")}
+                onClick={() => onBulkAdvance("READY")}
+              >
+                Ready ({selectedPrepCount})
+              </Button>
+            )}
+            {selectedReadyCount > 0 && (
+              <Button
+                size="sm"
+                isLoading={bulkUpdating}
+                className={actionButtonClass("READY")}
                 onClick={() => onBulkAdvance("SERVED")}
               >
-                Serve ({selectedPrepCount})
+                Serve ({selectedReadyCount})
               </Button>
             )}
             {selectedServedCount > 0 && (

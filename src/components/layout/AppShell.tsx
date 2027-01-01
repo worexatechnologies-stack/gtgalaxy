@@ -4,7 +4,7 @@ import * as React from "react";
 import { usePathname } from "next/navigation";
 import { Eye } from "lucide-react";
 import { AuthGuard } from "@/features/auth";
-import { useLayoutStore } from "@/store";
+import { useAuthStore, useLayoutStore } from "@/store";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 
@@ -17,6 +17,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     (s) => s.setLeaderboardDisplayMode
   );
 
+  const sidebarCollapsed = useLayoutStore((s) => s.sidebarCollapsed);
+  const role = useAuthStore((s) => s.user?.role);
+  const hideSidebar = role === "DEALER" || role === "BOUNCER";
   const isLeaderboardPath = pathname === "/leaderboard";
   const hideChrome = isLeaderboardPath && leaderboardDisplayMode;
 
@@ -68,13 +71,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </main>
         </div>
       ) : (
-        <div className="flex min-h-screen w-full bg-background text-foreground">
-          <Sidebar />
+        <div className="min-h-screen w-full overflow-x-clip bg-background text-foreground">
+          {!hideSidebar && <Sidebar />}
 
-          <div className="flex min-w-0 flex-1 flex-col">
+          <div
+            className={`flex min-h-screen min-w-0 flex-1 flex-col transition-[padding-left] duration-200 ease-in-out ${
+              hideSidebar ? "" : sidebarCollapsed ? "lg:pl-[74px]" : "lg:pl-60"
+            }`}
+          >
             <Topbar />
 
-            <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
+            <main className="flex-1 min-w-0 px-4 pb-6 pt-5 sm:px-6 lg:px-8 lg:pt-20">
               <div className="mx-auto w-full max-w-[1440px]">{children}</div>
             </main>
           </div>

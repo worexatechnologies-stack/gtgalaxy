@@ -62,11 +62,19 @@ function configuredBootstrapStaff(): BootstrapStaff[] {
     },
     {
       email: (process.env.CASHIER_EMAIL || "gtgalaxy@cashier").trim().toLowerCase(),
-      password: process.env.CASHIER_PASSWORD || process.env.DEALER_PASSWORD,
+      password: process.env.CASHIER_PASSWORD,
       fullName: process.env.CASHIER_NAME?.trim() || "Club Cashier",
       role: "CASHIER",
       employeeId: "CSH-001",
       shift: "Cage & Table Chips",
+    },
+    {
+      email: (process.env.DEALER_EMAIL || "dealer@gtgalaxy.com").trim().toLowerCase(),
+      password: process.env.DEALER_PASSWORD,
+      fullName: process.env.DEALER_NAME?.trim() || "Club Dealer",
+      role: "DEALER",
+      employeeId: "DLR-001",
+      shift: "Table Games",
     },
     {
       email: (process.env.GAME_RUNNER_EMAIL || "gtgalaxy@gr").trim().toLowerCase(),

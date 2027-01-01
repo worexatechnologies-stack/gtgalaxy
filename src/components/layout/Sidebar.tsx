@@ -42,9 +42,10 @@ function SidebarContent({
   const [liveUnreadCount, setLiveUnreadCount] = React.useState(0);
   const useLiveUnread =
     user?.role === "CASHIER" ||
+    // user?.role === "DEALER" || // Dealer commented out
     user?.role === "GAME_RUNNER" ||
+    user?.role === "MANAGER" ||
     user?.role === "KITCHEN_STAFF" ||
-    user?.role === "SUPER_ADMIN" ||
     user?.role === "RECEPTIONIST";
 
   React.useEffect(() => {
@@ -80,6 +81,7 @@ function SidebarContent({
     if (!user) return [];
     const allowed = NAV_ITEMS.filter((item) => canAccessRoute(user.role, item.href));
     if (user.role === "SUPER_ADMIN") {
+      // Dealer commented out; Super Admin sees live Cashier & GR dashboards with zero notifications
       const primary = new Set([
         "/reception",
         "/reception/activity",
@@ -88,8 +90,14 @@ function SidebarContent({
         "/kyc",
         "/tables",
         "/gr",
+        "/dealer-rounds",
         "/cashier",
+        "/cashier/amount",
+        "/cashier/reference",
+        "/cashier/remarks",
+        "/cashier/balance",
         "/kitchen",
+        "/superadmin/sheet",
         "/employees",
         "/reports",
         "/settings",
@@ -107,12 +115,48 @@ function SidebarContent({
       ]);
       return allowed.filter((item) => primary.has(item.href));
     }
+    if (user.role === "DEALER") {
+      const primary = new Set(["/dealer/rounds"]);
+      return allowed.filter((item) => primary.has(item.href));
+    }
     if (user.role === "CASHIER") {
-      const primary = new Set(["/cashier", "/notifications"]);
+      const primary = new Set([
+        "/cashier",
+        "/cashier/requests",
+        "/cashier/issue",
+        "/cashier/returns",
+        "/cashier/amount",
+        "/cashier/reference",
+        "/cashier/bonus",
+        "/cashier/remarks",
+        "/cashier/balance",
+        "/chips",
+        "/notifications",
+      ]);
+      return allowed.filter((item) => primary.has(item.href));
+    }
+    if (user.role === "MANAGER") {
+      const primary = new Set([
+        "/cashier",
+        "/cashier/returns",
+        "/cashier/amount",
+        "/cashier/remarks",
+        "/cashier/balance",
+        "/gr/history",
+        "/chips",
+        "/notifications",
+      ]);
       return allowed.filter((item) => primary.has(item.href));
     }
     if (user.role === "GAME_RUNNER") {
-      const primary = new Set(["/gr", "/notifications"]);
+      const primary = new Set([
+        "/gr",
+        "/gr/handover",
+        "/gr/returns",
+        "/gr/history",
+        "/dealer-rounds",
+        "/notifications",
+      ]);
       return allowed.filter((item) => primary.has(item.href));
     }
     return allowed;
@@ -126,7 +170,7 @@ function SidebarContent({
       {/* Brand Header */}
       <div
         className={cn(
-          "flex h-13 shrink-0 items-center border-b border-[#E5E7EB] bg-white px-3.5",
+          "flex h-11 shrink-0 items-center border-b border-[#E5E7EB] bg-white px-3",
           collapsed ? "justify-center" : "justify-between"
         )}
       >
@@ -165,7 +209,7 @@ function SidebarContent({
       {/* Role-Filtered Navigation Sections — Compact no-scroll fit on every dashboard */}
       <nav
         aria-label="Main navigation"
-        className="flex-1 min-h-0 overflow-hidden px-2 py-1.5 space-y-1.5"
+        className="flex-1 min-h-0 overflow-hidden px-2 py-1 space-y-0.5"
       >
         {NAV_SECTIONS.map((section) => {
           const items = visibleItems.filter((item) => item.section === section);
@@ -206,7 +250,7 @@ function SidebarContent({
                       "group relative flex items-center rounded-lg text-[12px] font-medium leading-tight transition-colors duration-150",
                       collapsed
                         ? "justify-center px-2 py-2"
-                        : "gap-2.5 px-2.5 py-1.5",
+                        : "gap-2 px-2.5 py-1",
                       isActive
                         ? "bg-[#FDF2F4]/65 text-[#A84D5F] border border-[#F6D8DD] shadow-[0_3px_10px_-4px_rgba(15,23,42,0.10)]"
                         : "text-[#4B5563] border border-transparent hover:bg-[#FDF2F4]/35 hover:text-[#111827]"
@@ -310,10 +354,10 @@ export function Sidebar() {
 
   return (
     <>
-      {/* Desktop Sidebar — Fixed viewport height, zero sidebar scrolling */}
+      {/* Desktop Sidebar — Fixed to viewport, never scrolls with page */}
       <aside
         className={cn(
-          "no-print hidden lg:sticky lg:top-0 lg:flex lg:h-dvh lg:overflow-hidden lg:flex-col lg:shrink-0 border-r border-[#E5E7EB] transition-[width] duration-200 ease-in-out",
+          "no-print hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:h-dvh lg:overflow-hidden lg:flex-col lg:shrink-0 border-r border-[#E5E7EB] bg-white transition-[width] duration-200 ease-in-out",
           sidebarCollapsed ? "lg:w-[74px]" : "lg:w-60"
         )}
       >

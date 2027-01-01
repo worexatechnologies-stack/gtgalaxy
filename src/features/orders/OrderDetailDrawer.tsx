@@ -13,7 +13,9 @@ import {
 } from "lucide-react";
 import { Button, StatusBadge, ViewProfilePhotoButton } from "@/components/ui";
 import {
+  formatPrepDuration,
   formatTicketNumber,
+  isCancellableOrderStatus,
   MemberOrder,
   nextOrderFullActionLabel,
   nextOrderStatus,
@@ -28,6 +30,7 @@ interface OrderDetailDrawerProps {
   readOnly?: boolean;
   onClose: () => void;
   onAdvance: (order: MemberOrder) => void;
+  onCancel?: (order: MemberOrder, reason: string) => void;
 }
 
 function formatDateTime(iso?: string | null) {
@@ -48,7 +51,16 @@ export function OrderDetailDrawer({
   readOnly = false,
   onClose,
   onAdvance,
+  onCancel,
 }: OrderDetailDrawerProps) {
+  const [showCancelForm, setShowCancelForm] = React.useState(false);
+  const [cancelReason, setCancelReason] = React.useState("");
+
+  React.useEffect(() => {
+    setShowCancelForm(false);
+    setCancelReason("");
+  }, [order?.id]);
+
   React.useEffect(() => {
     if (!order) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -65,6 +77,18 @@ export function OrderDetailDrawer({
   const nextStatus = nextOrderStatus(order.status);
   const nextLabel = nextOrderFullActionLabel(order.status);
   const totalQty = order.items.reduce((sum, item) => sum + item.quantity, 0);
+  const canCancel = !readOnly && Boolean(onCancel) && isCancellableOrderStatus(order.status);
+
+  const stageRank: Record<MemberOrder["status"], number> = {
+    NEW: 0,
+    ACCEPTED: 1,
+    PREPARING: 2,
+    READY: 3,
+    SERVED: 4,
+    COMPLETED: 5,
+    CANCELLED: -1,
+  };
+  const rank = stageRank[order.status];
 
   const steps = [
     {
@@ -74,26 +98,46 @@ export function OrderDetailDrawer({
       done: true,
     },
     {
+      key: "ACCEPTED",
+      label: "Accepted",
+      timestamp: formatDateTime(order.accepted_at),
+      done: rank >= 1 || Boolean(order.accepted_at),
+    },
+    {
       key: "PREPARING",
       label: "Preparing",
       timestamp: formatDateTime(order.preparing_at),
-      done:
-        order.status === "PREPARING" ||
-        order.status === "SERVED" ||
-        order.status === "COMPLETED",
+      done: rank >= 2 || Boolean(order.preparing_at),
+    },
+    {
+      key: "READY",
+      label: "Ready",
+      timestamp: formatDateTime(order.ready_at),
+      done: rank >= 3 || Boolean(order.ready_at),
     },
     {
       key: "SERVED",
       label: "Served to Table",
       timestamp: formatDateTime(order.served_at),
-      done: order.status === "SERVED" || order.status === "COMPLETED",
+      done: rank >= 4 || Boolean(order.served_at),
     },
-    {
-      key: "COMPLETED",
-      label: "Completed",
-      timestamp: formatDateTime(order.completed_at),
-      done: order.status === "COMPLETED",
-    },
+    ...(order.status === "CANCELLED"
+      ? [
+          {
+            key: "CANCELLED",
+            label: "Cancelled",
+            timestamp: formatDateTime(order.cancelled_at),
+            done: true,
+          },
+        ]
+      : [
+          {
+            key: "COMPLETED",
+            label: "Completed",
+            timestamp: formatDateTime(order.completed_at),
+            done: rank >= 5,
+          },
+        ]),
   ];
 
   const actionTone =
@@ -224,6 +268,64 @@ export function OrderDetailDrawer({
             </ul>
           </div>
 
+          {/* Preparation Time & Cancel Reason */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-white px-4 py-2.5 text-xs">
+            <span className="font-semibold text-[#4B5563]">Preparation Time</span>
+            <span className="font-mono font-bold text-[#A84D5F]">
+              {formatPrepDuration(order.prep_duration_seconds)}
+            </span>
+          </div>
+
+          {order.status === "CANCELLED" && order.cancel_reason && (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-900">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-red-700">
+                Cancel Reason
+              </p>
+              <p className="mt-0.5 font-medium">{order.cancel_reason}</p>
+            </div>
+          )}
+
+          {/* Cancel Order Form (Kitchen Staff only) */}
+          {canCancel && showCancelForm && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                onCancel?.(order, cancelReason.trim());
+              }}
+              className="space-y-2 rounded-xl border border-red-200 bg-red-50/70 p-3.5"
+            >
+              <label className="text-[11px] font-bold text-red-900">
+                Cancel Reason (optional — sent to player)
+              </label>
+              <input
+                value={cancelReason}
+                maxLength={280}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder="e.g. Item out of stock / guest cancelled"
+                className="h-9 w-full rounded-lg border border-red-200 bg-white px-3 text-xs outline-none focus:border-red-500"
+              />
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setShowCancelForm(false)}
+                >
+                  Keep Order
+                </Button>
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="outline"
+                  isLoading={updating}
+                  className="border-red-400 bg-red-600 text-white hover:bg-red-700"
+                >
+                  Confirm Cancel
+                </Button>
+              </div>
+            </form>
+          )}
+
           {/* Lifecycle Timeline */}
           <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-4">
             <p className="mb-3 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#A84D5F]">
@@ -277,9 +379,21 @@ export function OrderDetailDrawer({
 
         {/* Sticky Footer CTA */}
         <div className="flex items-center justify-between gap-2.5 border-t border-[#E5E7EB] bg-[#F8FAFC] px-5 py-3.5">
-          <Button variant="outline" size="md" onClick={onClose}>
-            Close
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="md" onClick={onClose}>
+              Close
+            </Button>
+            {canCancel && !showCancelForm && (
+              <Button
+                variant="outline"
+                size="md"
+                className="border-red-300 text-red-700 hover:bg-red-50"
+                onClick={() => setShowCancelForm(true)}
+              >
+                Cancel
+              </Button>
+            )}
+          </div>
           {readOnly ? null : nextStatus && nextLabel ? (
             <Button
               size="md"
@@ -297,7 +411,11 @@ export function OrderDetailDrawer({
               {nextLabel}
             </Button>
           ) : (
-            <StatusBadge label="Completed" variant="success" size="md" />
+            <StatusBadge
+              label={ORDER_STATUS_LABELS[order.status]}
+              variant={ORDER_STATUS_VARIANTS[order.status]}
+              size="md"
+            />
           )}
         </div>
       </aside>

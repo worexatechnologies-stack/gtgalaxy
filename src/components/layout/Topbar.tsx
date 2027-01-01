@@ -1,10 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { usePathname, useRouter } from "next/navigation";
-import { EyeOff, LogOut, Menu, PanelLeft } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { LogOut, Menu, PanelLeft } from "lucide-react";
 import { toast } from "sonner";
 import { useAuthStore, useLayoutStore } from "@/store";
+import { ClubLogo } from "@/components/ui";
 import { Breadcrumbs } from "./Breadcrumbs";
 import { NotificationMenu } from "./NotificationMenu";
 import { UserMenu } from "./UserMenu";
@@ -15,20 +16,17 @@ function subscribeRealtime(callback: () => void) {
 }
 
 export function Topbar() {
-  const pathname = usePathname();
   const router = useRouter();
   const logout = useAuthStore((s) => s.logout);
+  const role = useAuthStore((s) => s.user?.role);
   const realtimeConnected = React.useSyncExternalStore(
     subscribeRealtime,
     () => Boolean(window.__pokerRealtimeConnected),
     () => false
   );
   const toggleSidebar = useLayoutStore((s) => s.toggleSidebar);
+  const sidebarCollapsed = useLayoutStore((s) => s.sidebarCollapsed);
   const setMobileSidebarOpen = useLayoutStore((s) => s.setMobileSidebarOpen);
-  const setLeaderboardDisplayMode = useLayoutStore(
-    (s) => s.setLeaderboardDisplayMode
-  );
-  const isLeaderboardPage = pathname === "/leaderboard";
 
   const handleQuickSignOut = async () => {
     const result = await logout();
@@ -40,26 +38,49 @@ export function Topbar() {
     router.replace("/login?tab=staff");
   };
 
-  return (
-    <header className="no-print sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-[#E5E7EB] bg-white/95 px-4 backdrop-blur-xs sm:px-6">
-      <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-        <button
-          type="button"
-          onClick={() => setMobileSidebarOpen(true)}
-          aria-label="Open navigation drawer"
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] text-[#A84D5F] transition-colors hover:bg-[#FDF2F4] hover:text-[#111827] lg:hidden cursor-pointer"
-        >
-          <Menu className="h-4.5 w-4.5" />
-        </button>
+  const hideSidebar = role === "DEALER" || role === "BOUNCER";
 
-        <button
-          type="button"
-          onClick={toggleSidebar}
-          aria-label="Toggle sidebar width"
-          className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] text-[#A84D5F] transition-colors hover:bg-[#FDF2F4] hover:text-[#111827] lg:inline-flex cursor-pointer"
-        >
-          <PanelLeft className="h-4 w-4" />
-        </button>
+  return (
+    <header
+      className={`no-print sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-[#E5E7EB] bg-white/95 px-4 backdrop-blur-xs transition-[left] duration-200 ease-in-out sm:px-6 lg:fixed lg:right-0 lg:top-0 ${
+        hideSidebar
+          ? "lg:left-0"
+          : sidebarCollapsed
+            ? "lg:left-[74px]"
+            : "lg:left-60"
+      }`}
+    >
+      <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+        {hideSidebar ? (
+          <div className="flex shrink-0 items-center gap-2 pr-1">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[#F0B8C2] bg-[#C9687A] text-white shadow-xs">
+              <ClubLogo iconClassName="h-4 w-4" alt="GT Galaxy" />
+            </span>
+            <span className="hidden text-sm font-semibold tracking-tight text-[#111827] sm:inline">
+              GT Galaxy
+            </span>
+          </div>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => setMobileSidebarOpen(true)}
+              aria-label="Open navigation drawer"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] text-[#A84D5F] transition-colors hover:bg-[#FDF2F4] hover:text-[#111827] lg:hidden cursor-pointer"
+            >
+              <Menu className="h-4.5 w-4.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              aria-label="Toggle sidebar width"
+              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] text-[#A84D5F] transition-colors hover:bg-[#FDF2F4] hover:text-[#111827] lg:inline-flex cursor-pointer"
+            >
+              <PanelLeft className="h-4 w-4" />
+            </button>
+          </>
+        )}
 
         <Breadcrumbs />
       </div>
@@ -83,20 +104,10 @@ export function Topbar() {
           {realtimeConnected ? "Live" : "Syncing"}
         </span>
 
-        {isLeaderboardPage && (
-          <button
-            type="button"
-            onClick={() => setLeaderboardDisplayMode(true)}
-            title="Hide header & sidebar for public TV display"
-            aria-label="Hide header for public display"
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#F0B8C2] bg-[#FDF2F4] px-2.5 text-xs font-semibold text-[#A84D5F] transition-colors hover:bg-[#C9687A] hover:text-white sm:px-3 cursor-pointer"
-          >
-            <EyeOff className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Hide Header</span>
-          </button>
+        {/* Hide notifications bell for Super Admin, Dealer & Bouncer (dedicated single-screen views) */}
+        {role !== "SUPER_ADMIN" && role !== "DEALER" && role !== "BOUNCER" && (
+          <NotificationMenu />
         )}
-
-        <NotificationMenu />
         <UserMenu />
 
         <button

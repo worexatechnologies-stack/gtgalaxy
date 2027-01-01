@@ -116,7 +116,14 @@ export interface MemberFoodOrderSummary {
   ticketNumber?: number;
   tableLabel: string;
   seatLabel: string | null;
-  status: "NEW" | "PREPARING" | "SERVED" | "COMPLETED";
+  status:
+    | "NEW"
+    | "ACCEPTED"
+    | "PREPARING"
+    | "READY"
+    | "SERVED"
+    | "COMPLETED"
+    | "CANCELLED";
   note: string | null;
   createdAt: string;
   items: Array<{ id?: string; item_name: string; quantity: number }>;

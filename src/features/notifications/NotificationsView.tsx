@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Search,
   Spade,
+  Trash2,
   Utensils,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -89,7 +90,12 @@ export function NotificationsView() {
   React.useEffect(() => {
     void loadNotifications(false);
     const timer = window.setInterval(() => void loadNotifications(false), 20_000);
-    return () => window.clearInterval(timer);
+    const onLocalSync = () => void loadNotifications(false);
+    window.addEventListener("gt-notifications-changed", onLocalSync);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("gt-notifications-changed", onLocalSync);
+    };
   }, [loadNotifications]);
 
   useRealtimeRefresh(
@@ -113,6 +119,7 @@ export function NotificationsView() {
     setUnreadCount((prev) => Math.max(0, prev - 1));
     try {
       await fetch(`/api/notifications/${id}/read`, { method: "POST" });
+      window.dispatchEvent(new Event("gt-notifications-changed"));
     } catch {
       void loadNotifications(false);
     }
@@ -124,8 +131,44 @@ export function NotificationsView() {
     try {
       await fetch("/api/notifications/read-all", { method: "POST" });
       toast.success("All notifications marked as read.");
+      window.dispatchEvent(new Event("gt-notifications-changed"));
     } catch {
       void loadNotifications(false);
+    }
+  };
+
+  const deleteNotification = async (id: string, wasUnread: boolean) => {
+    const prevItems = items;
+    const prevUnread = unreadCount;
+    setItems((prev) => prev.filter((n) => n.id !== id));
+    if (wasUnread) setUnreadCount((prev) => Math.max(0, prev - 1));
+    try {
+      const res = await fetch(`/api/notifications/${id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error("Delete failed");
+      toast.success("Notification deleted.");
+      window.dispatchEvent(new Event("gt-notifications-changed"));
+    } catch {
+      setItems(prevItems);
+      setUnreadCount(prevUnread);
+      toast.error("Could not delete notification.");
+    }
+  };
+
+  const clearAllNotifications = async () => {
+    if (items.length === 0) return;
+    const prevItems = items;
+    const prevUnread = unreadCount;
+    setItems([]);
+    setUnreadCount(0);
+    try {
+      const res = await fetch("/api/notifications", { method: "DELETE" });
+      if (!res.ok) throw new Error("Clear failed");
+      toast.success("All notifications cleared.");
+      window.dispatchEvent(new Event("gt-notifications-changed"));
+    } catch {
+      setItems(prevItems);
+      setUnreadCount(prevUnread);
+      toast.error("Could not clear notifications.");
     }
   };
 
@@ -160,6 +203,7 @@ export function NotificationsView() {
   }
 
   const isCashier = user?.role === "CASHIER";
+  const isDealer = user?.role === "DEALER";
   const isGameRunner = user?.role === "GAME_RUNNER";
 
   return (
@@ -169,12 +213,22 @@ export function NotificationsView() {
         description={
           isCashier
             ? "Live floor alerts for newly checked-in players and chip token allocations from Reception."
-            : isGameRunner
-              ? "Live floor alerts for checked-in players and chip movements across tables."
-              : "Live club notifications across orders, menu QR updates, check-ins, and chip tokens."
+            : isDealer
+              ? "Live table alerts for newly checked-in players and chip token allocations from Reception."
+              : isGameRunner
+                ? "Live floor alerts for checked-in players and chip movements across tables."
+                : "Live club notifications across orders, menu QR updates, check-ins, and chip tokens."
         }
         breadcrumbs={[
-          { label: isCashier ? "Cashier" : isGameRunner ? "Game Runner (GR)" : "Club Operations" },
+          {
+            label: isCashier
+              ? "Cashier"
+              : isDealer
+                ? "Dealer"
+                : isGameRunner
+                  ? "Game Runner (GR)"
+                  : "Club Operations",
+          },
           { label: "Notifications" },
         ]}
         badge={
@@ -202,6 +256,16 @@ export function NotificationsView() {
               onClick={() => void markAllRead()}
             >
               Mark All Read
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={items.length === 0}
+              leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+              className="border-red-200 text-red-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800"
+              onClick={() => void clearAllNotifications()}
+            >
+              Clear All
             </Button>
           </div>
         }
@@ -299,7 +363,7 @@ export function NotificationsView() {
           icon={<Bell className="h-5 w-5 text-[#A84D5F]" />}
           title="No notifications yet"
           description={
-            isCashier || isGameRunner
+            isCashier || isDealer || isGameRunner
               ? "When Reception checks in a player or adds chip tokens, live notifications appear here automatically."
               : "No notifications match your current filters."
           }
@@ -352,7 +416,7 @@ export function NotificationsView() {
                     </div>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-2 pl-12 sm:pl-0">
+                  <div className="flex shrink-0 flex-wrap items-center gap-2 pl-12 sm:flex-nowrap sm:pl-0">
                     {item.unread && (
                       <Button
                         variant="outline"
@@ -379,6 +443,16 @@ export function NotificationsView() {
                         </Button>
                       </Link>
                     )}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Delete notification: ${item.title}`}
+                      leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                      className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                      onClick={() => void deleteNotification(item.id, item.unread)}
+                    >
+                      Delete
+                    </Button>
                   </div>
                 </li>
               );

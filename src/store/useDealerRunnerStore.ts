@@ -301,7 +301,7 @@ export const useDealerRunnerStore = create<DealerRunnerState>()((set, get) => ({
           seatNumber: session.seatNumber,
           actionType: "TIP_RECORDED",
           tipAmount,
-          notes: notes?.trim() || `Dealer tip recorded (₹${tipAmount}).`,
+          notes: notes?.trim() || `Dealer tip recorded (${tipAmount}).`,
           timestamp,
           dealerName,
         };
@@ -353,7 +353,7 @@ export const useDealerRunnerStore = create<DealerRunnerState>()((set, get) => ({
           actionType: "SESSION_ENDED",
           notes:
             notes?.trim() ||
-            `Ended session (${session.handsPlayed} hands, ₹${session.tipsCollected} tips).`,
+            `Ended session (${session.handsPlayed} hands, ${session.tipsCollected} tips).`,
           timestamp,
           dealerName,
         };
@@ -463,7 +463,7 @@ export const useDealerRunnerStore = create<DealerRunnerState>()((set, get) => ({
           verifiedAt: timestamp,
           notes:
             notes?.trim() ||
-            `Independent count matched ${transaction.quantity} × ₹${transaction.denomination}.`,
+            `Independent count matched ${transaction.quantity} × ${transaction.denomination}.`,
         };
 
         set((state) => ({

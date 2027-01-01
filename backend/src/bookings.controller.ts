@@ -163,7 +163,7 @@ export class BookingsController {
     const [activeHolds, waitingEntries, myWaitingEntry] = await Promise.all([
       this.seatHolds.getActiveHolds(allChairIds),
       this.prisma.tableWaitlistEntry.groupBy({
-        by: ["tableId"],
+        by: ["tableId", "chairId"],
         where: { status: "WAITING" },
         _count: { _all: true },
       }),
@@ -172,13 +172,26 @@ export class BookingsController {
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       }),
     ]);
-    const waitlistCountMap = new Map(
-      waitingEntries.map((row) => [row.tableId, row._count._all])
-    );
+    const waitlistCountMap = new Map<string, number>();
+    const tableAnyWaitlistMap = new Map<string, number>();
+    const waitlistByChairMap = new Map<string, number>();
+    for (const row of waitingEntries) {
+      waitlistCountMap.set(
+        row.tableId,
+        (waitlistCountMap.get(row.tableId) ?? 0) + row._count._all
+      );
+      if (row.chairId) {
+        waitlistByChairMap.set(row.chairId, row._count._all);
+      } else {
+        tableAnyWaitlistMap.set(row.tableId, row._count._all);
+      }
+    }
     const myWaitlist = myWaitingEntry
       ? {
           id: myWaitingEntry.id,
           tableId: myWaitingEntry.tableId,
+          chairId: myWaitingEntry.chairId ?? null,
+          chairLabel: myWaitingEntry.chairLabel ?? null,
           tableLabel: myWaitingEntry.tableLabel,
           zone: myWaitingEntry.zone,
           createdAt: myWaitingEntry.createdAt.toISOString(),
@@ -198,6 +211,7 @@ export class BookingsController {
         ...t,
         seatPrice,
         waitlistCount: waitlistCountMap.get(t.id) ?? 0,
+        tableWaitlistCount: tableAnyWaitlistMap.get(t.id) ?? 0,
         chairs: t.chairs.map((c) => {
           totalSeats += 1;
           const hold = activeHolds.get(c.id);
@@ -225,6 +239,7 @@ export class BookingsController {
             label: c.label,
             status,
             price: seatPrice,
+            waitlistCount: waitlistByChairMap.get(c.id) ?? 0,
             holdExpiresAt:
               hold && status !== "BOOKED"
                 ? new Date(hold.expiresAtMs).toISOString()
@@ -786,21 +801,27 @@ export class BookingsController {
 
     const counters = new Map<string, number>();
     const totals = new Map<string, number>();
+    const scopeKey = (e: { tableId: string; chairId: string | null }) =>
+      `${e.tableId}::${e.chairId ?? "ANY"}`;
     for (const entry of entries) {
-      totals.set(entry.tableId, (totals.get(entry.tableId) ?? 0) + 1);
+      const key = scopeKey(entry);
+      totals.set(key, (totals.get(key) ?? 0) + 1);
     }
 
     return {
       entries: entries.map((entry) => {
-        const position = (counters.get(entry.tableId) ?? 0) + 1;
-        counters.set(entry.tableId, position);
+        const key = scopeKey(entry);
+        const position = (counters.get(key) ?? 0) + 1;
+        counters.set(key, position);
         return {
           id: entry.id,
           tableId: entry.tableId,
+          chairId: entry.chairId ?? null,
+          chairLabel: entry.chairLabel ?? null,
           tableLabel: entry.table.name || entry.tableLabel,
           zone: entry.table.zone || entry.zone,
           queuePosition: position,
-          totalWaiting: totals.get(entry.tableId) ?? position,
+          totalWaiting: totals.get(key) ?? position,
           memberId: entry.userId,
           memberName: entry.user.fullName || "Club Member",
           memberPhone: entry.user.phone ?? "",
@@ -816,9 +837,13 @@ export class BookingsController {
   @Roles("PLAYER")
   async joinWaitlist(
     @Req() request: AuthRequest,
-    @Body() body: { tableId?: string; memberId?: string }
+    @Body() body: { tableId?: string; chairId?: string; memberId?: string }
   ) {
     const tableId = typeof body?.tableId === "string" ? body.tableId.trim() : "";
+    const chairId =
+      typeof body?.chairId === "string" && body.chairId.trim()
+        ? body.chairId.trim()
+        : null;
     if (!tableId) {
       throw new BadRequestException("Select a table to join its waiting list.");
     }
@@ -903,28 +928,56 @@ export class BookingsController {
           where: { userId: targetUserId, status: "WAITING" },
         });
         if (existingWait) {
-          if (existingWait.tableId === tableId) {
+          if (
+            existingWait.tableId === tableId &&
+            (existingWait.chairId ?? null) === chairId
+          ) {
             const pos = await getWaitlistPosition(tx, existingWait);
             return { entry: existingWait, ...pos, alreadyWaiting: true };
           }
+          const existingDesc = existingWait.chairLabel
+            ? `${existingWait.tableLabel} (${existingWait.chairLabel})`
+            : existingWait.tableLabel;
           throw new ConflictException(
-            `You are already in the waiting list for ${existingWait.tableLabel}. Leave it first to join ${table.name}.`
+            `You are already in the waiting list for ${existingDesc}. Leave it first to switch queue.`
           );
         }
 
-        const validChairIds = table.chairs
-          .filter((c) => c.chairNumber <= table.seats)
-          .map((c) => c.id);
-        const occupiedCount = await tx.seatBookingChair.count({
-          where: {
-            chairId: { in: validChairIds },
-            activeKey: { not: null },
-          },
-        });
-        if (occupiedCount < validChairIds.length) {
-          throw new ConflictException(
-            `${table.name} still has open seats. Pick an available chair directly.`
+        let targetChairLabel: string | null = null;
+        if (chairId) {
+          const seat = table.chairs.find(
+            (c) => c.id === chairId && c.chairNumber <= table.seats
           );
+          if (!seat) {
+            throw new NotFoundException(
+              "Selected seat was not found on this table."
+            );
+          }
+          const seatOccupied = await tx.seatBookingChair.findFirst({
+            where: { chairId: seat.id, activeKey: { not: null } },
+            select: { id: true },
+          });
+          if (!seatOccupied) {
+            throw new ConflictException(
+              `${seat.label} on ${table.name} is open right now. Book it directly.`
+            );
+          }
+          targetChairLabel = seat.label;
+        } else {
+          const validChairIds = table.chairs
+            .filter((c) => c.chairNumber <= table.seats)
+            .map((c) => c.id);
+          const occupiedCount = await tx.seatBookingChair.count({
+            where: {
+              chairId: { in: validChairIds },
+              activeKey: { not: null },
+            },
+          });
+          if (occupiedCount < validChairIds.length) {
+            throw new ConflictException(
+              `${table.name} still has open seats. Pick an available chair directly.`
+            );
+          }
         }
 
         const created = await tx.tableWaitlistEntry.create({
@@ -932,6 +985,8 @@ export class BookingsController {
             id: randomUUID(),
             userId: targetUserId,
             tableId: table.id,
+            chairId,
+            chairLabel: targetChairLabel,
             zone: table.zone,
             tableLabel: table.name,
             status: "WAITING",
@@ -952,6 +1007,8 @@ export class BookingsController {
         entry: {
           id: result.entry.id,
           tableId: result.entry.tableId,
+          chairId: result.entry.chairId ?? null,
+          chairLabel: result.entry.chairLabel ?? null,
           tableLabel: result.entry.tableLabel,
           zone: result.entry.zone,
           queuePosition: result.queuePosition,

@@ -23,6 +23,7 @@ export type FloorChair = {
   label: string;
   status: ChairStatus;
   price?: number;
+  waitlistCount?: number;
   holdExpiresAt?: string | null;
   heldByMe?: boolean;
   bookedByMe?: boolean;
@@ -44,6 +45,7 @@ export type FloorTable = {
   active: boolean;
   seatPrice?: number;
   waitlistCount?: number;
+  tableWaitlistCount?: number;
   chairs: FloorChair[];
 };
 

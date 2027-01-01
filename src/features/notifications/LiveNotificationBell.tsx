@@ -8,6 +8,7 @@ import {
   ChefHat,
   Coins,
   Spade,
+  Trash2,
   Utensils,
   Volume2,
   VolumeX,
@@ -157,7 +158,12 @@ export function LiveNotificationBell({
   React.useEffect(() => {
     void fetchNotifications();
     const timer = window.setInterval(() => void fetchNotifications(), 30_000);
-    return () => window.clearInterval(timer);
+    const onLocalSync = () => void fetchNotifications();
+    window.addEventListener("gt-notifications-changed", onLocalSync);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("gt-notifications-changed", onLocalSync);
+    };
   }, [fetchNotifications]);
 
   useRealtimeRefresh(
@@ -200,6 +206,7 @@ export function LiveNotificationBell({
     setUnreadCount((prev) => Math.max(0, prev - 1));
     try {
       await fetch(`/api/notifications/${id}/read`, { method: "POST" });
+      window.dispatchEvent(new Event("gt-notifications-changed"));
     } catch {
       void fetchNotifications();
     }
@@ -210,8 +217,43 @@ export function LiveNotificationBell({
     setUnreadCount(0);
     try {
       await fetch("/api/notifications/read-all", { method: "POST" });
+      window.dispatchEvent(new Event("gt-notifications-changed"));
     } catch {
       void fetchNotifications();
+    }
+  };
+
+  const deleteNotification = async (id: string, wasUnread: boolean) => {
+    const prevItems = items;
+    const prevUnread = unreadCount;
+    setItems((prev) => prev.filter((n) => n.id !== id));
+    if (wasUnread) setUnreadCount((prev) => Math.max(0, prev - 1));
+    try {
+      const res = await fetch(`/api/notifications/${id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error("Delete failed");
+      window.dispatchEvent(new Event("gt-notifications-changed"));
+    } catch {
+      setItems(prevItems);
+      setUnreadCount(prevUnread);
+      toast.error("Could not delete notification.");
+    }
+  };
+
+  const clearAllNotifications = async () => {
+    if (items.length === 0) return;
+    const prevItems = items;
+    const prevUnread = unreadCount;
+    setItems([]);
+    setUnreadCount(0);
+    try {
+      const res = await fetch("/api/notifications", { method: "DELETE" });
+      if (!res.ok) throw new Error("Clear failed");
+      toast.success("Notifications cleared.");
+      window.dispatchEvent(new Event("gt-notifications-changed"));
+    } catch {
+      setItems(prevItems);
+      setUnreadCount(prevUnread);
+      toast.error("Could not clear notifications.");
     }
   };
 
@@ -328,16 +370,28 @@ export function LiveNotificationBell({
               </button>
             </div>
 
-            {unreadCount > 0 && (
-              <button
-                type="button"
-                onClick={() => void markAllRead()}
-                className="inline-flex items-center gap-1 font-semibold text-[#A84D5F] hover:text-[#C9687A] cursor-pointer"
-              >
-                <CheckCheck className="h-3.5 w-3.5" />
-                Read all
-              </button>
-            )}
+            <div className="flex shrink-0 items-center gap-2.5">
+              {unreadCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void markAllRead()}
+                  className="inline-flex items-center gap-1 font-semibold text-[#A84D5F] hover:text-[#C9687A] cursor-pointer"
+                >
+                  <CheckCheck className="h-3.5 w-3.5" />
+                  Read all
+                </button>
+              )}
+              {items.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void clearAllNotifications()}
+                  className="inline-flex items-center gap-1 font-semibold text-red-600 hover:text-red-700 cursor-pointer"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  Clear all
+                </button>
+              )}
+            </div>
           </div>
 
           {loading && items.length === 0 ? (
@@ -386,7 +440,7 @@ export function LiveNotificationBell({
                 );
 
                 return (
-                  <li key={item.id}>
+                  <li key={item.id} className="group flex items-stretch">
                     {item.href ? (
                       <Link
                         href={item.href}
@@ -395,7 +449,7 @@ export function LiveNotificationBell({
                           setOpen(false);
                         }}
                         className={cn(
-                          "block px-4 py-3 transition-colors hover:bg-[#FDF2F4]/55",
+                          "block min-w-0 flex-1 px-4 py-3 transition-colors hover:bg-[#FDF2F4]/55",
                           item.unread && "bg-[#FDF2F4]/25"
                         )}
                       >
@@ -408,13 +462,29 @@ export function LiveNotificationBell({
                           if (item.unread) void markRead(item.id);
                         }}
                         className={cn(
-                          "block w-full px-4 py-3 text-left transition-colors hover:bg-[#FDF2F4]/55 cursor-pointer",
+                          "block min-w-0 flex-1 px-4 py-3 text-left transition-colors hover:bg-[#FDF2F4]/55 cursor-pointer",
                           item.unread && "bg-[#FDF2F4]/25"
                         )}
                       >
                         {inner}
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        void deleteNotification(item.id, item.unread);
+                      }}
+                      title="Delete notification"
+                      aria-label={`Delete notification: ${item.title}`}
+                      className={cn(
+                        "flex w-10 shrink-0 items-center justify-center border-l border-[#E5E7EB]/60 text-[#9CA3AF] transition-colors hover:bg-red-50 hover:text-red-600 cursor-pointer",
+                        item.unread && "bg-[#FDF2F4]/25"
+                      )}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
                   </li>
                 );
               })}

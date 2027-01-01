@@ -18,6 +18,7 @@ enum UserRole {
   GAME_RUNNER
   KITCHEN_STAFF
   LEADERBOARD
+  BOUNCER
   PLAYER
 }
 
@@ -46,9 +47,12 @@ enum MenuCategory {
 
 enum OrderStatus {
   NEW
+  ACCEPTED
   PREPARING
+  READY
   SERVED
   COMPLETED
+  CANCELLED
 }
 
 enum WaitlistStatus {
@@ -113,6 +117,24 @@ model User {
   counterpartyTokenTx     TokenTransaction[]     @relation("CounterpartyTokenTransactions")
   notifications           Notification[]         @relation("UserNotifications")
   notificationReads       NotificationRead[]     @relation("UserNotificationReads")
+  chipRequests            ChipRequest[]          @relation("PlayerChipRequests")
+  createdChipRequests     ChipRequest[]          @relation("GrCreatedChipRequests")
+  verifiedChipRequests    ChipRequest[]          @relation("CashierVerifiedChipRequests")
+  cancelledChipRequests   ChipRequest[]          @relation("CancelledChipRequests")
+  playerChipIssues        ChipIssue[]            @relation("PlayerChipIssues")
+  issuedChipIssues        ChipIssue[]            @relation("CashierChipIssues")
+  dealerConfirmedIssues   ChipIssue[]            @relation("DealerConfirmedIssues")
+  playerChipReturns       ChipReturnRequest[]    @relation("PlayerChipReturns")
+  dealerChipReturns       ChipReturnRequest[]    @relation("DealerChipReturns")
+  reconciledChipReturns   ChipReturnRequest[]    @relation("CashierChipReturns")
+  supervisedChipReturns   ChipReturnRequest[]    @relation("SupervisorChipReturns")
+  grCollectedIssues       ChipIssue[]            @relation("GrCollectedIssues")
+  balanceAccount          PlayerBalanceAccount?
+  balanceTransactions     PlayerBalanceTransaction[] @relation("PlayerBalanceTransactions")
+  actedBalanceTx          PlayerBalanceTransaction[] @relation("ActorBalanceTransactions")
+  playerBonuses           PlayerBonus[]          @relation("PlayerBonuses")
+  issuedBonuses           PlayerBonus[]          @relation("IssuedPlayerBonuses")
+  dealerGameRounds        DealerGameRound[]      @relation("DealerGameRounds")
 }
 
 model OtpCode {
@@ -193,6 +215,10 @@ model ClubTable {
   tokenAllocations TokenAllocation[]
   tableTokenSessions TableTokenSession[]
   tokenTransactions TokenTransaction[]
+  chipRequests      ChipRequest[]
+  chipIssues        ChipIssue[]
+  chipReturns       ChipReturnRequest[]
+  dealerGameRounds  DealerGameRound[]
 }
 
 model TableChair {
@@ -219,6 +245,7 @@ model SeatBooking {
   createdAt       DateTime           @default(now())
   checkedInAt     DateTime?
   checkedInBy     String?            @db.Uuid
+  seatInAt        DateTime?
   checkedOutAt    DateTime?
   checkedOutBy    String?            @db.Uuid
   user            User               @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -230,10 +257,16 @@ model SeatBooking {
   tokenAllocation TokenAllocation?
   tableTokenSession TableTokenSession?
   tokenTransactions TokenTransaction[]
+  chipRequests      ChipRequest[]
+  chipIssues        ChipIssue[]
+  chipReturns       ChipReturnRequest[]
+  balanceTx         PlayerBalanceTransaction[]
+  bonuses           PlayerBonus[]
 
   @@index([userId, createdAt])
   @@index([tableId, status])
   @@index([checkedInAt])
+  @@index([seatInAt])
   @@index([checkedOutAt])
 }
 
@@ -254,6 +287,8 @@ model TableWaitlistEntry {
   id                 String         @id @default(uuid()) @db.Uuid
   userId             String         @db.Uuid
   tableId            String
+  chairId            String?
+  chairLabel         String?
   zone               ZoneType
   tableLabel         String
   status             WaitlistStatus @default(WAITING)
@@ -266,6 +301,7 @@ model TableWaitlistEntry {
   table              ClubTable      @relation(fields: [tableId], references: [id], onDelete: Restrict)
 
   @@index([tableId, status, createdAt])
+  @@index([tableId, chairId, status, createdAt])
   @@index([userId, status])
 }
 
@@ -358,13 +394,18 @@ model MemberOrder {
   total         Int
   status        OrderStatus @default(NEW)
   items         Json
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
-  updatedBy     String?     @db.Uuid
-  preparingAt   DateTime?
-  servedAt      DateTime?
-  completedAt   DateTime?
-  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+  updatedBy           String?     @db.Uuid
+  acceptedAt          DateTime?
+  preparingAt         DateTime?
+  readyAt             DateTime?
+  servedAt            DateTime?
+  completedAt         DateTime?
+  cancelledAt         DateTime?
+  cancelReason        String?
+  prepDurationSeconds Int?
+  user                User        @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
   @@index([status, createdAt])
@@ -408,6 +449,7 @@ model TokenAllocation {
   reconciledAt      DateTime?
   reconciledById    String?            @db.Uuid
   note              String?
+  givenAt           DateTime?
   createdAt         DateTime           @default(now())
   seatBooking       SeatBooking        @relation(fields: [seatBookingId], references: [id], onDelete: Restrict)
   user              User               @relation("PlayerTokenAllocations", fields: [userId], references: [id], onDelete: Cascade)
@@ -501,11 +543,13 @@ model NotificationRead {
   notificationId String       @db.Uuid
   userId         String       @db.Uuid
   readAt         DateTime     @default(now())
+  dismissedAt    DateTime?
   notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
   user           User         @relation("UserNotificationReads", fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([notificationId, userId])
   @@index([userId, readAt])
+  @@index([userId, dismissedAt])
 }
 
 model MenuSnapshot {
@@ -515,4 +559,329 @@ model MenuSnapshot {
   createdAt DateTime @default(now())
 
   @@index([createdAt])
+}
+
+enum ChipVaultTxType {
+  RESTOCK
+  ISSUE_TO_PLAYER
+  ALLOCATE_TO_DEALER
+  RETURN_FROM_PLAYER
+  RETURN_FROM_DEALER
+  MARK_DAMAGED
+  MARK_MISSING
+  RECOVER_MISSING
+  REQUEST_LOG
+}
+
+model ChipInventory {
+  denomination          Int      @id
+  colorName             String
+  label                 String
+  isBigCoin             Boolean  @default(false)
+  availableQty          Int      @default(0)
+  issuedToPlayersQty    Int      @default(0)
+  allocatedToDealersQty Int      @default(0)
+  returnedQty           Int      @default(0)
+  damagedQty            Int      @default(0)
+  missingQty            Int      @default(0)
+  updatedById           String?  @db.Uuid
+  updatedByName         String?
+  updatedAt             DateTime @updatedAt
+}
+
+model ChipVaultTransaction {
+  id            String          @id @default(uuid()) @db.Uuid
+  denomination  Int
+  type          ChipVaultTxType
+  quantity      Int
+  source        String?
+  totalValueInr Int
+  paymentStatus String          @default("NOT_APPLICABLE")
+  actorId       String?         @db.Uuid
+  actorName     String
+  actorRole     String
+  playerUserId  String?         @db.Uuid
+  playerName    String?
+  dealerUserId  String?         @db.Uuid
+  dealerName    String?
+  tableId       String?
+  tableLabel    String?
+  note          String?
+  createdAt     DateTime        @default(now())
+
+  @@index([denomination, createdAt])
+  @@index([type, createdAt])
+  @@index([createdAt])
+}
+
+model ChipVaultCompliance {
+  id                    String    @id @default("default")
+  cashRedemptionEnabled Boolean   @default(false)
+  refundsEnabled        Boolean   @default(false)
+  legalApprovalNote     String?
+  approvedAt            DateTime?
+  updatedById           String?   @db.Uuid
+  updatedByName         String?
+  updatedAt             DateTime  @updatedAt
+}
+
+enum ChipPaymentMethod {
+  CASH
+  UPI
+  BALANCE
+}
+
+enum ChipRequestStatus {
+  PENDING
+  PAYMENT_VERIFIED
+  PAYMENT_REJECTED
+  CANCELLED
+}
+
+model ChipRequest {
+  id                 String            @id @default(uuid()) @db.Uuid
+  requestCode        String            @unique
+  seatBookingId      String            @db.Uuid
+  userId             String            @db.Uuid
+  tableId            String
+  tableLabel         String
+  seatLabels         String[]          @default([])
+  roundNumber        Int               @default(1)
+  isExtraRequest     Boolean           @default(false)
+  requestedAmountInr Int
+  items              Json
+  totalChipValueInr  Int
+  totalChipCount     Int
+  paymentMethod      ChipPaymentMethod
+  paymentReference   String?
+  givenAt            DateTime?
+  note               String?
+  status             ChipRequestStatus @default(PENDING)
+  requestedById      String            @db.Uuid
+  requestedByName    String
+  verifiedById       String?           @db.Uuid
+  verifiedByName     String?
+  verifiedAt         DateTime?
+  cashierAcceptedAt  DateTime?
+  verificationNote   String?
+  isWithdrawal       Boolean           @default(false)
+  withdrawalRemark   String?
+  cancelledById      String?           @db.Uuid
+  cancelledByName    String?
+  cancelledAt        DateTime?
+  cancelReason       String?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  seatBooking        SeatBooking       @relation(fields: [seatBookingId], references: [id], onDelete: Restrict)
+  user               User              @relation("PlayerChipRequests", fields: [userId], references: [id], onDelete: Cascade)
+  table              ClubTable         @relation(fields: [tableId], references: [id], onDelete: Restrict)
+  requestedBy        User              @relation("GrCreatedChipRequests", fields: [requestedById], references: [id], onDelete: Restrict)
+  verifiedBy         User?             @relation("CashierVerifiedChipRequests", fields: [verifiedById], references: [id], onDelete: SetNull)
+  cancelledBy        User?             @relation("CancelledChipRequests", fields: [cancelledById], references: [id], onDelete: SetNull)
+  chipIssue          ChipIssue?
+
+  @@index([seatBookingId, createdAt])
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([isWithdrawal, createdAt])
+  @@index([createdAt])
+}
+
+enum ChipReturnStatus {
+  PENDING_COUNT
+  DISCREPANCY_HOLD
+  CLOSED
+  REJECTED
+}
+
+enum ChipReturnSettlement {
+  KEEP_BALANCE
+  CASH_PAYOUT
+}
+
+enum PlayerBalanceTxType {
+  LEFTOVER_CREDIT
+  BUYIN_DEBIT
+  REVERSAL
+}
+
+enum PlayerBonusType {
+  LOYALTY
+  REFERRAL
+  PROMO
+  MANUAL
+}
+
+model ChipIssue {
+  id                     String      @id @default(uuid()) @db.Uuid
+  issueCode              String      @unique
+  chipRequestId          String      @unique @db.Uuid
+  seatBookingId          String      @db.Uuid
+  userId                 String      @db.Uuid
+  tableId                String
+  tableLabel             String
+  seatLabels             String[]    @default([])
+  items                  Json
+  totalChipValueInr      Int
+  totalChipCount         Int
+  physicalCountConfirmed Boolean     @default(true)
+  issuedById             String      @db.Uuid
+  issuedByName           String
+  handedToGrByName       String?
+  note                   String?
+  grCollectedById        String?     @db.Uuid
+  grCollectedByName      String?
+  grHandedAt             DateTime?
+  grHandoverNote         String?
+  dealerConfirmedAt      DateTime?
+  dealerConfirmedById    String?     @db.Uuid
+  dealerConfirmedByName  String?
+  dealerReceivedItems    Json?
+  dealerConfirmNote      String?
+  dealerReceiptMismatch  Boolean     @default(false)
+  createdAt              DateTime    @default(now())
+  chipRequest            ChipRequest @relation(fields: [chipRequestId], references: [id], onDelete: Restrict)
+  seatBooking            SeatBooking @relation(fields: [seatBookingId], references: [id], onDelete: Restrict)
+  user                   User        @relation("PlayerChipIssues", fields: [userId], references: [id], onDelete: Cascade)
+  table                  ClubTable   @relation(fields: [tableId], references: [id], onDelete: Restrict)
+  issuedBy               User        @relation("CashierChipIssues", fields: [issuedById], references: [id], onDelete: Restrict)
+  grCollectedBy          User?       @relation("GrCollectedIssues", fields: [grCollectedById], references: [id], onDelete: SetNull)
+  dealerConfirmedBy      User?       @relation("DealerConfirmedIssues", fields: [dealerConfirmedById], references: [id], onDelete: SetNull)
+
+  @@index([seatBookingId, createdAt])
+  @@index([userId, createdAt])
+  @@index([grHandedAt])
+  @@index([dealerConfirmedAt])
+  @@index([createdAt])
+}
+
+model ChipReturnRequest {
+  id                       String                @id @default(uuid()) @db.Uuid
+  returnCode               String                @unique
+  seatBookingId            String                @db.Uuid
+  userId                   String                @db.Uuid
+  tableId                  String
+  tableLabel               String
+  seatLabels               String[]              @default([])
+  submittedByRole          String                @default("GAME_RUNNER")
+  dealerId                 String                @db.Uuid
+  dealerName               String
+  dealerItems              Json
+  dealerTotalInr           Int
+  dealerTotalCount         Int
+  dealerNote               String?
+  settlementChoice         ChipReturnSettlement?
+  payoutCompletedAt        DateTime?
+  payoutCompletedById      String?               @db.Uuid
+  payoutCompletedByName    String?
+  payoutReference          String?
+  issuedTotalInr           Int                   @default(0)
+  transferredInInr         Int                   @default(0)
+  transferredOutInr        Int                   @default(0)
+  expectedReturnInr        Int                   @default(0)
+  countedItems             Json?
+  countedTotalInr          Int?
+  countedTotalCount        Int?
+  discrepancyInr           Int?
+  hasDenomMismatch         Boolean               @default(false)
+  discrepancyNote          String?
+  eligibleAmountInr        Int                   @default(0)
+  cashRedemptionAuthorized Boolean               @default(false)
+  status                   ChipReturnStatus      @default(PENDING_COUNT)
+  reconciledById           String?               @db.Uuid
+  reconciledByName         String?
+  reconciledAt             DateTime?
+  supervisorApprovedById   String?               @db.Uuid
+  supervisorApprovedByName String?
+  supervisorApprovedAt     DateTime?
+  supervisorNote           String?
+  createdAt                DateTime              @default(now())
+  updatedAt                DateTime              @updatedAt
+  seatBooking              SeatBooking           @relation(fields: [seatBookingId], references: [id], onDelete: Restrict)
+  user                     User                  @relation("PlayerChipReturns", fields: [userId], references: [id], onDelete: Cascade)
+  table                    ClubTable             @relation(fields: [tableId], references: [id], onDelete: Restrict)
+  dealer                   User                  @relation("DealerChipReturns", fields: [dealerId], references: [id], onDelete: Restrict)
+  reconciledBy             User?                 @relation("CashierChipReturns", fields: [reconciledById], references: [id], onDelete: SetNull)
+  supervisorApprovedBy     User?                 @relation("SupervisorChipReturns", fields: [supervisorApprovedById], references: [id], onDelete: SetNull)
+  balanceTransactions      PlayerBalanceTransaction[]
+
+  @@index([seatBookingId, createdAt])
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([createdAt])
+}
+
+model PlayerBalanceAccount {
+  id               String   @id @default(uuid()) @db.Uuid
+  userId           String   @unique @db.Uuid
+  balanceInr       Int      @default(0)
+  totalCreditedInr Int      @default(0)
+  totalDebitedInr  Int      @default(0)
+  updatedAt        DateTime @updatedAt
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model PlayerBalanceTransaction {
+  id              String              @id @default(uuid()) @db.Uuid
+  userId          String              @db.Uuid
+  type            PlayerBalanceTxType
+  amountInr       Int
+  balanceAfterInr Int
+  chipReturnId    String?             @unique @db.Uuid
+  seatBookingId   String?             @db.Uuid
+  note            String?
+  actorId         String?             @db.Uuid
+  actorName       String
+  actorRole       String
+  createdAt       DateTime            @default(now())
+  user            User                @relation("PlayerBalanceTransactions", fields: [userId], references: [id], onDelete: Cascade)
+  chipReturn      ChipReturnRequest?  @relation(fields: [chipReturnId], references: [id], onDelete: SetNull)
+  seatBooking     SeatBooking?        @relation(fields: [seatBookingId], references: [id], onDelete: SetNull)
+  actor           User?               @relation("ActorBalanceTransactions", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+}
+
+model PlayerBonus {
+  id            String          @id @default(uuid()) @db.Uuid
+  userId        String          @db.Uuid
+  seatBookingId String?         @db.Uuid
+  amountInr     Int
+  bonusType     PlayerBonusType @default(MANUAL)
+  reason        String
+  tableLabel    String?
+  issuedById    String?         @db.Uuid
+  issuedByName  String
+  issuedByRole  String
+  createdAt     DateTime        @default(now())
+  user          User            @relation("PlayerBonuses", fields: [userId], references: [id], onDelete: Cascade)
+  seatBooking   SeatBooking?    @relation(fields: [seatBookingId], references: [id], onDelete: SetNull)
+  issuedBy      User?           @relation("IssuedPlayerBonuses", fields: [issuedById], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+}
+
+model DealerGameRound {
+  id           String     @id @default(uuid()) @db.Uuid
+  dealerId     String     @db.Uuid
+  dealerName   String
+  dealerCode   String
+  tableId      String?
+  tableLabel   String?
+  roundNumber  Int
+  dateKey      String
+  dayOfWeek    String
+  note         String?
+  playedAt     DateTime   @default(now())
+  isUndone     Boolean    @default(false)
+  undoneAt     DateTime?
+  undoneByName String?
+  dealer       User       @relation("DealerGameRounds", fields: [dealerId], references: [id], onDelete: Cascade)
+  table        ClubTable? @relation(fields: [tableId], references: [id], onDelete: SetNull)
+
+  @@index([dealerId, dateKey, playedAt])
+  @@index([dateKey, playedAt])
+  @@index([playedAt])
 }

@@ -8,13 +8,11 @@ import {
   Coffee,
   Coins,
   Grid2x2,
-  LogOut,
   RefreshCw,
   Search,
   Spade,
   UserCheck,
   Users,
-  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -26,10 +24,6 @@ import {
 import { useAuthStore } from "@/store";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { AttendanceLeaderboard } from "@/features/attendance/AttendanceLeaderboard";
-import {
-  TokenAllocationModal,
-  type AllocationBookingContext,
-} from "@/features/tokens/TokenAllocationModal";
 import type { TokenAllocationSummary } from "@/features/tokens/types";
 
 interface AdminOverview {
@@ -54,7 +48,15 @@ interface AdminBookingRow {
   tableName: string;
   tableLabel: string;
   chairs: string[];
-  bookingStatus: "PENDING_REVIEW" | "APPROVED";
+  bookingStatus: "PENDING_REVIEW" | "APPROVED" | "REJECTED";
+  bookingState?:
+    | "PENDING"
+    | "CONFIRMED"
+    | "PLAYING"
+    | "ON_BREAK"
+    | "CHECKED_OUT"
+    | "CANCELLED"
+    | "EXPIRED";
   checkedInAt: string | null;
   checkedOutAt?: string | null;
   checkInStatus: "PENDING" | "CHECKED_IN" | "ON_BREAK" | "CHECKED_OUT";
@@ -89,11 +91,6 @@ export function SuperAdminPageView() {
   const [checkInFilter, setCheckInFilter] =
     React.useState<CheckInFilter>("ALL");
   const [checkInSearch, setCheckInSearch] = React.useState("");
-  const [actingId, setActingId] = React.useState("");
-  const [checkOutTarget, setCheckOutTarget] =
-    React.useState<AdminBookingRow | null>(null);
-  const [tokenModalBooking, setTokenModalBooking] =
-    React.useState<AllocationBookingContext | null>(null);
 
   const loadStats = React.useCallback(async () => {
     const [overviewRes, receptionRes, tokensRes] = await Promise.all([
@@ -163,108 +160,15 @@ export function SuperAdminPageView() {
     }
   };
 
-  const handleCheckIn = async (row: AdminBookingRow) => {
-    setActingId(row.id);
-    try {
-      const res = await fetch(`/api/reception/bookings/${row.id}/check-in`, {
-        method: "POST",
-      });
-      const data = (await res.json()) as {
-        checkedInAt?: string;
-        error?: string;
-        message?: string;
-      };
-      if (!res.ok) {
-        throw new Error(data.message || data.error || "Check-in failed.");
-      }
-      await loadStats();
-      toast.success(`${row.fullName} checked in.`);
-      if (!tokenByBooking[row.id]) {
-        setTokenModalBooking({
-          bookingId: row.id,
-          playerName: row.fullName,
-          tableLabel: row.tableName || row.tableLabel,
-          zone: row.zone,
-          chairs: row.chairs,
-          checkedInAt: data.checkedInAt || new Date().toISOString(),
-        });
-      }
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Could not check in player."
-      );
-    } finally {
-      setActingId("");
-    }
-  };
-
-  const handleBreakToggle = async (row: AdminBookingRow, resume: boolean) => {
-    setActingId(row.id);
-    try {
-      const action = resume ? "end" : "start";
-      const res = await fetch(
-        `/api/reception/bookings/${row.id}/break/${action}`,
-        { method: "POST" }
-      );
-      const data = (await res.json()) as { error?: string; message?: string };
-      if (!res.ok) {
-        throw new Error(data.message || data.error || "Break update failed.");
-      }
-      await loadStats();
-      toast.success(
-        resume
-          ? `Play resumed for ${row.fullName}.`
-          : `Break started for ${row.fullName}.`
-      );
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Could not update break status."
-      );
-    } finally {
-      setActingId("");
-    }
-  };
-
-  const handleCheckOut = async (row: AdminBookingRow) => {
-    setActingId(row.id);
-    try {
-      const res = await fetch(`/api/reception/bookings/${row.id}/check-out`, {
-        method: "POST",
-      });
-      const data = (await res.json()) as {
-        releasedChairs?: string[];
-        promotedWaitlist?: Array<{
-          memberName: string;
-          chairLabel: string;
-          tableLabel: string;
-        }>;
-        error?: string;
-        message?: string;
-      };
-      if (!res.ok) {
-        throw new Error(data.message || data.error || "Check-out failed.");
-      }
-      setCheckOutTarget(null);
-      await loadStats();
-      const promoted = data.promotedWaitlist?.[0];
-      if (promoted) {
-        toast.success(
-          `Checked out ${row.fullName}. Queue #1 (${promoted.memberName}) moved into ${promoted.chairLabel}.`
-        );
-      } else {
-        toast.success(`Checked out ${row.fullName}.`);
-      }
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Could not check out player."
-      );
-    } finally {
-      setActingId("");
-    }
-  };
-
   const activeBookings = React.useMemo(
-    () => bookingRows.filter((b) => b.checkInStatus !== "CHECKED_OUT"),
+    () =>
+      bookingRows.filter(
+        (b) =>
+          b.checkInStatus !== "CHECKED_OUT" &&
+          b.bookingState !== "CANCELLED" &&
+          b.bookingState !== "EXPIRED" &&
+          b.bookingStatus !== "REJECTED"
+      ),
     [bookingRows]
   );
 
@@ -306,6 +210,20 @@ export function SuperAdminPageView() {
 
   const shortcuts = [
     {
+      href: "/superadmin/sheet",
+      title: "Player Excel Sheet (.xlsx)",
+      description:
+        "Live auto-updating workbook with Player ID, User UUID, total paid, chips taken per color, returns, balance, bonus & download.",
+      icon: Coins,
+    },
+    {
+      href: "/bouncer",
+      title: "Bouncer Door Gate",
+      description:
+        "Entrance security screen with player face photos, KYC badges, tables, seats & entry times.",
+      icon: UserCheck,
+    },
+    {
       href: "/reception",
       title: "Reception Check-In",
       description:
@@ -332,19 +250,63 @@ export function SuperAdminPageView() {
         "Track complimentary food & drink orders and upload dish photos.",
       icon: Coffee,
     },
+    /* Dealer paused/commented out — Super Admin monitors live GR & Cashier dashboards directly
     {
-      href: "/gr",
-      title: "Game Runner (GR)",
+      href: "/dealer",
+      title: "Dealer Dashboard",
       description:
-        "Monitor floor table assignments, active seat chip balances, and chip movements.",
+        "Monitor live table chip play, seated player balances, and chip movements.",
+      icon: Spade,
+    },
+    */
+    {
+      href: "/dealer-rounds",
+      title: "Dealer Rounds (Live Buzzer)",
+      description:
+        "See every dealer's game round count with exact day, date, seconds, table & gaps live.",
       icon: Spade,
     },
     {
-      href: "/cashier",
-      title: "Cashier & Chip Management",
+      href: "/gr",
+      title: "Live GR Dashboard",
       description:
-        "Monitor live table chip balances, player allocations, and payment reconciliation.",
+        "New chip requests, handover queue (timer start), and leftover returns.",
+      icon: UserCheck,
+    },
+    {
+      href: "/gr/handover",
+      title: "GR Handover Queue",
+      description:
+        "Live coins issued by Cashier waiting to be handed to members to start timers.",
+      icon: CheckCircle2,
+    },
+    {
+      href: "/cashier",
+      title: "Live Cashier Dashboard",
+      description:
+        "Monitor requests, issue to GR, leftover returns, Amount, Reference Sheet, Bonus, Remark & Balance.",
       icon: Coins,
+    },
+    {
+      href: "/cashier/amount",
+      title: "Amount (Buy-In Rounds)",
+      description:
+        "Every player's round-by-round buy-ins with seat, date, coin mix & timestamps.",
+      icon: Coins,
+    },
+    {
+      href: "/cashier/remarks",
+      title: "Withdrawal Remarks",
+      description:
+        "Mid-session cancellations with exact player photo, full profile & reason.",
+      icon: Spade,
+    },
+    {
+      href: "/cashier/reference",
+      title: "Daily Reference Sheet",
+      description:
+        "Complete daily reconciliation across Check-In, Seat-In, Buy-Ins, Leftovers & Balances.",
+      icon: Grid2x2,
     },
   ];
 
@@ -359,15 +321,24 @@ export function SuperAdminPageView() {
             Read-only overview of players, check-ins, tables, kitchen &amp; chips. Manage staff accounts in Employees.
           </p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          isLoading={refreshing}
-          leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-          onClick={() => void handleRefresh()}
-        >
-          Refresh
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/superadmin/sheet"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#C9687A] bg-[#C9687A] px-3 text-xs font-semibold text-white transition hover:bg-[#A84D5F]"
+          >
+            <Coins className="h-3.5 w-3.5" />
+            <span>Player Excel Sheet (.xlsx)</span>
+          </Link>
+          <Button
+            variant="outline"
+            size="sm"
+            isLoading={refreshing}
+            leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+            onClick={() => void handleRefresh()}
+          >
+            Refresh
+          </Button>
+        </div>
       </div>
 
       <section
@@ -507,7 +478,6 @@ export function SuperAdminPageView() {
                       row.checkInStatus === "CHECKED_IN" ||
                       row.checkInStatus === "ON_BREAK";
                     const isOnBreak = row.checkInStatus === "ON_BREAK";
-                    const isBusy = actingId === row.id;
                     const alloc = tokenByBooking[row.id];
 
                     return (
@@ -578,8 +548,7 @@ export function SuperAdminPageView() {
                               {alloc ? (
                                 <span className="inline-flex items-center gap-1 rounded-md border border-[#F0B8C2] bg-[#FDF2F4] px-2 py-0.5 text-[11px] font-semibold text-[#A84D5F] tabular-nums">
                                   <Coins className="h-3 w-3" />
-                                  {alloc.tokensAllocated} chips · ₹
-                                  {alloc.amountInr.toLocaleString("en-IN")}
+                                  {alloc.tokensAllocated} chips · {alloc.amountInr.toLocaleString("en-IN")}
                                 </span>
                               ) : (
                                 <span className="text-xs text-[#6B7280]">
@@ -633,79 +602,6 @@ export function SuperAdminPageView() {
         })}
       </section>
 
-      {/* Check-Out Confirmation Dialog */}
-      {checkOutTarget && (
-        <div
-          className="fixed inset-0 z-[75] flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Confirm player check-out"
-        >
-          <div
-            className="fixed inset-0 bg-[#111827]/50 backdrop-blur-[2px]"
-            onClick={actingId ? undefined : () => setCheckOutTarget(null)}
-            aria-hidden="true"
-          />
-          <div className="relative z-10 w-full max-w-sm overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-xl">
-            <div className="flex items-center justify-between border-b border-[#E5E7EB] bg-[#F8FAFC] px-5 py-3.5">
-              <h3 className="text-sm font-semibold text-[#111827]">
-                Confirm Check-Out
-              </h3>
-              <button
-                type="button"
-                onClick={() => setCheckOutTarget(null)}
-                className="rounded-lg p-1 text-[#6B7280] hover:bg-[#FDF2F4] cursor-pointer"
-                aria-label="Close"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="space-y-4 p-5">
-              <p className="text-xs leading-relaxed text-[#4B5563]">
-                Check out{" "}
-                <strong className="text-[#111827]">
-                  {checkOutTarget.fullName}
-                </strong>{" "}
-                from{" "}
-                <strong className="text-[#111827]">
-                  {checkOutTarget.tableName || checkOutTarget.tableLabel}
-                </strong>{" "}
-                ({checkOutTarget.chairs.join(", ")})? Their seat will be
-                released and Queue #1 (if waiting) will be promoted
-                automatically.
-              </p>
-              <div className="flex justify-end gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={Boolean(actingId)}
-                  onClick={() => setCheckOutTarget(null)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  isLoading={actingId === checkOutTarget.id}
-                  leftIcon={<LogOut className="h-3.5 w-3.5" />}
-                  onClick={() => void handleCheckOut(checkOutTarget)}
-                >
-                  Check Out
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <TokenAllocationModal
-        booking={tokenModalBooking}
-        onClose={() => setTokenModalBooking(null)}
-        onAllocated={() => {
-          setTokenModalBooking(null);
-          void loadStats();
-        }}
-      />
     </main>
   );
 }

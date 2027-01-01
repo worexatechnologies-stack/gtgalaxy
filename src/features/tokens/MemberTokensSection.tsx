@@ -5,6 +5,7 @@ import { ChevronDown, ChevronUp, History } from "lucide-react";
 import { Card, CardContent, StatusBadge } from "@/components/ui";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { CoinChipLegend, PokerChipIcon, type ChipTone } from "./ChipTokenVisual";
+import { MemberPhysicalChipsCard } from "./MemberPhysicalChipsCard";
 import {
   TOKEN_CONVERSION_RATE_INR,
   TOKEN_TX_META,
@@ -82,20 +83,20 @@ export function MemberTokensSection() {
   }> = [
     {
       title: "Total Chips",
-      subtitle: `₹${balance.totalAmountInr.toLocaleString("en-IN")} spent`,
+      subtitle: `${balance.totalAmountInr.toLocaleString("en-IN")} spent`,
       count: balance.totalAllocated,
       tone: "emerald",
     },
     {
       title: "Ready to Play",
-      subtitle: `Worth ₹${(balance.availableTokens * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}`,
+      subtitle: `Worth ${(balance.availableTokens * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}`,
       count: balance.availableTokens,
       tone: "green",
       highlight: true,
     },
     {
       title: "On Table",
-      subtitle: `Worth ₹${(balance.tokensAtTable * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}`,
+      subtitle: `Worth ${(balance.tokensAtTable * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}`,
       count: balance.tokensAtTable,
       tone: "gold",
     },
@@ -104,36 +105,46 @@ export function MemberTokensSection() {
       subtitle:
         balance.tokensReturned > 0
           ? `${balance.tokensReturned} returned`
-          : `Worth ₹${(balance.tokensUsed * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}`,
+          : `Worth ${(balance.tokensUsed * TOKEN_CONVERSION_RATE_INR).toLocaleString("en-IN")}`,
       count: balance.tokensUsed,
       tone: "slate",
     },
   ];
 
   return (
-    <Card className="w-full overflow-hidden rounded-2xl border-[#F6D8DD] bg-white shadow-[0_6px_22px_-10px_rgba(15,23,42,0.10)]">
+    <div className="space-y-4">
+      <MemberPhysicalChipsCard />
+      {hasAnyTokens && (
+      <Card className="w-full overflow-hidden rounded-2xl border-[#F6D8DD] bg-white shadow-[0_6px_22px_-10px_rgba(15,23,42,0.10)]">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#E5E7EB]/80 bg-[#C9687A] px-4 py-3 text-white sm:px-5 sm:py-3.5">
         <div className="flex min-w-0 items-center gap-2.5">
-          <PokerChipIcon tone="gold" label="₹100" size="sm" className="h-9 w-9 shrink-0" />
+          <PokerChipIcon tone="gold" label="100" size="sm" className="h-9 w-9 shrink-0" />
           <div className="min-w-0">
             <h2 className="font-serif text-base font-semibold leading-tight sm:text-lg">
               My Chip Tokens
             </h2>
             <p className="truncate text-[11px] text-white/85">
-              1 Token = ₹{TOKEN_CONVERSION_RATE_INR} · Live synced with Reception, Cashier &amp; GR
+              1 Token = {TOKEN_CONVERSION_RATE_INR} · Live synced with Reception, Cashier, Dealer &amp; GR
             </p>
           </div>
         </div>
 
         {latestAllocation ? (
           <span className="shrink-0 rounded-full bg-white/18 px-3 py-1 text-[11px] font-semibold text-white tabular-nums">
-            Last added: {latestAllocation.tokensAllocated} chips (₹
-            {latestAllocation.amountInr.toLocaleString("en-IN")})
+            Last added: {latestAllocation.tokensAllocated} chips ({latestAllocation.amountInr.toLocaleString("en-IN")})
+            {latestAllocation.givenAt
+              ? ` · GR ${new Date(latestAllocation.givenAt).toLocaleTimeString("en-IN", {
+                  timeZone: "Asia/Kolkata",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  hour12: true,
+                })}`
+              : ""}
           </span>
         ) : (
           <span className="shrink-0 rounded-full bg-white/18 px-3 py-1 text-[11px] font-semibold text-white/95 tabular-nums">
-            ₹10,000 = 100 Chips
+            10,000 = 100 Chips
           </span>
         )}
       </div>
@@ -216,11 +227,11 @@ export function MemberTokensSection() {
           </div>
         ) : (
           <div className="rounded-xl border border-dashed border-[#F6D8DD] bg-[#F8FAFC] px-4 py-3 text-center text-xs text-[#4B5563]">
-            Reception adds your chip tokens right after check-in (example: ₹10,000 = 100 chips).
+            GR adds your chip tokens after check-in and records the exact time (example: 10,000 = 100 chips).
           </div>
         )}
 
-        {/* Official Club Coin Colors & Prices (Purple ₹25,000 Big Coin) */}
+        {/* Official Club Coin Colors & Prices (Purple 25,000 Big Coin) */}
         <CoinChipLegend compact />
 
         {/* Expandable Plain-English History */}
@@ -296,7 +307,6 @@ export function MemberTokensSection() {
                         {tx.quantity} chips
                       </p>
                       <p className="text-[10px] text-[#4B5563] tabular-nums">
-                        ₹
                         {(
                           tx.amountInr || tx.quantity * TOKEN_CONVERSION_RATE_INR
                         ).toLocaleString("en-IN")}
@@ -310,5 +320,7 @@ export function MemberTokensSection() {
         )}
       </CardContent>
     </Card>
+      )}
+    </div>
   );
 }

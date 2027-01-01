@@ -21,7 +21,9 @@ export function NotificationMenu() {
     user?.role === "KITCHEN_STAFF" ||
     user?.role === "SUPER_ADMIN" ||
     user?.role === "CASHIER" ||
+    user?.role === "DEALER" ||
     user?.role === "GAME_RUNNER" ||
+    user?.role === "MANAGER" ||
     user?.role === "RECEPTIONIST";
 
   const unreadCount = notifications.filter((n) => n.unread).length;

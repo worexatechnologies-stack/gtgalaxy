@@ -10,6 +10,7 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  Spade,
   Trophy,
   Trash2,
   UserCheck,
@@ -42,11 +43,14 @@ const STAFF_ROLE_LABELS: Record<
   { label: string; variant: "gold" | "success" | "neutral" | "info" }
 > = {
   SUPER_ADMIN: { label: "Super Admin", variant: "gold" },
+  MANAGER: { label: "Manager", variant: "gold" },
   RECEPTIONIST: { label: "Reception", variant: "success" },
   KITCHEN_STAFF: { label: "Kitchen Staff", variant: "neutral" },
   CASHIER: { label: "Cashier", variant: "success" },
+  DEALER: { label: "Dealer", variant: "gold" },
   GAME_RUNNER: { label: "Game Runner (GR)", variant: "info" },
   LEADERBOARD: { label: "Leaderboard", variant: "info" },
+  BOUNCER: { label: "Bouncer", variant: "neutral" },
 };
 
 export function EmployeesView() {
@@ -63,8 +67,11 @@ export function EmployeesView() {
     | "RECEPTIONIST"
     | "KITCHEN_STAFF"
     | "CASHIER"
+    | "DEALER"
     | "GAME_RUNNER"
+    | "MANAGER"
     | "LEADERBOARD"
+    | "BOUNCER"
     | "SUPER_ADMIN"
   >("ALL");
 
@@ -153,15 +160,21 @@ export function EmployeesView() {
     const reception = staff.filter((s) => s.role === "RECEPTIONIST").length;
     const kitchen = staff.filter((s) => s.role === "KITCHEN_STAFF").length;
     const cashier = staff.filter((s) => s.role === "CASHIER").length;
+    const dealer = staff.filter((s) => s.role === "DEALER").length;
     const gameRunner = staff.filter((s) => s.role === "GAME_RUNNER").length;
+    const manager = staff.filter((s) => s.role === "MANAGER").length;
     const leaderboard = staff.filter((s) => s.role === "LEADERBOARD").length;
+    const bouncer = staff.filter((s) => s.role === "BOUNCER").length;
     return {
       total: staff.length,
       reception,
       kitchen,
       cashier,
+      dealer,
       gameRunner,
+      manager,
       leaderboard,
+      bouncer,
     };
   }, [staff]);
 
@@ -285,7 +298,7 @@ export function EmployeesView() {
     return (
       <LoadingState
         title="Loading Staff Accounts"
-        description="Fetching Reception, Kitchen, Cashier, Game Runner (GR), and Leaderboard logins from PostgreSQL..."
+        description="Fetching Reception, Kitchen, Cashier, Dealer, Game Runner (GR), and Leaderboard logins from PostgreSQL..."
       />
     );
   }
@@ -294,10 +307,10 @@ export function EmployeesView() {
     <div className="space-y-6 pb-8">
       <PageHeader
         title="Staff Accounts"
-        description="Create, update, reset passwords, and remove login emails for Reception, Kitchen, Cashier, Game Runner (GR), and Leaderboard accounts."
+        description="Create, update, reset passwords, and remove login emails for Reception, Kitchen, Cashier, Dealer, Game Runner (GR), and Leaderboard accounts."
         badge={
           <StatusBadge
-            label={`${stats.reception + stats.kitchen + stats.cashier + stats.gameRunner + stats.leaderboard} Managed Logins`}
+            label={`${stats.reception + stats.kitchen + stats.cashier + stats.dealer + stats.gameRunner + stats.manager + stats.leaderboard + stats.bouncer} Managed Logins`}
             variant="gold"
           />
         }
@@ -327,7 +340,7 @@ export function EmployeesView() {
         }
       />
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7">
         <SummaryCard
           title="Total Staff Logins"
           value={stats.total}
@@ -353,6 +366,13 @@ export function EmployeesView() {
           value={stats.cashier}
           subtitle="Chips & reconcile"
           icon={<Coins className="h-4 w-4" />}
+          accent="gold"
+        />
+        <SummaryCard
+          title="Dealer"
+          value={stats.dealer}
+          subtitle="Table chip play"
+          icon={<Spade className="h-4 w-4" />}
           accent="gold"
         />
         <SummaryCard
@@ -396,8 +416,10 @@ export function EmployeesView() {
                     | "RECEPTIONIST"
                     | "KITCHEN_STAFF"
                     | "CASHIER"
+                    | "DEALER"
                     | "GAME_RUNNER"
                     | "LEADERBOARD"
+                    | "BOUNCER"
                     | "SUPER_ADMIN"
                 )
               }
@@ -407,7 +429,10 @@ export function EmployeesView() {
                 { value: "RECEPTIONIST", label: "Reception" },
                 { value: "KITCHEN_STAFF", label: "Kitchen Staff" },
                 { value: "CASHIER", label: "Cashier" },
+                { value: "DEALER", label: "Dealer" },
                 { value: "GAME_RUNNER", label: "Game Runner (GR)" },
+                { value: "MANAGER", label: "Manager (Supervisor)" },
+                { value: "BOUNCER", label: "Bouncer (Door Security)" },
                 { value: "LEADERBOARD", label: "Leaderboard" },
                 { value: "SUPER_ADMIN", label: "Super Admin" },
               ]}

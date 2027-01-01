@@ -28,6 +28,8 @@ export interface TokenAllocationSummary {
   conversionRateInr: number;
   tokensAllocated: number;
   receptionistName: string;
+  givenByName?: string | null;
+  givenAt?: string | null;
   dealerName: string | null;
   reconciledAt?: string | null;
   paymentReference?: string | null;
@@ -76,6 +78,8 @@ export interface DealerPlayerTokenRow {
   amountInr: number;
   bookingAllocatedTokens: number;
   receptionistName: string | null;
+  givenByName?: string | null;
+  givenAt?: string | null;
   dealerName: string | null;
   allocatedTokens: number;
   availableTokens: number;
@@ -120,6 +124,8 @@ export interface CashierTokenRecord {
   tableNumber: string;
   tableName: string;
   receptionistName: string;
+  givenByName?: string | null;
+  givenAt?: string | null;
   dealerName: string | null;
   paymentReference: string | null;
   reconciledAt: string | null;

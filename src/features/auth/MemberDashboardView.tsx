@@ -20,6 +20,7 @@ import {
   Spade,
   UserRound,
   Utensils,
+  Wallet,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -27,6 +28,11 @@ import { Button, ClubLogo, LoadingState } from "@/components/ui";
 import { MemberFoodQrPanel } from "@/features/orders/MemberFoodQrPanel";
 import { LiveNotificationBell } from "@/features/notifications/LiveNotificationBell";
 import { MemberTokensSection } from "@/features/tokens/MemberTokensSection";
+import {
+  MemberWalletPanel,
+  MemberWalletSummaryBar,
+} from "@/features/tokens/MemberWalletPanel";
+import { MemberSessionPanel } from "./MemberSessionPanel";
 import { MenuQrCodeModal } from "@/features/orders/MenuQrCodeModal";
 import { MenuQrScannerModal } from "@/features/orders/MenuQrScannerModal";
 import {
@@ -40,8 +46,8 @@ import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { readUrlParam, setUrlParams } from "@/hooks/useUrlQueryState";
 import { ProfilePhotoCapture } from "./ProfilePhotoCapture";
 
-type MemberView = "home" | "tables" | "food";
-const MEMBER_VIEWS: readonly MemberView[] = ["home", "tables", "food"];
+type MemberView = "home" | "tables" | "wallet" | "food";
+const MEMBER_VIEWS: readonly MemberView[] = ["home", "tables", "wallet", "food"];
 
 type HomeBookingPreview = {
   id: string;
@@ -212,7 +218,7 @@ export function MemberDashboardView() {
         setProfilePhotoUrl(
           result.profilePhotoUrl ?? result.application.profilePhotoUrl ?? null
         );
-        void loadBookingPreview();
+        await loadBookingPreview();
       } catch (error) {
         console.error(
           "Could not load the approved member dashboard profile.",
@@ -328,7 +334,7 @@ export function MemberDashboardView() {
     <div className="relative flex min-h-dvh w-full flex-col overflow-x-clip bg-white text-[#111827]">
       {/* Compact Clean Top Bar (Desktop + iPhone Safe-Area friendly) */}
       <header className="sticky top-0 z-30 border-b border-[#E5E7EB] bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur-md">
-        <div className="mx-auto flex h-14 w-full max-w-4xl items-center justify-between gap-2 px-4 sm:h-16 sm:px-6">
+        <div className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between gap-2 px-4 sm:h-16 sm:px-6">
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <button
               type="button"
@@ -377,6 +383,19 @@ export function MemberDashboardView() {
             <LiveNotificationBell variant="pill" />
             <button
               type="button"
+              onClick={() => navigateView("wallet")}
+              aria-label="Open My Wallet"
+              className={`hidden h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-xs font-semibold transition md:inline-flex cursor-pointer ${
+                effectiveView === "wallet"
+                  ? "border-[#C9687A] bg-[#C9687A] text-white"
+                  : "border-[#F0B8C2] bg-[#FDF2F4] text-[#A84D5F] hover:bg-[#C9687A] hover:text-white"
+              }`}
+            >
+              <Wallet className="h-3.5 w-3.5" />
+              <span>Wallet</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setScannerOpen(true)}
               aria-label="Scan Food Menu QR"
               className="inline-flex h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#F0B8C2] bg-[#FDF2F4] px-2.5 text-xs font-semibold text-[#A84D5F] transition hover:bg-[#C9687A] hover:text-white sm:px-3.5 cursor-pointer"
@@ -418,7 +437,7 @@ export function MemberDashboardView() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col px-4 pt-5 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-7 md:pb-10">
+      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 pt-5 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-7 md:pb-10">
         {effectiveView === "home" ? (
           <section
             aria-labelledby="experience-heading"
@@ -450,68 +469,20 @@ export function MemberDashboardView() {
               </p>
             </div>
 
-            {/* Active Seat Status Card (shown immediately if booked) */}
-            {activeBookingPreview && (
-              <div className="flex flex-col justify-between gap-3 rounded-2xl border border-[#F0B8C2] bg-white p-4 shadow-[0_6px_20px_-8px_rgba(15,23,42,0.12)] sm:flex-row sm:items-center sm:px-5">
-                <div className="flex items-start gap-3">
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#FDF2F4] text-[#A84D5F]">
-                    <CheckCircle2 className="h-5 w-5" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-semibold text-[#111827]">
-                        {activeBookingPreview.tableLabel}
-                      </span>
-                      <span className="rounded-full bg-[#FDF2F4] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#A84D5F]">
-                        {activeBookingPreview.zone}
-                      </span>
-                      <span className="rounded-full bg-[#FDF2F4] px-2 py-0.5 text-[10px] font-semibold text-[#A84D5F]">
-                        {activeBookingPreview.checkedInAt
-                          ? "Checked In"
-                          : "Seat Confirmed"}
-                      </span>
-                    </div>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                      <span className="text-xs text-[#4B5563]">Seats:</span>
-                      {activeBookingPreview.chairs.map((seat) => (
-                        <span
-                          key={seat}
-                          className="rounded-md bg-[#C9687A] px-2 py-0.5 font-mono text-[11px] font-semibold text-white"
-                        >
-                          {seat}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                </div>
+            {/* Live Active Booking / Checked-In Session / Final Summary / Order History */}
+            <MemberSessionPanel
+              onManageSeat={() => navigateView("tables")}
+              onOpenMenuQr={() => navigateView("food")}
+            />
 
-                <div className="flex shrink-0 items-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="flex-1 rounded-full sm:flex-initial"
-                    onClick={() => navigateView("tables")}
-                  >
-                    Manage Seat
-                  </Button>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    className="flex-1 rounded-full sm:flex-initial"
-                    leftIcon={<QrCode className="h-3.5 w-3.5" />}
-                    onClick={() => navigateView("food")}
-                  >
-                    Menu QR &amp; Scan
-                  </Button>
-                </div>
-              </div>
-            )}
+            {/* Quick Access Wallet Balance Bar */}
+            <MemberWalletSummaryBar onOpenWallet={() => navigateView("wallet")} />
 
             {/* Experience Cards — Unified full width matching My Chip Tokens & QR Bar */}
             <div
               className={
                 hasActiveBooking
-                  ? "grid w-full grid-cols-1 gap-4 md:grid-cols-2 md:gap-5"
+                  ? "grid w-full grid-cols-1 items-stretch gap-4 md:grid-cols-2 md:gap-5"
                   : "w-full"
               }
             >
@@ -519,7 +490,7 @@ export function MemberDashboardView() {
               <button
                 type="button"
                 onClick={() => navigateView("tables")}
-                className="group flex w-full flex-col overflow-hidden rounded-2xl border border-[#F6D8DD] bg-white text-left shadow-[0_6px_22px_-10px_rgba(15,23,42,0.10)] transition hover:-translate-y-0.5 hover:border-[#C9687A] hover:shadow-[0_12px_28px_-10px_rgba(15,23,42,0.16)] cursor-pointer"
+                className="group flex h-full w-full flex-col overflow-hidden rounded-2xl border border-[#F6D8DD] bg-white text-left shadow-[0_6px_22px_-10px_rgba(15,23,42,0.10)] transition hover:-translate-y-0.5 hover:border-[#C9687A] hover:shadow-[0_12px_28px_-10px_rgba(15,23,42,0.16)] cursor-pointer"
               >
                 <div className="flex items-center justify-between gap-2 border-b border-[#E5E7EB]/80 bg-[#C9687A] px-4 py-3 text-white sm:px-5 sm:py-3.5">
                   <div className="flex items-center gap-2.5">
@@ -551,11 +522,13 @@ export function MemberDashboardView() {
                       </span>
                     </div>
 
-                    <div className="flex w-full flex-col items-center gap-2.5">
+                    <div className="flex w-full flex-1 flex-col items-center gap-2.5">
                       <p className="text-xs text-[#4B5563] sm:text-[13px]">
-                        Pick VIP or Normal zone chairs in 3D or quick tap.
+                        {bookedTableLabel
+                          ? `Booked: ${bookedTableLabel}${activeBookingPreview?.chairs.length ? ` · ${activeBookingPreview.chairs.join(", ")}` : ""}`
+                          : "Pick VIP or Normal zone chairs in 3D or quick tap."}
                       </p>
-                      <span className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#C9687A] px-6 text-sm font-semibold text-white transition group-hover:bg-[#A84D5F] sm:min-h-[40px] sm:w-auto">
+                      <span className="mt-auto inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#C9687A] px-6 text-sm font-semibold text-white transition group-hover:bg-[#A84D5F] sm:min-h-[40px] sm:w-auto">
                         <span>View My Seat</span>
                         <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
                       </span>
@@ -603,7 +576,7 @@ export function MemberDashboardView() {
                 <button
                   type="button"
                   onClick={() => navigateView("food")}
-                  className="group flex w-full flex-col overflow-hidden rounded-2xl border border-[#F6D8DD] bg-white text-left shadow-[0_6px_22px_-10px_rgba(15,23,42,0.10)] transition hover:-translate-y-0.5 hover:border-[#C9687A] hover:shadow-[0_12px_28px_-10px_rgba(15,23,42,0.16)] cursor-pointer"
+                  className="group flex h-full w-full flex-col overflow-hidden rounded-2xl border border-[#F6D8DD] bg-white text-left shadow-[0_6px_22px_-10px_rgba(15,23,42,0.10)] transition hover:-translate-y-0.5 hover:border-[#C9687A] hover:shadow-[0_12px_28px_-10px_rgba(15,23,42,0.16)] cursor-pointer"
                 >
                   <div className="flex items-center justify-between gap-2 border-b border-[#E5E7EB]/80 bg-[#C9687A] px-4 py-3 text-white sm:px-5 sm:py-3.5">
                     <div className="flex items-center gap-2.5">
@@ -632,11 +605,11 @@ export function MemberDashboardView() {
                       </span>
                     </div>
 
-                    <div className="flex w-full flex-col items-center gap-2.5">
+                    <div className="flex w-full flex-1 flex-col items-center gap-2.5">
                       <p className="text-xs text-[#4B5563] sm:text-[13px]">
                         Scan the Menu QR code to view items &amp; order free food &amp; drinks to your seat.
                       </p>
-                      <span className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#C9687A] px-6 text-sm font-semibold text-white transition group-hover:bg-[#A84D5F] sm:min-h-[40px] sm:w-auto">
+                      <span className="mt-auto inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#C9687A] px-6 text-sm font-semibold text-white transition group-hover:bg-[#A84D5F] sm:min-h-[40px] sm:w-auto">
                         <span>Menu QR &amp; Scan</span>
                         <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
                       </span>
@@ -725,6 +698,25 @@ export function MemberDashboardView() {
                     <span>Book a Table</span>
                   </button>
 
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={effectiveView === "wallet"}
+                    onClick={() => navigateView("wallet")}
+                    className={`inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 text-xs font-semibold transition cursor-pointer sm:text-sm ${
+                      effectiveView === "wallet"
+                        ? "bg-[#C9687A] text-white shadow-xs"
+                        : "text-[#4B5563] hover:bg-[#FDF2F4] hover:text-[#111827]"
+                    }`}
+                  >
+                    <Wallet
+                      className={`h-3.5 w-3.5 shrink-0 ${
+                        effectiveView === "wallet" ? "text-white" : "text-[#C9687A]"
+                      }`}
+                    />
+                    <span>Wallet</span>
+                  </button>
+
                   {hasActiveBooking && (
                     <button
                       type="button"
@@ -754,6 +746,8 @@ export function MemberDashboardView() {
                 onDataChange={handleTableDataChange}
                 onOrderFood={() => navigateView("food")}
               />
+            ) : effectiveView === "wallet" ? (
+              <MemberWalletPanel />
             ) : (
               <MemberFoodQrPanel
                 bookedTableLabel={bookedTableLabel}
@@ -772,7 +766,7 @@ export function MemberDashboardView() {
       >
         <div
           className={`mx-auto grid max-w-md gap-1 ${
-            hasActiveBooking ? "grid-cols-4" : "grid-cols-3"
+            hasActiveBooking ? "grid-cols-5" : "grid-cols-4"
           }`}
         >
           {[
@@ -794,6 +788,16 @@ export function MemberDashboardView() {
               onClick: () => {
                 setProfileOpen(false);
                 navigateView("tables");
+              },
+            },
+            {
+              id: "wallet",
+              label: "Wallet",
+              icon: Wallet,
+              active: !profileOpen && effectiveView === "wallet",
+              onClick: () => {
+                setProfileOpen(false);
+                navigateView("wallet");
               },
             },
             ...(hasActiveBooking
@@ -877,7 +881,10 @@ export function MemberDashboardView() {
                     {application.fullName}
                   </h2>
                   <p className="text-xs font-medium text-[#A84D5F]">
-                    Verified Club Member
+                    Verified Club Member ·{" "}
+                    <span className="font-mono font-bold">
+                      {user.employeeId || `PK-${user.id.slice(0, 6).toUpperCase()}`}
+                    </span>
                   </p>
                 </div>
               </div>
