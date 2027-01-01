@@ -184,10 +184,10 @@ function SidebarContent({
         )}
       </div>
 
-      {/* Role-Filtered Navigation Sections — Compact no-scroll fit on every dashboard */}
+      {/* Role-filtered navigation scrolls independently from the fixed header and footer. */}
       <nav
         aria-label="Main navigation"
-        className="flex-1 min-h-0 overflow-hidden px-2 py-1 space-y-0.5"
+        className="sidebar-scroll min-h-0 flex-1 space-y-0.5 overflow-x-hidden overflow-y-auto overscroll-contain px-2 py-1 touch-pan-y"
       >
         {NAV_SECTIONS.map((section) => {
           const items = visibleItems.filter((item) => item.section === section);
