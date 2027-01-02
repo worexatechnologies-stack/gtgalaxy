@@ -242,15 +242,6 @@ export function MenuQrCodeModal({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, onClose]);
 
-  const relativeMenuHref = React.useMemo(() => {
-    const qs = new URLSearchParams();
-    if (selectedTable) qs.set("table", selectedTable);
-    if (activeSeat) qs.set("seat", activeSeat);
-    if (activeVersion) qs.set("v", activeVersion);
-    const query = qs.toString();
-    return query ? `/menu?${query}` : "/menu";
-  }, [selectedTable, activeSeat, activeVersion]);
-
   if (!open) return null;
 
   const buildPrintableCardDataUrl = async (): Promise<string> => {
