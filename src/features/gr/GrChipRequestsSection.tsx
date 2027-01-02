@@ -285,7 +285,14 @@ export function GrChipRequestsSection({
   }, [loadData]);
 
   useRealtimeRefresh(
-    ["chip-requests.updated", "tokens.updated", "checkin.updated", "booking.updated"],
+    [
+      "chip-requests.updated",
+      "tokens.updated",
+      "checkin.updated",
+      "booking.updated",
+      "accounting.updated",
+      "cashier.updated",
+    ],
     loadData
   );
 
@@ -1233,7 +1240,7 @@ export function GrChipRequestsSection({
                           [
                             { id: "CASH", label: "Cash", icon: Banknote },
                             { id: "UPI", label: "UPI", icon: CreditCard },
-                            { id: "BALANCE", label: "Bal", icon: Wallet },
+                            { id: "BALANCE", label: "Wallet", icon: Wallet },
                           ] as const
                         ).map((m) => {
                           const Icon = m.icon;
@@ -1246,8 +1253,8 @@ export function GrChipRequestsSection({
                               onClick={() => {
                                 setPaymentMethod(m.id);
                                 if (isBal && !paymentReference.trim()) {
-                                  setPaymentReference("Club Balance");
-                                } else if (!isBal && paymentReference === "Club Balance") {
+                                  setPaymentReference("Wallet Balance");
+                                } else if (!isBal && (paymentReference === "Club Balance" || paymentReference === "Wallet Balance")) {
                                   setPaymentReference("");
                                 }
                               }}
@@ -1268,10 +1275,10 @@ export function GrChipRequestsSection({
                       {paymentMethod === "BALANCE" && (
                         <div className="flex flex-wrap items-center justify-between gap-1 rounded-lg border border-emerald-200 bg-emerald-50/70 px-2 py-1 text-[10px]">
                           <span className="font-semibold text-emerald-900">
-                            Avail:{" "}
+                            Wallet Avail:{" "}
                             <strong className="font-mono">
                               {showInr
-                                ? playerBalanceInr.toLocaleString("en-IN")
+                                ? `${playerBalanceInr.toLocaleString("en-IN")} INR`
                                 : formatChips(inrToChips(playerBalanceInr))}
                             </strong>
                           </span>
@@ -1311,7 +1318,7 @@ export function GrChipRequestsSection({
                           paymentMethod === "UPI"
                             ? "UPI UTR / Ref ID"
                             : paymentMethod === "BALANCE"
-                              ? "Club Balance"
+                              ? "Wallet Balance"
                               : "Cash slip (opt)"
                         }
                         className="h-9 w-full rounded-lg border border-[#E5E7EB] bg-white px-2.5 font-mono text-xs text-[#111827] outline-none focus:border-[#C9687A]"

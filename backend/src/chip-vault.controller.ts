@@ -297,7 +297,7 @@ export class ChipVaultController implements OnModuleInit {
         }),
         this.prisma.withdrawalSettlement.findMany({
           where: {
-            status: { in: ["PAID_CASH", "WALLET_CREDITED", "PAID"] },
+            status: { in: ["PAID_CASH", "WALLET_CREDITED", "PAID_SPLIT", "PAID"] },
             OR: [
               { paidAt: { gte: start, lt: end } },
               { paidAt: null, updatedAt: { gte: start, lt: end } },
@@ -460,7 +460,11 @@ export class ChipVaultController implements OnModuleInit {
         code: wd.settlementCode,
         direction: "RETURNED",
         actionLabel:
-          wd.status === "WALLET_CREDITED" ? "Off Loaded (Wallet)" : "Off Loaded (Cash)",
+          wd.status === "PAID_SPLIT"
+            ? "Off Loaded (Split)"
+            : wd.status === "WALLET_CREDITED"
+              ? "Off Loaded (Wallet)"
+              : "Off Loaded (Cash)",
         timestamp: (wd.paidAt ?? wd.updatedAt).toISOString(),
         tableLabel: wd.seatBooking?.tableLabel ?? null,
         seatLabels: [],
@@ -689,17 +693,9 @@ export class ChipVaultController implements OnModuleInit {
           recordedSource = "VAULT";
           break;
         case "ISSUE_TO_PLAYER":
-          if (current.availableQty < quantity) {
-            throw new ConflictException(
-              `Insufficient vault stock for ${denomination.toLocaleString("en-IN")} chips. Available: ${current.availableQty}.`
-            );
-          }
-          update.availableQty = current.availableQty - quantity;
-          update.issuedToPlayersQty = current.issuedToPlayersQty + quantity;
-          recordedSource = "VAULT";
-          // Chip issuance from vault is NOT automatically treated as a completed cash payment
-          paymentStatus = "UNVERIFIED_PAYMENT";
-          break;
+          throw new BadRequestException(
+            "Direct vault issue to player is disabled. Cashier must approve/verify the GR chip request first, then issue chips under Issue to GR."
+          );
         case "ALLOCATE_TO_DEALER":
           if (current.availableQty < quantity) {
             throw new ConflictException(

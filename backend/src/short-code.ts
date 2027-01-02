@@ -43,3 +43,6 @@ export const nextLedgerCode = (tx: Prisma.TransactionClient) =>
 
 export const nextWalletTxCode = (tx: Prisma.TransactionClient) =>
   nextSeqCode(tx, "gt-seq-wl", "PlayerWalletTransaction", "txCode", "WL", 3);
+
+export const nextDealerTipCode = (tx: Prisma.TransactionClient) =>
+  nextSeqCode(tx, "gt-seq-tip", "DealerTip", "tipCode", "TIP", 3);

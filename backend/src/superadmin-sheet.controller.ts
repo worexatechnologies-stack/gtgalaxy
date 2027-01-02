@@ -126,6 +126,7 @@ export class SuperAdminSheetController {
       balanceTxs,
       bonuses,
       orders,
+      dealerTips,
     ] = await Promise.all([
       this.prisma.user.findMany({
         where: { role: "PLAYER" },
@@ -238,6 +239,11 @@ export class SuperAdminSheetController {
           tableLabel: true,
           createdAt: true,
         },
+      }),
+      this.prisma.dealerTip.findMany({
+        where: dateFilter("createdAt"),
+        orderBy: { createdAt: "desc" },
+        take: 1000,
       }),
     ]);
 
@@ -632,6 +638,26 @@ export class SuperAdminSheetController {
         )
       );
 
+    const tipRows = dealerTips
+      .map((t) => ({
+        tipCode: t.tipCode,
+        dealerCode: t.dealerCode,
+        dealerName: t.dealerName,
+        playerCode: t.playerCode,
+        playerName: t.playerName,
+        tableLabel: t.tableLabel,
+        seatLabel: t.seatLabel || "",
+        amountChips: t.amountChips,
+        note: t.note || "",
+        createdAtLabel: formatIst(t.createdAt),
+      }))
+      .filter((t) =>
+        matchesSearch(
+          [t.tipCode, t.dealerCode, t.dealerName, t.playerCode, t.playerName, t.tableLabel, t.seatLabel, t.note],
+          q
+        )
+      );
+
     const summary = {
       totalPlayers: playerSummaryRows.length,
       totalPaidCash: playerSummaryRows.reduce((s, r) => s + r.totalPaidCash, 0),
@@ -654,6 +680,8 @@ export class SuperAdminSheetController {
       totalReturnRows: returnRows.length,
       totalSessionRows: sessionRows.length,
       totalLedgerRows: ledgerRows.length,
+      totalTipRows: tipRows.length,
+      totalDealerTipChips: tipRows.reduce((s, r) => s + r.amountChips, 0),
     };
 
     return {
@@ -670,6 +698,7 @@ export class SuperAdminSheetController {
       returns: returnRows,
       sessions: sessionRows,
       ledger: ledgerRows,
+      tips: tipRows,
     };
   }
 
@@ -694,8 +723,7 @@ export class SuperAdminSheetController {
     const playerSheet: ExcelSheet = {
       name: "Player Summary",
       columns: [
-        { header: "Player ID", width: 14 },
-        { header: "User UUID", width: 38 },
+        { header: "Emp / Player ID", width: 15 },
         { header: "Full Name", width: 22 },
         { header: "Phone", width: 15 },
         { header: "Email", width: 26 },
@@ -739,7 +767,6 @@ export class SuperAdminSheetController {
       ],
       rows: data.players.map((p) => [
         p.playerCode,
-        p.userId,
         p.fullName,
         p.phone,
         p.email,
@@ -781,7 +808,7 @@ export class SuperAdminSheetController {
         p.lastSeatInLabel,
         p.lastCheckOutLabel,
       ]),
-      autoSumCols: [8, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 32, 33, 34, 35, 36, 37],
+      autoSumCols: [7, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 31, 32, 33, 34, 35, 36],
     };
 
     const buyInSheet: ExcelSheet = {
@@ -791,8 +818,7 @@ export class SuperAdminSheetController {
         { header: "Round", width: 8, numeric: true },
         { header: "Extra?", width: 8 },
         { header: "Booking ID", width: 12 },
-        { header: "Player ID", width: 13 },
-        { header: "User UUID", width: 38 },
+        { header: "Emp / Player ID", width: 15 },
         { header: "Player Name", width: 20 },
         { header: "Phone", width: 14 },
         { header: "Table", width: 15 },
@@ -828,7 +854,6 @@ export class SuperAdminSheetController {
         r.isExtraRequest,
         r.bookingCode,
         r.playerCode,
-        r.userId,
         r.playerName,
         r.phone,
         r.tableName,
@@ -858,7 +883,7 @@ export class SuperAdminSheetController {
         r.cancelledByName,
         r.cancelledAtLabel,
       ]),
-      autoSumCols: [13, 14, 15, 16, 17, 18, 19, 20, 21],
+      autoSumCols: [12, 13, 14, 15, 16, 17, 18, 19, 20],
     };
 
     const returnSheet: ExcelSheet = {
@@ -866,8 +891,7 @@ export class SuperAdminSheetController {
       columns: [
         { header: "Return ID", width: 17 },
         { header: "Booking ID", width: 12 },
-        { header: "Player ID", width: 13 },
-        { header: "User UUID", width: 38 },
+        { header: "Emp / Player ID", width: 15 },
         { header: "Player Name", width: 20 },
         { header: "Table", width: 15 },
         { header: "Seat(s)", width: 14 },
@@ -893,7 +917,6 @@ export class SuperAdminSheetController {
         r.returnCode,
         r.bookingCode,
         r.playerCode,
-        r.userId,
         r.playerName,
         r.tableName,
         r.seatLabels,
@@ -915,15 +938,14 @@ export class SuperAdminSheetController {
         r.payoutRef,
         r.note,
       ]),
-      autoSumCols: [9, 10, 11, 12, 13, 14, 15, 16, 17],
+      autoSumCols: [8, 9, 10, 11, 12, 13, 14, 15, 16],
     };
 
     const sessionSheet: ExcelSheet = {
       name: "Visits & Sessions",
       columns: [
         { header: "Booking ID", width: 12 },
-        { header: "Player ID", width: 13 },
-        { header: "User UUID", width: 38 },
+        { header: "Emp / Player ID", width: 15 },
         { header: "Player Name", width: 20 },
         { header: "Phone", width: 14 },
         { header: "Zone", width: 10 },
@@ -947,7 +969,6 @@ export class SuperAdminSheetController {
       rows: data.sessions.map((s) => [
         s.bookingCode,
         s.playerCode,
-        s.userId,
         s.playerName,
         s.phone,
         s.zone,
@@ -968,7 +989,7 @@ export class SuperAdminSheetController {
         s.pnlStatus,
         s.foodOrdersCount,
       ]),
-      autoSumCols: [14, 15, 16, 17, 18, 19, 21],
+      autoSumCols: [13, 14, 15, 16, 17, 18, 20],
     };
 
     const ledgerSheet: ExcelSheet = {
@@ -976,8 +997,7 @@ export class SuperAdminSheetController {
       columns: [
         { header: "Record Type", width: 13 },
         { header: "Ref ID", width: 12 },
-        { header: "Player ID", width: 13 },
-        { header: "User UUID", width: 38 },
+        { header: "Emp / Player ID", width: 15 },
         { header: "Player Name", width: 20 },
         { header: "Category / Type", width: 17 },
         { header: "Amount", width: 13, numeric: true },
@@ -991,7 +1011,6 @@ export class SuperAdminSheetController {
         l.recordType,
         l.refId,
         l.playerCode,
-        l.userId,
         l.playerName,
         l.category,
         l.amount,
@@ -1001,7 +1020,36 @@ export class SuperAdminSheetController {
         l.note,
         l.createdAtLabel,
       ]),
-      autoSumCols: [6],
+      autoSumCols: [5],
+    };
+
+    const tipsSheet: ExcelSheet = {
+      name: "Dealer Tips",
+      columns: [
+        { header: "Tip ID", width: 12 },
+        { header: "Dealer Emp ID", width: 14 },
+        { header: "Dealer Name", width: 20 },
+        { header: "Player Emp ID", width: 14 },
+        { header: "Player Name", width: 20 },
+        { header: "Table", width: 15 },
+        { header: "Seat", width: 14 },
+        { header: "Tip Chips", width: 13, numeric: true },
+        { header: "Note", width: 26 },
+        { header: "Date & Time (IST)", width: 22 },
+      ],
+      rows: data.tips.map((t) => [
+        t.tipCode,
+        t.dealerCode,
+        t.dealerName,
+        t.playerCode,
+        t.playerName,
+        t.tableLabel,
+        t.seatLabel,
+        t.amountChips,
+        t.note,
+        t.createdAtLabel,
+      ]),
+      autoSumCols: [7],
     };
 
     const buffer = buildXlsxWorkbook([
@@ -1010,6 +1058,7 @@ export class SuperAdminSheetController {
       returnSheet,
       sessionSheet,
       ledgerSheet,
+      tipsSheet,
     ]);
 
     const dateStamp = data.filters.from || data.filters.to

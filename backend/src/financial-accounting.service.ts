@@ -243,9 +243,9 @@ export class FinancialAccountingService {
         where: {
           userId: playerId,
           status: "PAYMENT_VERIFIED",
-          paymentMethod: { in: ["CASH", "UPI"] },
+          paymentMethod: { in: ["CASH", "UPI", "BALANCE"] },
         },
-        select: { requestedAmountInr: true, totalChipValueInr: true },
+        select: { requestedAmountInr: true, totalChipValueInr: true, paymentMethod: true },
       }),
       db.playerGameRound.findMany({
         where: { playerId, status: "VERIFIED" },
@@ -257,13 +257,25 @@ export class FinancialAccountingService {
       }),
       db.withdrawalSettlement.findMany({
         where: { userId: playerId },
-        select: { category: true, status: true, amountInr: true },
+        select: {
+          category: true,
+          status: true,
+          amountInr: true,
+          cashPaidToPlayerInr: true,
+          walletCreditedInr: true,
+        },
       }),
       db.playerWalletAccount.findUnique({ where: { userId: playerId } }),
     ]);
 
-    const totalDepositsInr = requests.reduce((s, r) => s + r.requestedAmountInr, 0);
-    const totalTokensCredited = requests.reduce((s, r) => s + r.totalChipValueInr, 0);
+    const externalRequests = requests.filter(
+      (r) => r.paymentMethod === "CASH" || r.paymentMethod === "UPI"
+    );
+    const totalDepositsInr = externalRequests.reduce((s, r) => s + r.requestedAmountInr, 0);
+    const totalTokensCredited = externalRequests.reduce((s, r) => s + r.totalChipValueInr, 0);
+    const balanceBuyInsInr = requests
+      .filter((r) => r.paymentMethod === "BALANCE")
+      .reduce((s, r) => s + r.requestedAmountInr, 0);
 
     const bookingsWithRounds = new Set(rounds.map((r) => r.seatBookingId));
     const roundWins = rounds.reduce((s, r) => s + r.winAmountInr, 0);
@@ -282,12 +294,16 @@ export class FinancialAccountingService {
     const totalLossInr = roundLosses + sessionLosses;
     const netProfitLossInr = totalWinningInr - totalLossInr;
 
-    const completedCashPayoutsInr = withdrawals
-      .filter((w) => w.status === "PAID_CASH" || w.status === "PAID")
-      .reduce((s, w) => s + w.amountInr, 0);
-    const completedWalletPayoutsInr = withdrawals
-      .filter((w) => w.status === "WALLET_CREDITED")
-      .reduce((s, w) => s + w.amountInr, 0);
+    const completedCashPayoutsInr = withdrawals.reduce((s, w) => {
+      if (w.status === "PAID_CASH" || w.status === "PAID") return s + w.amountInr;
+      if (w.status === "PAID_SPLIT") return s + (w.cashPaidToPlayerInr ?? 0);
+      return s;
+    }, 0);
+    const completedWalletPayoutsInr = withdrawals.reduce((s, w) => {
+      if (w.status === "WALLET_CREDITED") return s + w.amountInr;
+      if (w.status === "PAID_SPLIT") return s + (w.walletCreditedInr ?? 0);
+      return s;
+    }, 0);
     const completedWithdrawalsInr = completedCashPayoutsInr + completedWalletPayoutsInr;
 
     const openPendingWithdrawalsInr = withdrawals
@@ -305,13 +321,18 @@ export class FinancialAccountingService {
             w.status === "APPROVED" ||
             w.status === "PAID_CASH" ||
             w.status === "WALLET_CREDITED" ||
+            w.status === "PAID_SPLIT" ||
             w.status === "PAID")
       )
       .reduce((s, w) => s + w.amountInr, 0);
 
     const totalAccountBalanceInr = Math.max(
       0,
-      totalDepositsInr + totalWinningInr - totalLossInr - completedWithdrawalsInr
+      totalDepositsInr +
+        balanceBuyInsInr +
+        totalWinningInr -
+        totalLossInr -
+        completedWithdrawalsInr
     );
     const availableBalanceInr = Math.max(
       0,
@@ -480,12 +501,16 @@ export class FinancialAccountingService {
           ? "LOSS"
           : "NO_PROFIT_NO_LOSS";
 
-    const totalCashPayoutsInr = pWithdrawals
-      .filter((w) => w.status === "PAID_CASH" || w.status === "PAID")
-      .reduce((s, w) => s + w.amountInr, 0);
-    const totalWalletPayoutsInr = pWithdrawals
-      .filter((w) => w.status === "WALLET_CREDITED")
-      .reduce((s, w) => s + w.amountInr, 0);
+    const totalCashPayoutsInr = pWithdrawals.reduce((s, w) => {
+      if (w.status === "PAID_CASH" || w.status === "PAID") return s + w.amountInr;
+      if (w.status === "PAID_SPLIT") return s + (w.cashPaidToPlayerInr ?? 0);
+      return s;
+    }, 0);
+    const totalWalletPayoutsInr = pWithdrawals.reduce((s, w) => {
+      if (w.status === "WALLET_CREDITED") return s + w.amountInr;
+      if (w.status === "PAID_SPLIT") return s + (w.walletCreditedInr ?? 0);
+      return s;
+    }, 0);
     const totalWithdrawnInr = totalCashPayoutsInr + totalWalletPayoutsInr;
     const pendingWithdrawalInr = pWithdrawals
       .filter((w) => w.status === "PENDING" || w.status === "APPROVED")
@@ -539,7 +564,11 @@ export class FinancialAccountingService {
       totalBonusInr: pBonuses.reduce((s, b) => s + b.amountInr, 0),
       depositsCount: verifiedExt.length,
       withdrawalsCount: pWithdrawals.filter(
-        (w) => w.status === "PAID_CASH" || w.status === "WALLET_CREDITED" || w.status === "PAID"
+        (w) =>
+          w.status === "PAID_CASH" ||
+          w.status === "WALLET_CREDITED" ||
+          w.status === "PAID_SPLIT" ||
+          w.status === "PAID"
       ).length,
     };
 
@@ -823,12 +852,16 @@ export class FinancialAccountingService {
           uSessions.filter((s) => s.netResultInr < 0).reduce((s, r) => s + Math.abs(r.netResultInr), 0);
         const netProfitLossInr = totalGameProfitInr - totalGameLossInr;
 
-        const totalCashPayoutsInr = uWithdrawals
-          .filter((w) => w.status === "PAID_CASH" || w.status === "PAID")
-          .reduce((s, w) => s + w.amountInr, 0);
-        const totalWalletPayoutsInr = uWithdrawals
-          .filter((w) => w.status === "WALLET_CREDITED")
-          .reduce((s, w) => s + w.amountInr, 0);
+        const totalCashPayoutsInr = uWithdrawals.reduce((s, w) => {
+          if (w.status === "PAID_CASH" || w.status === "PAID") return s + w.amountInr;
+          if (w.status === "PAID_SPLIT") return s + (w.cashPaidToPlayerInr ?? 0);
+          return s;
+        }, 0);
+        const totalWalletPayoutsInr = uWithdrawals.reduce((s, w) => {
+          if (w.status === "WALLET_CREDITED") return s + w.amountInr;
+          if (w.status === "PAID_SPLIT") return s + (w.walletCreditedInr ?? 0);
+          return s;
+        }, 0);
         const totalWithdrawnInr = totalCashPayoutsInr + totalWalletPayoutsInr;
         const pendingWithdrawalInr = uWithdrawals
           .filter((w) => w.status === "PENDING" || w.status === "APPROVED")
@@ -846,6 +879,14 @@ export class FinancialAccountingService {
               (r.paymentMethod === "CASH" || r.paymentMethod === "UPI")
           )
           .reduce((s, r) => s + r.requestedAmountInr, 0);
+        const lifeBalanceBuyIns = requests
+          .filter(
+            (r) =>
+              r.userId === u.id &&
+              r.status === "PAYMENT_VERIFIED" &&
+              r.paymentMethod === "BALANCE"
+          )
+          .reduce((s, r) => s + r.requestedAmountInr, 0);
         const lifeSessions = gameSessions.filter(
           (s) => s.playerId === u.id && !uLifeBookingsWithRounds.has(s.seatBookingId)
         );
@@ -857,7 +898,13 @@ export class FinancialAccountingService {
           lifeSessions.filter((s) => s.netResultInr < 0).reduce((s, r) => s + Math.abs(r.netResultInr), 0);
         const lifeWd = withdrawals.filter((w) => w.userId === u.id);
         const lifeCompletedWd = lifeWd
-          .filter((w) => w.status === "PAID_CASH" || w.status === "WALLET_CREDITED" || w.status === "PAID")
+          .filter(
+            (w) =>
+              w.status === "PAID_CASH" ||
+              w.status === "WALLET_CREDITED" ||
+              w.status === "PAID_SPLIT" ||
+              w.status === "PAID"
+          )
           .reduce((s, w) => s + w.amountInr, 0);
         const lifeOpenWd = lifeWd
           .filter((w) => w.status === "PENDING" || w.status === "APPROVED")
@@ -866,10 +913,13 @@ export class FinancialAccountingService {
           .filter(
             (w) =>
               (w.category === "PROFIT_ONLY" || w.category === "VERIFIED_WINNINGS") &&
-              ["PENDING", "APPROVED", "PAID_CASH", "WALLET_CREDITED", "PAID"].includes(w.status)
+              ["PENDING", "APPROVED", "PAID_CASH", "WALLET_CREDITED", "PAID_SPLIT", "PAID"].includes(w.status)
           )
           .reduce((s, w) => s + w.amountInr, 0);
-        const totalAcctBal = Math.max(0, lifeDeposits + lifeWins - lifeLosses - lifeCompletedWd);
+        const totalAcctBal = Math.max(
+          0,
+          lifeDeposits + lifeBalanceBuyIns + lifeWins - lifeLosses - lifeCompletedWd
+        );
         const availBal = Math.max(0, totalAcctBal - lifeOpenWd);
         const lifeIssued = issues.filter((i) => i.userId === u.id).reduce((s, i) => s + i.totalChipValueInr, 0);
         const lifeRet = returns.filter((r) => r.userId === u.id && r.status === "CLOSED").reduce((s, r) => s + (r.countedTotalInr ?? 0), 0);
@@ -919,7 +969,11 @@ export class FinancialAccountingService {
           totalBonusInr: uBonuses.reduce((s, b) => s + b.amountInr, 0),
           depositsCount: uExt.length,
           withdrawalsCount: uWithdrawals.filter(
-            (w) => w.status === "PAID_CASH" || w.status === "WALLET_CREDITED" || w.status === "PAID"
+            (w) =>
+              w.status === "PAID_CASH" ||
+              w.status === "WALLET_CREDITED" ||
+              w.status === "PAID_SPLIT" ||
+              w.status === "PAID"
           ).length,
         };
       })
@@ -1047,6 +1101,11 @@ export class FinancialAccountingService {
       }
       if (w.status === "WALLET_CREDITED") {
         cur.walletCreditedInr += w.walletCreditedInr ?? w.amountInr;
+      }
+      if (w.status === "PAID_SPLIT") {
+        cur.cashReceivedFromGrInr += w.cashReceivedFromGrInr ?? 0;
+        cur.cashPaidOutInr += w.cashPaidToPlayerInr ?? 0;
+        cur.walletCreditedInr += w.walletCreditedInr ?? 0;
       }
       if (w.status === "FAILED") cur.withdrawalsFailedCount += 1;
     }

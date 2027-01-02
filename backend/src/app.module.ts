@@ -20,6 +20,7 @@ import { ChipCustodyController } from "./chip-custody.controller";
 import { CashierRecordsController, PlayerFullHistoryController } from "./cashier-records.controller";
 import { SuperAdminSheetController } from "./superadmin-sheet.controller";
 import { DealerRoundsController } from "./dealer-rounds.controller";
+import { DealerTipsController } from "./dealer-tips.controller";
 import { FinancialAccountingController } from "./financial-accounting.controller";
 import { FinancialAccountingService } from "./financial-accounting.service";
 import { BouncerController } from "./bouncer.controller";
@@ -41,7 +42,7 @@ function sessionSecret() {
 
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true, envFilePath: [".env"] }), JwtModule.register({ global: true, secret: sessionSecret(), signOptions: { algorithm: "HS256" } })],
-  controllers: [AuthController, MemberController, AdminController, TablesController, OrdersController, HealthController, PublicController, ReceptionController, BookingsController, AttendanceController, TokensController, ChipVaultController, ChipRequestsController, ChipCustodyController, CashierRecordsController, PlayerFullHistoryController, SuperAdminSheetController, DealerRoundsController, FinancialAccountingController, BouncerController, NotificationsController, SidebarBadgesController],
+  controllers: [AuthController, MemberController, AdminController, TablesController, OrdersController, HealthController, PublicController, ReceptionController, BookingsController, AttendanceController, TokensController, ChipVaultController, ChipRequestsController, ChipCustodyController, CashierRecordsController, PlayerFullHistoryController, SuperAdminSheetController, DealerRoundsController, DealerTipsController, FinancialAccountingController, BouncerController, NotificationsController, SidebarBadgesController],
   providers: [PrismaService, AuthService, SessionGuard, RolesGuard, RealtimeService, CacheService, QueueService, SeatHoldService, NotificationsService, FinancialAccountingService],
 })
 export class AppModule {}

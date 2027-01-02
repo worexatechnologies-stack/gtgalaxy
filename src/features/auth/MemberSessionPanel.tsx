@@ -223,15 +223,17 @@ export function MemberSessionPanel({
               >
                 Manage Seat
               </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                className="rounded-full"
-                leftIcon={<QrCode className="h-3.5 w-3.5" />}
-                onClick={onOpenMenuQr}
-              >
-                Menu QR &amp; Scan
-              </Button>
+              {activeSession.checkedInAt && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  className="rounded-full"
+                  leftIcon={<QrCode className="h-3.5 w-3.5" />}
+                  onClick={onOpenMenuQr}
+                >
+                  Scan Menu QR
+                </Button>
+              )}
             </div>
           </div>
 

@@ -135,6 +135,8 @@ model User {
   playerBonuses           PlayerBonus[]          @relation("PlayerBonuses")
   issuedBonuses           PlayerBonus[]          @relation("IssuedPlayerBonuses")
   dealerGameRounds        DealerGameRound[]      @relation("DealerGameRounds")
+  dealerTipsReceived      DealerTip[]            @relation("DealerTipsReceived")
+  dealerTipsGiven         DealerTip[]            @relation("DealerTipsGiven")
   playerGameSessions      GameSessionResult[]    @relation("PlayerGameSessions")
   grGameSessions          GameSessionResult[]    @relation("GrGameSessions")
   dealerGameSessions      GameSessionResult[]    @relation("DealerGameSessions")
@@ -234,6 +236,7 @@ model ClubTable {
   chipIssues        ChipIssue[]
   chipReturns       ChipReturnRequest[]
   dealerGameRounds  DealerGameRound[]
+  dealerTips        DealerTip[]
   gameSessionResults GameSessionResult[]
   playerGameRounds   PlayerGameRound[]
 }
@@ -578,6 +581,9 @@ model MenuSnapshot {
   version   String   @id
   items     Json
   itemCount Int
+  qrPngData Bytes?   @db.ByteA
+  qrUrl     String?
+  createdBy String?  @db.Uuid
   createdAt DateTime @default(now())
 
   @@index([createdAt])
@@ -914,6 +920,33 @@ model DealerGameRound {
   @@index([playedAt])
 }
 
+model DealerTip {
+  id            String     @id @default(uuid()) @db.Uuid
+  tipCode       String     @unique
+  dealerId      String     @db.Uuid
+  dealerCode    String
+  dealerName    String
+  playerId      String     @db.Uuid
+  playerCode    String
+  playerName    String
+  seatBookingId String?    @db.Uuid
+  tableId       String?
+  tableLabel    String
+  seatLabel     String?
+  amountChips   Int
+  note          String?
+  dateKey       String
+  createdAt     DateTime   @default(now())
+  dealer        User       @relation("DealerTipsReceived", fields: [dealerId], references: [id], onDelete: Cascade)
+  player        User       @relation("DealerTipsGiven", fields: [playerId], references: [id], onDelete: Cascade)
+  table         ClubTable? @relation(fields: [tableId], references: [id], onDelete: SetNull)
+
+  @@index([dateKey, createdAt])
+  @@index([dealerId, dateKey])
+  @@index([playerId, createdAt])
+  @@index([tableId, createdAt])
+}
+
 enum FinancialLedgerType {
   DEPOSIT_PENDING
   DEPOSIT_VERIFIED
@@ -984,6 +1017,7 @@ enum WithdrawalStatus {
   PAID
   PAID_CASH
   WALLET_CREDITED
+  PAID_SPLIT
   FAILED
   REJECTED
   CANCELLED
@@ -992,6 +1026,7 @@ enum WithdrawalStatus {
 enum WithdrawalMethod {
   CASH
   WALLET
+  SPLIT
   UPI
   BANK_TRANSFER
 }
@@ -1066,6 +1101,8 @@ model WithdrawalSettlement {
   cashReceivedFromGrInr Int?
   cashPaidToPlayerInr   Int?
   walletCreditedInr     Int?
+  requestedCashTokens   Int?
+  requestedWalletTokens Int?
   walletTxId            String?
   remainingBalanceAfterInr Int?
   returnedChipBreakdown Json?

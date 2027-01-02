@@ -77,6 +77,7 @@ function wdStatusVariant(
   switch (status) {
     case "PAID_CASH":
     case "WALLET_CREDITED":
+    case "PAID_SPLIT":
       return "success";
     case "PENDING":
     case "APPROVED":
@@ -186,7 +187,10 @@ export default function GrReturnsPage() {
     (w) => w.status === "PENDING" || w.status === "APPROVED"
   ).length;
   const completedWdCount = withdrawals.filter(
-    (w) => w.status === "PAID_CASH" || w.status === "WALLET_CREDITED"
+    (w) =>
+      w.status === "PAID_CASH" ||
+      w.status === "WALLET_CREDITED" ||
+      w.status === "PAID_SPLIT"
   ).length;
 
   const handleCancelReturn = async (retId: string, returnCode: string) => {
@@ -541,7 +545,11 @@ export default function GrReturnsPage() {
                               ? "Full Off Loading"
                               : w.category.replaceAll("_", " ")}
                         </p>
-                        <p className="text-[10px] text-[#6B7280]">{w.paymentMethod}</p>
+                        <p className="text-[10px] text-[#6B7280]">
+                          {w.paymentMethod === "SPLIT"
+                            ? `SPLIT · ${w.requestedWalletTokens ?? 0}W / ${w.requestedCashTokens ?? 0}C`
+                            : w.paymentMethod}
+                        </p>
                       </td>
                       <td className="px-3 py-3">
                         {w.returnedChipBreakdown && w.returnedChipBreakdown.length > 0 ? (

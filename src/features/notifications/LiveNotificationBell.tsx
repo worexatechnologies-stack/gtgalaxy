@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import {
   Bell,
+  BellOff,
   CheckCheck,
   ChefHat,
   Coins,
@@ -87,6 +88,18 @@ function categoryIcon(category: string) {
   return Bell;
 }
 
+const NOTIFICATIONS_MUTED_KEY = "gt_notifications_muted";
+const NOTIFICATIONS_MUTED_EVENT = "gt-notifications-muted-changed";
+
+function readNotificationsMuted(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(NOTIFICATIONS_MUTED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function LiveNotificationBell({
   variant = "square",
   label,
@@ -101,6 +114,7 @@ export function LiveNotificationBell({
   const [open, setOpen] = React.useState(false);
   const [onlyUnread, setOnlyUnread] = React.useState(false);
   const [soundEnabled, setSoundEnabled] = React.useState(enableSoundToggle);
+  const [muted, setMuted] = React.useState(false);
   const [items, setItems] = React.useState<LiveNotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = React.useState(0);
   const [loading, setLoading] = React.useState(true);
@@ -108,10 +122,43 @@ export function LiveNotificationBell({
   const containerRef = React.useRef<HTMLDivElement>(null);
   const seenIdsRef = React.useRef<Set<string> | null>(null);
   const soundEnabledRef = React.useRef(soundEnabled);
+  const mutedRef = React.useRef(false);
 
   React.useEffect(() => {
     soundEnabledRef.current = soundEnabled;
   }, [soundEnabled]);
+
+  React.useEffect(() => {
+    const syncMuted = () => {
+      const next = readNotificationsMuted();
+      setMuted(next);
+      mutedRef.current = next;
+    };
+    syncMuted();
+    window.addEventListener(NOTIFICATIONS_MUTED_EVENT, syncMuted);
+    window.addEventListener("storage", syncMuted);
+    return () => {
+      window.removeEventListener(NOTIFICATIONS_MUTED_EVENT, syncMuted);
+      window.removeEventListener("storage", syncMuted);
+    };
+  }, []);
+
+  const toggleMuted = () => {
+    const next = !muted;
+    setMuted(next);
+    mutedRef.current = next;
+    try {
+      window.localStorage.setItem(NOTIFICATIONS_MUTED_KEY, next ? "1" : "0");
+    } catch {
+      // Ignore storage errors
+    }
+    window.dispatchEvent(new Event(NOTIFICATIONS_MUTED_EVENT));
+    if (next) {
+      toast.info("Notifications turned off (popups & chimes muted).");
+    } else {
+      toast.success("Notifications turned on.");
+    }
+  };
 
   const fetchNotifications = React.useCallback(async () => {
     try {
@@ -137,7 +184,7 @@ export function LiveNotificationBell({
         );
         for (const n of next) seenIdsRef.current.add(n.id);
 
-        if (freshUnread.length > 0 && typeof window !== "undefined") {
+        if (freshUnread.length > 0 && typeof window !== "undefined" && !mutedRef.current) {
           // Suppress duplicate self-echoes & double popups when viewing /notifications
           const onNotifPage = window.location.pathname === "/notifications";
           const candidate = freshUnread.find(
@@ -281,10 +328,14 @@ export function LiveNotificationBell({
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        aria-label="Open notifications"
+        aria-label={muted ? "Open notifications (muted)" : "Open notifications"}
         aria-expanded={open}
+        title={muted ? "Notifications are turned off" : "Open notifications"}
         className={cn(
-          "relative inline-flex items-center justify-center gap-1.5 border border-[#F0B8C2] bg-[#F8FAFC] text-[#A84D5F] transition-colors hover:border-[#C9687A] hover:bg-[#FDF2F4] hover:text-[#111827] cursor-pointer",
+          "relative inline-flex items-center justify-center gap-1.5 border transition-colors cursor-pointer",
+          muted
+            ? "border-[#E5E7EB] bg-[#F3F4F6] text-[#6B7280] hover:border-[#D1D5DB] hover:text-[#374151]"
+            : "border-[#F0B8C2] bg-[#F8FAFC] text-[#A84D5F] hover:border-[#C9687A] hover:bg-[#FDF2F4] hover:text-[#111827]",
           variant === "pill"
             ? label
               ? "h-9 rounded-full px-3 text-xs font-semibold"
@@ -294,9 +345,13 @@ export function LiveNotificationBell({
               : "h-9 w-9 rounded-lg"
         )}
       >
-        <Bell className={cn("h-4 w-4", unreadCount > 0 && "text-[#C9687A]")} />
-        {label && <span>{label}</span>}
-        {unreadCount > 0 && (
+        {muted ? (
+          <BellOff className="h-4 w-4 text-[#6B7280]" />
+        ) : (
+          <Bell className={cn("h-4 w-4", unreadCount > 0 && "text-[#C9687A]")} />
+        )}
+        {label && <span>{muted ? `${label} Off` : label}</span>}
+        {!muted && unreadCount > 0 && (
           <span className="absolute -right-1 -top-1 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-[#C9687A] px-1 font-sans text-[10px] font-bold text-white shadow-xs tabular-nums">
             {unreadCount > 99 ? "99+" : unreadCount}
           </span>
@@ -307,7 +362,7 @@ export function LiveNotificationBell({
         <div
           role="dialog"
           aria-label="Live notifications"
-          className="fixed inset-x-3 top-[calc(3.75rem+env(safe-area-inset-top))] z-50 overflow-hidden rounded-2xl border border-[#F6D8DD] bg-white shadow-[0_18px_40px_-12px_rgba(15,23,42,0.22)] sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96"
+          className="fixed inset-x-3 top-[calc(3.75rem+env(safe-area-inset-top))] z-[65] overflow-hidden rounded-2xl border border-[#F6D8DD] bg-white shadow-[0_18px_40px_-12px_rgba(15,23,42,0.22)] sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96"
         >
           <div className="flex items-center justify-between gap-2 border-b border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3">
             <div className="flex min-w-0 items-center gap-2">
@@ -322,7 +377,31 @@ export function LiveNotificationBell({
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
-              {enableSoundToggle && (
+              <button
+                type="button"
+                onClick={toggleMuted}
+                aria-pressed={muted}
+                title={muted ? "Turn on notifications" : "Turn off notifications"}
+                className={cn(
+                  "inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold transition cursor-pointer",
+                  muted
+                    ? "border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
+                    : "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                )}
+              >
+                {muted ? (
+                  <>
+                    <BellOff className="h-3 w-3" />
+                    <span>Off</span>
+                  </>
+                ) : (
+                  <>
+                    <Bell className="h-3 w-3" />
+                    <span>On</span>
+                  </>
+                )}
+              </button>
+              {enableSoundToggle && !muted && (
                 <button
                   type="button"
                   onClick={() => {
@@ -408,6 +487,19 @@ export function LiveNotificationBell({
               )}
             </div>
           </div>
+
+          {muted && (
+            <div className="flex items-center justify-between gap-2 border-b border-amber-200 bg-amber-50/80 px-4 py-2 text-[11px] text-amber-950">
+              <span>Notifications are off — popups, chimes &amp; badges muted.</span>
+              <button
+                type="button"
+                onClick={toggleMuted}
+                className="shrink-0 cursor-pointer font-bold text-[#A84D5F] hover:underline"
+              >
+                Turn On
+              </button>
+            </div>
+          )}
 
           {loading && items.length === 0 ? (
             <div className="px-4 py-10 text-center text-xs text-[#6B7280]">

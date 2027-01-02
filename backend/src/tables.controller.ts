@@ -234,7 +234,20 @@ export class TablesController {
   @Roles("PLAYER", "SUPER_ADMIN", "RECEPTIONIST")
   async listRequests(@Req() request: AuthRequest) {
     const isStaff = request.user.role === "SUPER_ADMIN" || request.user.role === "RECEPTIONIST";
-    const rows = await this.prisma.tableRequest.findMany({ where: isStaff ? {} : { userId: request.user.id }, include: { user: true }, orderBy: { requestedAt: "desc" } });
+    const rows = await this.prisma.tableRequest.findMany({
+      where: isStaff ? {} : { userId: request.user.id },
+      include: {
+        user: {
+          select: {
+            fullName: true,
+            phone: true,
+            email: true,
+            profilePhotoUrl: true,
+          },
+        },
+      },
+      orderBy: { requestedAt: "desc" },
+    });
     return { requests: rows.map((row) => ({ id: row.id, user_id: row.userId, table_id: row.tableId, table_label: row.tableLabel, status: row.status, requested_at: row.requestedAt.toISOString(), checked_in_at: row.checkedInAt?.toISOString() ?? null, full_name: row.user.fullName || "Club Member", phone: row.user.phone ?? "", email: row.user.email ?? "", profile_photo_url: row.user.profilePhotoUrl ?? null })) };
   }
 

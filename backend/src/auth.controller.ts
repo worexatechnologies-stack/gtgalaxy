@@ -127,7 +127,7 @@ export class AuthController {
       const delivered = await fetch(process.env.EMAIL_WEBHOOK_URL, { method: "POST", headers: { "content-type": "application/json", ...(process.env.EMAIL_WEBHOOK_TOKEN ? { authorization: `Bearer ${process.env.EMAIL_WEBHOOK_TOKEN}` } : {}) }, body: JSON.stringify({ email, resetUrl }) });
       if (!delivered.ok) throw new ServiceUnavailableException("Email service rejected the reset link.");
     }
-    return { success: true, ...(process.env.NODE_ENV !== "production" ? { resetUrl } : {}) };
+    return { success: true };
   }
 
   @Post("password-reset/confirm")

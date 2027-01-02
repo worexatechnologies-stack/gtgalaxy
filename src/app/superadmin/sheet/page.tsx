@@ -24,7 +24,7 @@ import {
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { useAuthStore } from "@/store";
 
-type SheetTab = "PLAYERS" | "BUYINS" | "RETURNS" | "SESSIONS" | "LEDGER";
+type SheetTab = "PLAYERS" | "BUYINS" | "RETURNS" | "SESSIONS" | "LEDGER" | "TIPS";
 
 interface SheetSummary {
   totalPlayers: number;
@@ -44,6 +44,21 @@ interface SheetSummary {
   totalReturnRows: number;
   totalSessionRows: number;
   totalLedgerRows: number;
+  totalTipRows?: number;
+  totalDealerTipChips?: number;
+}
+
+interface TipRow {
+  tipCode: string;
+  dealerCode: string;
+  dealerName: string;
+  playerCode: string;
+  playerName: string;
+  tableLabel: string;
+  seatLabel: string;
+  amountChips: number;
+  note: string;
+  createdAtLabel: string;
 }
 
 interface PlayerRow {
@@ -206,6 +221,7 @@ interface SheetPayload {
   returns: ReturnRow[];
   sessions: SessionRow[];
   ledger: LedgerRow[];
+  tips?: TipRow[];
 }
 
 const EMPTY_SUMMARY: SheetSummary = {
@@ -316,7 +332,7 @@ export default function SuperAdminPlayerSheetPage() {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      toast.success(`Downloaded ${filename} (5 linked sheets).`);
+      toast.success(`Downloaded ${filename} (6 linked sheets).`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Excel export failed.");
     } finally {
@@ -330,6 +346,7 @@ export default function SuperAdminPlayerSheetPage() {
   const returns = data?.returns ?? [];
   const sessions = data?.sessions ?? [];
   const ledger = data?.ledger ?? [];
+  const tips = data?.tips ?? [];
 
   if (user && user.role !== "SUPER_ADMIN" && user.role !== "MANAGER") {
     return (
@@ -345,7 +362,7 @@ export default function SuperAdminPlayerSheetPage() {
     <div className="mx-auto w-full max-w-[1600px] space-y-5 pb-10">
       <PageHeader
         title="Player Master Excel Sheet"
-        description="Live auto-updating master workbook linking every Player ID, User UUID, Booking ID, Buy-In Round, Coin Mix, Off Loading, Balance, Bonus, and Food Order."
+        description="Live auto-updating master workbook using clean Emp IDs (GT-001, DLR-001) across Buy-Ins, Coin Mix, Off Loading, Balance, Bonus, Food Orders & Dealer Tips — zero UUIDs."
         breadcrumbs={[
           { label: "Super Admin", href: "/superadmin" },
           { label: "Player Excel Sheet" },
@@ -464,10 +481,10 @@ export default function SuperAdminPlayerSheetPage() {
               <TableProperties className="h-4.5 w-4.5 text-[#A84D5F]" />
               <div>
                 <CardTitle className="text-base text-[#111827]">
-                  Live Workbook Preview (5 Sheets Exported to .xlsx)
+                  Live Workbook Preview (6 Sheets Exported to .xlsx)
                 </CardTitle>
                 <CardDescription className="text-xs text-[#4B5563]">
-                  Every sheet includes Player ID, User UUID, Booking ID, Request/Issue/Return IDs, exact coin breakdowns, and IST timestamps.
+                  Every sheet uses Emp / Player IDs only (no UUIDs), plus exact coin breakdowns, Dealer Tips, and IST timestamps.
                 </CardDescription>
               </div>
             </div>
@@ -526,7 +543,7 @@ export default function SuperAdminPlayerSheetPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               leftIcon={<Search className="h-4 w-4" />}
-              placeholder="Search Player ID, User UUID, Name, Phone, CR/CI/RET/BK ID..."
+              placeholder="Search Emp ID (GT-001, DLR-001), Name, Phone, CR/CI/RET/TIP ID..."
               containerClassName="w-full sm:max-w-sm"
             />
             <div className="flex flex-wrap gap-1.5">
@@ -537,6 +554,7 @@ export default function SuperAdminPlayerSheetPage() {
                   { id: "RETURNS", label: `3 · Off Loading (${returns.length})` },
                   { id: "SESSIONS", label: `4 · Visits & Sessions (${sessions.length})` },
                   { id: "LEDGER", label: `5 · Bonuses & Balances (${ledger.length})` },
+                  { id: "TIPS", label: `6 · Dealer Tips (${tips.length})` },
                 ] as const
               ).map((item) => (
                 <button
@@ -569,8 +587,7 @@ export default function SuperAdminPlayerSheetPage() {
                 <table className="w-full min-w-[1550px] border-collapse text-left text-[11px]">
                   <thead className="sticky top-0 border-b border-[#E5E7EB] bg-[#A84D5F] text-[10px] font-bold uppercase tracking-wider text-white">
                     <tr>
-                      <th className="border-r border-white/15 px-3 py-2.5">Player ID</th>
-                      <th className="border-r border-white/15 px-3 py-2.5">User UUID</th>
+                      <th className="border-r border-white/15 px-3 py-2.5">Emp / Player ID</th>
                       <th className="border-r border-white/15 px-3 py-2.5">Player</th>
                       <th className="border-r border-white/15 px-2.5 py-2.5">Status</th>
                       <th className="border-r border-white/15 px-2.5 py-2.5">Table / Seat</th>
@@ -602,9 +619,6 @@ export default function SuperAdminPlayerSheetPage() {
                       >
                         <td className="border-r border-[#E5E7EB] px-3 py-2 font-mono font-bold text-[#A84D5F] whitespace-nowrap">
                           {p.playerCode}
-                        </td>
-                        <td className="border-r border-[#E5E7EB] px-3 py-2 font-mono text-[10px] text-[#6B7280] whitespace-nowrap">
-                          {p.userId}
                         </td>
                         <td className="border-r border-[#E5E7EB] px-3 py-2 whitespace-nowrap">
                           <Link
@@ -672,7 +686,7 @@ export default function SuperAdminPlayerSheetPage() {
                   </tbody>
                   <tfoot className="border-t-2 border-[#C9687A] bg-[#F3F4F6] font-mono text-[11px] font-bold text-[#111827]">
                     <tr>
-                      <td colSpan={6} className="border-r border-[#E5E7EB] px-3 py-2.5">
+                      <td colSpan={5} className="border-r border-[#E5E7EB] px-3 py-2.5">
                         TOTAL ({players.length} players)
                       </td>
                       <td className="border-r border-[#E5E7EB] px-2.5 py-2.5 text-right tabular-nums">{fmt(summary.totalPaidCash)}</td>
@@ -706,7 +720,7 @@ export default function SuperAdminPlayerSheetPage() {
                     <tr>
                       <th className="border-r border-white/15 px-3 py-2.5">Request ID</th>
                       <th className="border-r border-white/15 px-2.5 py-2.5">Booking ID</th>
-                      <th className="border-r border-white/15 px-2.5 py-2.5">Player / UUID</th>
+                      <th className="border-r border-white/15 px-2.5 py-2.5">Player (Emp ID)</th>
                       <th className="border-r border-white/15 px-2.5 py-2.5">Table / Seat</th>
                       <th className="border-r border-white/15 px-2.5 py-2.5">Status</th>
                       <th className="border-r border-white/15 px-2.5 py-2.5">Method / Ref</th>
@@ -728,7 +742,7 @@ export default function SuperAdminPlayerSheetPage() {
                           <Link href={`/players/${r.userId}`} className="font-bold text-[#111827] hover:underline">
                             {r.playerName}
                           </Link>
-                          <p className="font-mono text-[10px] text-[#A84D5F]">{r.playerCode} · {r.userId.slice(0, 8)}...</p>
+                          <p className="font-mono text-[10px] text-[#A84D5F]">{r.playerCode}</p>
                         </td>
                         <td className="border-r border-[#E5E7EB] px-2.5 py-2 whitespace-nowrap">{r.tableName} ({r.seatLabels || "—"})</td>
                         <td className="border-r border-[#E5E7EB] px-2.5 py-2 whitespace-nowrap">
@@ -807,7 +821,7 @@ export default function SuperAdminPlayerSheetPage() {
                   <thead className="bg-[#A84D5F] text-[10px] font-bold uppercase text-white">
                     <tr>
                       <th className="border-r border-white/15 px-3 py-2.5">Booking ID</th>
-                      <th className="border-r border-white/15 px-2.5 py-2.5">Player / UUID</th>
+                      <th className="border-r border-white/15 px-2.5 py-2.5">Player (Emp ID)</th>
                       <th className="border-r border-white/15 px-2.5 py-2.5">Table / Seat</th>
                       <th className="border-r border-white/15 px-2.5 py-2.5">Status</th>
                       <th className="border-r border-white/15 px-2.5 py-2.5">Check-In</th>
@@ -826,7 +840,7 @@ export default function SuperAdminPlayerSheetPage() {
                         <td className="border-r border-[#E5E7EB] px-3 py-2 font-mono font-bold text-[#A84D5F]">{s.bookingCode}</td>
                         <td className="border-r border-[#E5E7EB] px-2.5 py-2">
                           <Link href={`/players/${s.userId}`} className="font-bold hover:underline">{s.playerName}</Link>
-                          <p className="font-mono text-[10px] text-[#6B7280]">{s.playerCode} · {s.userId.slice(0, 8)}...</p>
+                          <p className="font-mono text-[10px] text-[#6B7280]">{s.playerCode}</p>
                         </td>
                         <td className="border-r border-[#E5E7EB] px-2.5 py-2">{s.zone} · {s.tableName} ({s.seatLabels || "—"})</td>
                         <td className="border-r border-[#E5E7EB] px-2.5 py-2"><StatusBadge label={s.status} variant={s.status === "PLAYING" ? "success" : "neutral"} /></td>
@@ -854,6 +868,47 @@ export default function SuperAdminPlayerSheetPage() {
                                 : "In Play"}
                         </td>
                         <td className="px-2.5 py-2 text-right font-mono tabular-nums">{s.foodOrdersCount}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          ) : tab === "TIPS" ? (
+            tips.length === 0 ? (
+              <div className="px-6 py-12 text-center text-xs text-[#6B7280]">No dealer tips recorded in this filter yet.</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[920px] border-collapse text-left text-[11px]">
+                  <thead className="bg-[#A84D5F] text-[10px] font-bold uppercase text-white">
+                    <tr>
+                      <th className="border-r border-white/15 px-3 py-2.5">Tip ID</th>
+                      <th className="border-r border-white/15 px-2.5 py-2.5">Dealer (Emp ID)</th>
+                      <th className="border-r border-white/15 px-2.5 py-2.5">Player (Emp ID)</th>
+                      <th className="border-r border-white/15 px-2.5 py-2.5">Table</th>
+                      <th className="border-r border-white/15 px-2.5 py-2.5">Seat</th>
+                      <th className="border-r border-white/15 px-2.5 py-2.5 text-right">Tip (Chips)</th>
+                      <th className="border-r border-white/15 px-2.5 py-2.5">Note</th>
+                      <th className="px-2.5 py-2.5">Date &amp; Time (IST)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E5E7EB]">
+                    {tips.map((t, idx) => (
+                      <tr key={t.tipCode} className={idx % 2 === 1 ? "bg-[#FDF2F4]/40" : "bg-white"}>
+                        <td className="border-r border-[#E5E7EB] px-3 py-2 font-mono font-bold text-[#A84D5F]">{t.tipCode}</td>
+                        <td className="border-r border-[#E5E7EB] px-2.5 py-2">
+                          <p className="font-bold text-[#111827]">{t.dealerName}</p>
+                          <p className="font-mono text-[10px] text-[#A84D5F]">{t.dealerCode}</p>
+                        </td>
+                        <td className="border-r border-[#E5E7EB] px-2.5 py-2">
+                          <p className="font-bold text-[#111827]">{t.playerName}</p>
+                          <p className="font-mono text-[10px] text-[#A84D5F]">{t.playerCode}</p>
+                        </td>
+                        <td className="border-r border-[#E5E7EB] px-2.5 py-2">{t.tableLabel}</td>
+                        <td className="border-r border-[#E5E7EB] px-2.5 py-2 font-mono">{t.seatLabel || "—"}</td>
+                        <td className="border-r border-[#E5E7EB] px-2.5 py-2 text-right font-mono font-bold text-emerald-800">{fmt(t.amountChips)}</td>
+                        <td className="border-r border-[#E5E7EB] px-2.5 py-2 text-[10px]">{t.note || "—"}</td>
+                        <td className="px-2.5 py-2 text-[10px] whitespace-nowrap">{t.createdAtLabel}</td>
                       </tr>
                     ))}
                   </tbody>

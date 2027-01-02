@@ -1,0 +1,6 @@
+ALTER TYPE "WithdrawalStatus" ADD VALUE IF NOT EXISTS 'PAID_SPLIT';
+ALTER TYPE "WithdrawalMethod" ADD VALUE IF NOT EXISTS 'SPLIT';
+
+ALTER TABLE "WithdrawalSettlement"
+  ADD COLUMN IF NOT EXISTS "requestedCashTokens" INTEGER,
+  ADD COLUMN IF NOT EXISTS "requestedWalletTokens" INTEGER;

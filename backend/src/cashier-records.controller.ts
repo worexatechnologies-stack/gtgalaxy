@@ -131,13 +131,13 @@ export class CashierRecordsController {
       : { status: "VERIFIED" };
     const wdWhere: Prisma.WithdrawalSettlementWhereInput = range
       ? {
-          status: { in: ["PAID_CASH", "WALLET_CREDITED", "PAID"] },
+          status: { in: ["PAID_CASH", "WALLET_CREDITED", "PAID_SPLIT", "PAID"] },
           OR: [
             { paidAt: { gte: range.start, lt: range.end } },
             { paidAt: null, updatedAt: { gte: range.start, lt: range.end } },
           ],
         }
-      : { status: { in: ["PAID_CASH", "WALLET_CREDITED", "PAID"] } };
+      : { status: { in: ["PAID_CASH", "WALLET_CREDITED", "PAID_SPLIT", "PAID"] } };
     const bonusWhere: Prisma.PlayerBonusWhereInput = range
       ? { createdAt: { gte: range.start, lt: range.end } }
       : {};
@@ -374,7 +374,10 @@ export class CashierRecordsController {
         profilePhotoUrl: wd.user.profilePhotoUrl,
       });
       if (wd.status === "WALLET_CREDITED") cur.paidWalletInr += wd.amountInr;
-      else cur.paidCashInr += wd.amountInr;
+      else if (wd.status === "PAID_SPLIT") {
+        cur.paidCashInr += wd.cashPaidToPlayerInr ?? 0;
+        cur.paidWalletInr += wd.walletCreditedInr ?? 0;
+      } else cur.paidCashInr += wd.amountInr;
     }
 
     for (const bn of bonuses) {
@@ -588,16 +591,23 @@ export class CashierRecordsController {
       // Include BOTH live WD-... Off Loading payouts AND legacy RET-... closed returns
       const completedWithdrawals = b.withdrawals.filter(
         (w) =>
-          (w.status === "PAID_CASH" || w.status === "WALLET_CREDITED" || w.status === "PAID") &&
+          (w.status === "PAID_CASH" ||
+            w.status === "WALLET_CREDITED" ||
+            w.status === "PAID_SPLIT" ||
+            w.status === "PAID") &&
           inDay(w.paidAt ?? w.updatedAt)
       );
       const wdOffLoadChips = completedWithdrawals.reduce((s, w) => s + w.tokenQty, 0);
-      const wdCashPayoutInr = completedWithdrawals
-        .filter((w) => w.status === "PAID_CASH" || w.status === "PAID")
-        .reduce((s, w) => s + w.amountInr, 0);
-      const wdWalletPayoutInr = completedWithdrawals
-        .filter((w) => w.status === "WALLET_CREDITED")
-        .reduce((s, w) => s + w.amountInr, 0);
+      const wdCashPayoutInr = completedWithdrawals.reduce((s, w) => {
+        if (w.status === "PAID_CASH" || w.status === "PAID") return s + w.amountInr;
+        if (w.status === "PAID_SPLIT") return s + (w.cashPaidToPlayerInr ?? 0);
+        return s;
+      }, 0);
+      const wdWalletPayoutInr = completedWithdrawals.reduce((s, w) => {
+        if (w.status === "WALLET_CREDITED") return s + w.amountInr;
+        if (w.status === "PAID_SPLIT") return s + (w.walletCreditedInr ?? 0);
+        return s;
+      }, 0);
 
       const leftoverClosed = b.chipReturns.filter((r) => r.status === "CLOSED");
       const legacyLeftoverChips = leftoverClosed.reduce(
@@ -1158,15 +1168,19 @@ export class PlayerFullHistoryController {
 
   @Get(":id/full-history")
   @Roles("SUPER_ADMIN", "RECEPTIONIST", "CASHIER", "GAME_RUNNER", "MANAGER", "ADMIN")
-  async getFullHistory(@Param("id") id: string) {
+  async getFullHistory(@Param("id") id: string, @Req() request: AuthRequest) {
     assertUuid(id, "player ID");
+    const canSeeFullPan =
+      request.user.role === "SUPER_ADMIN" ||
+      request.user.role === "RECEPTIONIST" ||
+      request.user.role === "ADMIN";
     const now = new Date();
     const user = await this.prisma.user.findFirst({
       where: { id, role: "PLAYER" },
       include: {
         balanceAccount: true,
         kycApplication: {
-          select: { panNumber: true, address: true, reviewedAt: true, reviewedBy: true },
+          select: { panNumber: true, address: true, reviewedAt: true },
         },
       },
     });
@@ -1251,7 +1265,11 @@ export class PlayerFullHistoryController {
         phone: user.phone ?? "",
         email: user.email ?? "",
         kycStatus: user.kycStatus,
-        panNumber: user.kycApplication?.panNumber ?? "",
+        panNumber: user.kycApplication?.panNumber
+          ? canSeeFullPan
+            ? user.kycApplication.panNumber
+            : `••••••${user.kycApplication.panNumber.slice(-4)}`
+          : "",
         address: user.kycApplication?.address ?? "",
         profilePhotoUrl: user.profilePhotoUrl,
         joinedAt: user.createdAt.toISOString(),

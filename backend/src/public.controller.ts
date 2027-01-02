@@ -1,7 +1,12 @@
 import { Controller, Get, Header, NotFoundException, Param, Query, StreamableFile } from "@nestjs/common";
 import { ensureFloorPlanSeeded } from "./floor-plan";
 import { CacheService } from "./cache.service";
-import { persistMenuSnapshot, type PublicMenuItemPayload } from "./menu-version";
+import {
+  buildMenuQrTargetUrl,
+  persistMenuSnapshot,
+  renderMenuQrPngBuffer,
+  type PublicMenuItemPayload,
+} from "./menu-version";
 import { PrismaService } from "./prisma.service";
 
 export const BRANDING_CACHE_KEY = "public:branding";
@@ -35,11 +40,18 @@ export class PublicController {
         menuVersion: string;
         menuUpdatedAt: string | null;
         itemCount: number;
+        menuQrImageUrl?: string;
+        menuQrUrl?: string;
       }>(PUBLIC_MENU_CACHE_KEY);
-      if (cached && typeof cached.menuVersion === "string") return cached;
+      if (cached && typeof cached.menuVersion === "string") {
+        return {
+          ...cached,
+          menuQrImageUrl: `/api/public/menu-qr/${cached.menuVersion}`,
+          menuQrUrl: buildMenuQrTargetUrl(cached.menuVersion),
+        };
+      }
 
       const rows = await this.prisma.menuItem.findMany({
-        where: { isAvailable: true },
         select: {
           id: true,
           name: true,
@@ -118,6 +130,42 @@ export class PublicController {
       snapshotMissing: false,
       latestMenuVersion: livePayload.menuVersion,
     };
+  }
+
+  @Get("menu-qr/:version")
+  @Header("Cache-Control", "no-store")
+  @Header("X-Content-Type-Options", "nosniff")
+  async getMenuQrImage(@Param("version") version: string) {
+    const clean = (version ?? "").trim();
+    if (!clean || !/^[a-zA-Z0-9_-]{1,32}$/.test(clean)) {
+      throw new NotFoundException("Invalid menu QR version.");
+    }
+    const snap = await this.prisma.menuSnapshot.findUnique({
+      where: { version: clean },
+      select: { version: true, qrPngData: true, qrUrl: true },
+    });
+    if (!snap) {
+      throw new NotFoundException("Menu QR version not found.");
+    }
+    const expectedQrUrl = buildMenuQrTargetUrl(clean);
+    let pngBuffer: Buffer;
+    if (snap.qrPngData && snap.qrPngData.length > 0 && snap.qrUrl === expectedQrUrl) {
+      pngBuffer = Buffer.from(snap.qrPngData);
+    } else {
+      const rendered = await renderMenuQrPngBuffer(clean);
+      pngBuffer = rendered.buffer;
+      await this.prisma.menuSnapshot.update({
+        where: { version: clean },
+        data: {
+          qrPngData: new Uint8Array(pngBuffer),
+          qrUrl: rendered.qrUrl,
+        },
+      });
+    }
+    return new StreamableFile(pngBuffer, {
+      type: "image/png",
+      disposition: `inline; filename="gt-galaxy-menu-qr-${clean}.png"`,
+    });
   }
 
   @Get("menu/:id/photo")

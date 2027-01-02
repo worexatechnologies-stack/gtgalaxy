@@ -65,7 +65,8 @@ export function OffLoadingSettlementCard({
   const [wdCategory, setWdCategory] = React.useState<"PROFIT_ONLY" | "FULL_BALANCE">(
     player.eligibleProfitOnlyInr > 0 ? "PROFIT_ONLY" : "FULL_BALANCE"
   );
-  const [wdMethod, setWdMethod] = React.useState<"CASH" | "WALLET">("CASH");
+  const [walletInput, setWalletInput] = React.useState("0");
+  const [cashInput, setCashInput] = React.useState("0");
   const [wdCoins, setWdCoins] = React.useState<Record<number, number>>({
     50: 0,
     100: 0,
@@ -93,6 +94,63 @@ export function OffLoadingSettlementCard({
   );
   const coinsExactMatch = !needsCoinSplit || wdCoinSum === wdChips;
 
+  const parseTokenField = (raw: string): number => {
+    const trimmed = raw.trim();
+    if (trimmed === "") return 0;
+    if (!/^-?\d+$/.test(trimmed)) return NaN;
+    return Number.parseInt(trimmed, 10);
+  };
+  const walletTok = parseTokenField(walletInput);
+  const cashTok = parseTokenField(cashInput);
+  const splitNegative =
+    (Number.isFinite(walletTok) && walletTok < 0) ||
+    (Number.isFinite(cashTok) && cashTok < 0);
+  const splitInvalidInt = !Number.isFinite(walletTok) || !Number.isFinite(cashTok);
+  const splitSum =
+    Number.isFinite(walletTok) && Number.isFinite(cashTok) ? walletTok + cashTok : -1;
+  const splitMismatch = wdChips > 0 && (splitInvalidInt || splitNegative || splitSum !== wdChips);
+  const wdMethod: "CASH" | "WALLET" | "SPLIT" =
+    !splitMismatch && walletTok === wdChips
+      ? "WALLET"
+      : !splitMismatch && cashTok === wdChips
+        ? "CASH"
+        : "SPLIT";
+
+  const applySplit = (w: number, c: number) => {
+    setWalletInput(String(Math.max(0, Math.floor(w))));
+    setCashInput(String(Math.max(0, Math.floor(c))));
+  };
+
+  const handleWalletChange = (raw: string) => {
+    setWalletInput(raw);
+    const trimmed = raw.trim();
+    if (trimmed === "") {
+      setCashInput(String(wdChips));
+      return;
+    }
+    if (/^\d+$/.test(trimmed)) {
+      const w = Number.parseInt(trimmed, 10);
+      if (w >= 0 && w <= wdChips) {
+        setCashInput(String(wdChips - w));
+      }
+    }
+  };
+
+  const handleCashChange = (raw: string) => {
+    setCashInput(raw);
+    const trimmed = raw.trim();
+    if (trimmed === "") {
+      setWalletInput(String(wdChips));
+      return;
+    }
+    if (/^\d+$/.test(trimmed)) {
+      const c = Number.parseInt(trimmed, 10);
+      if (c >= 0 && c <= wdChips) {
+        setWalletInput(String(wdChips - c));
+      }
+    }
+  };
+
   const parsedBonusChips = Number.parseInt(bonusChips.trim() || "0", 10) || 0;
   const bonusInvalid =
     canGiveBonus && parsedBonusChips > 0 && bonusReason.trim().length < 3;
@@ -103,6 +161,11 @@ export function OffLoadingSettlementCard({
     setBonusReason("");
     setWdNote("");
   }, [player.seatBookingId, player.eligibleProfitOnlyInr]);
+
+  React.useEffect(() => {
+    setWalletInput("0");
+    setCashInput(String(wdChips));
+  }, [player.seatBookingId, wdCategory, wdChips]);
 
   React.useEffect(() => {
     setWdCoins(
@@ -121,7 +184,7 @@ export function OffLoadingSettlementCard({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canSubmit || wdAmountInr <= 0 || !coinsExactMatch || bonusInvalid) return;
+    if (!canSubmit || wdAmountInr <= 0 || !coinsExactMatch || splitMismatch || bonusInvalid) return;
     try {
       const returnedChipBreakdown = needsCoinSplit
         ? CLUB_COINS.map((c) => ({
@@ -134,6 +197,8 @@ export function OffLoadingSettlementCard({
         seatBookingId: player.seatBookingId,
         category: wdCategory,
         paymentMethod: wdMethod,
+        walletTokens: walletTok,
+        cashTokens: cashTok,
         amountInr: wdAmountInr,
         returnedChipBreakdown:
           returnedChipBreakdown.length > 0 ? returnedChipBreakdown : undefined,
@@ -142,10 +207,14 @@ export function OffLoadingSettlementCard({
           : {}),
         note: wdNote.trim() || undefined,
       });
+      const splitLabel =
+        wdMethod === "SPLIT"
+          ? `SPLIT (${walletTok}W / ${cashTok}C)`
+          : wdMethod;
       toast.success(
         showInr
-          ? `Off loading ${result.withdrawal?.settlementCode} (${fmt(wdAmountInr)} INR · ${wdMethod})${parsedBonusChips > 0 ? ` + ${parsedBonusChips} chips bonus` : ""} sent to Cashier.`
-          : `Off loading ${result.withdrawal?.settlementCode} (${formatChips(wdChips)} · ${wdMethod})${parsedBonusChips > 0 ? ` + ${parsedBonusChips} chips bonus` : ""} sent to Cashier.`
+          ? `Off loading ${result.withdrawal?.settlementCode} (${fmt(wdAmountInr)} INR · ${splitLabel})${parsedBonusChips > 0 ? ` + ${parsedBonusChips} chips bonus` : ""} sent to Cashier.`
+          : `Off loading ${result.withdrawal?.settlementCode} (${formatChips(wdChips)} · ${splitLabel})${parsedBonusChips > 0 ? ` + ${parsedBonusChips} chips bonus` : ""} sent to Cashier.`
       );
       setWdNote("");
       setBonusChips("");
@@ -215,31 +284,174 @@ export function OffLoadingSettlementCard({
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setWdMethod("CASH")}
-              className={`inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border text-xs font-bold ${
-                wdMethod === "CASH"
-                  ? "border-[#111827] bg-[#111827] text-white"
-                  : "border-[#E5E7EB] bg-[#F8FAFC] text-[#374151]"
+          {/* Two Settlement Options: Keep in Wallet + Cash Refund (exact split) */}
+          <div className="space-y-2.5 rounded-xl border border-[#F0B8C2] bg-[#FDF2F4]/45 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] font-bold text-[#111827]">
+                Split Returned Tokens · Keep in Wallet + Cash Refund
+              </p>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                  wdMethod === "WALLET"
+                    ? "bg-purple-100 text-purple-800"
+                    : wdMethod === "CASH"
+                      ? "bg-[#111827] text-white"
+                      : "bg-[#C9687A] text-white"
+                }`}
+              >
+                {wdMethod === "WALLET"
+                  ? "ALL WALLET"
+                  : wdMethod === "CASH"
+                    ? "ALL CASH"
+                    : "SPLIT PAYOUT"}
+              </span>
+            </div>
+
+            {/* Quick Presets */}
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                disabled={wdChips <= 0}
+                onClick={() => applySplit(wdChips, 0)}
+                className={`cursor-pointer rounded-lg border px-2.5 py-1 text-[10px] font-bold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                  !splitMismatch && walletTok === wdChips && wdChips > 0
+                    ? "border-purple-700 bg-purple-700 text-white"
+                    : "border-[#E5E7EB] bg-white text-purple-800 hover:border-purple-400"
+                }`}
+              >
+                All Wallet ({wdChips}W / 0C)
+              </button>
+              <button
+                type="button"
+                disabled={wdChips <= 0}
+                onClick={() => applySplit(0, wdChips)}
+                className={`cursor-pointer rounded-lg border px-2.5 py-1 text-[10px] font-bold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                  !splitMismatch && cashTok === wdChips && wdChips > 0
+                    ? "border-[#111827] bg-[#111827] text-white"
+                    : "border-[#E5E7EB] bg-white text-[#111827] hover:border-[#111827]"
+                }`}
+              >
+                All Cash (0W / {wdChips}C)
+              </button>
+              {wdChips >= 2 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const halfW = Math.floor(wdChips / 2);
+                    applySplit(halfW, wdChips - halfW);
+                  }}
+                  className={`cursor-pointer rounded-lg border px-2.5 py-1 text-[10px] font-bold transition ${
+                    !splitMismatch &&
+                    walletTok === Math.floor(wdChips / 2) &&
+                    cashTok === wdChips - Math.floor(wdChips / 2)
+                      ? "border-[#C9687A] bg-[#C9687A] text-white"
+                      : "border-[#E5E7EB] bg-white text-[#A84D5F] hover:border-[#C9687A]"
+                  }`}
+                >
+                  50 / 50 ({Math.floor(wdChips / 2)}W / {wdChips - Math.floor(wdChips / 2)}C)
+                </button>
+              )}
+              {wdChips >= 5 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const sixtyW = Math.round(wdChips * 0.6);
+                    applySplit(sixtyW, wdChips - sixtyW);
+                  }}
+                  className={`cursor-pointer rounded-lg border px-2.5 py-1 text-[10px] font-bold transition ${
+                    !splitMismatch &&
+                    walletTok === Math.round(wdChips * 0.6) &&
+                    cashTok === wdChips - Math.round(wdChips * 0.6)
+                      ? "border-[#C9687A] bg-[#C9687A] text-white"
+                      : "border-[#E5E7EB] bg-white text-[#A84D5F] hover:border-[#C9687A]"
+                  }`}
+                >
+                  60 / 40 ({Math.round(wdChips * 0.6)}W / {wdChips - Math.round(wdChips * 0.6)}C)
+                </button>
+              )}
+            </div>
+
+            {/* Two Auto-Balancing Token Inputs */}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label className="rounded-xl border border-purple-200 bg-white px-3 py-2">
+                <span className="flex items-center justify-between gap-1 text-[11px] font-bold text-purple-900">
+                  <span className="inline-flex items-center gap-1">
+                    <Wallet className="h-3.5 w-3.5 text-purple-700" />
+                    Keep in Wallet
+                  </span>
+                  <span className="font-mono text-[10px] font-normal text-purple-700">
+                    {showInr && Number.isFinite(walletTok) && walletTok >= 0
+                      ? `${fmt(walletTok * 100)} INR`
+                      : "tokens"}
+                  </span>
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  max={wdChips}
+                  step={1}
+                  disabled={wdChips <= 0}
+                  value={walletInput}
+                  onChange={(e) => handleWalletChange(e.target.value)}
+                  className={`mt-1 h-9 w-full rounded-lg border px-2.5 font-mono text-sm font-extrabold outline-none focus:border-purple-600 ${
+                    splitMismatch ? "border-red-400 text-red-700" : "border-purple-200 text-[#111827]"
+                  }`}
+                  aria-label="Keep in Wallet tokens"
+                />
+              </label>
+
+              <label className="rounded-xl border border-[#D1D5DB] bg-white px-3 py-2">
+                <span className="flex items-center justify-between gap-1 text-[11px] font-bold text-[#111827]">
+                  <span className="inline-flex items-center gap-1">
+                    <Banknote className="h-3.5 w-3.5 text-[#111827]" />
+                    Cash Refund
+                  </span>
+                  <span className="font-mono text-[10px] font-normal text-[#4B5563]">
+                    {showInr && Number.isFinite(cashTok) && cashTok >= 0
+                      ? `${fmt(cashTok * 100)} INR`
+                      : "tokens"}
+                  </span>
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  max={wdChips}
+                  step={1}
+                  disabled={wdChips <= 0}
+                  value={cashInput}
+                  onChange={(e) => handleCashChange(e.target.value)}
+                  className={`mt-1 h-9 w-full rounded-lg border px-2.5 font-mono text-sm font-extrabold outline-none focus:border-[#111827] ${
+                    splitMismatch ? "border-red-400 text-red-700" : "border-[#E5E7EB] text-[#111827]"
+                  }`}
+                  aria-label="Cash Refund tokens"
+                />
+              </label>
+            </div>
+
+            {/* Live Equation / Validation Bar */}
+            <div
+              className={`flex flex-wrap items-center justify-between gap-1.5 rounded-lg border px-3 py-2 font-mono text-[11px] ${
+                splitMismatch
+                  ? "border-red-300 bg-red-50 text-red-800"
+                  : "border-emerald-200 bg-emerald-50/80 text-emerald-950"
               }`}
             >
-              <Banknote className="h-3.5 w-3.5" />
-              CASH (Wallet = 0)
-            </button>
-            <button
-              type="button"
-              onClick={() => setWdMethod("WALLET")}
-              className={`inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border text-xs font-bold ${
-                wdMethod === "WALLET"
-                  ? "border-purple-700 bg-purple-700 text-white"
-                  : "border-[#E5E7EB] bg-[#F8FAFC] text-[#374151]"
-              }`}
-            >
-              <Wallet className="h-3.5 w-3.5" />
-              WALLET (Cash = 0)
-            </button>
+              <span>
+                Wallet{" "}
+                <strong>{Number.isFinite(walletTok) ? walletTok : "?"}</strong> + Cash{" "}
+                <strong>{Number.isFinite(cashTok) ? cashTok : "?"}</strong> ={" "}
+                <strong>{splitSum >= 0 ? splitSum : "?"}</strong> / {wdChips} tokens
+              </span>
+              <span className="text-[10px] font-bold">
+                {splitNegative
+                  ? "No negative tokens allowed"
+                  : splitInvalidInt
+                    ? "Enter whole numbers"
+                    : splitMismatch
+                      ? `Must equal ${wdChips} tokens`
+                      : "Exact Match"}
+              </span>
+            </div>
           </div>
 
           <div className="space-y-1 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2.5 text-xs">
@@ -383,9 +595,17 @@ export function OffLoadingSettlementCard({
             type="submit"
             variant="gold"
             isLoading={submitting}
-            disabled={!canSubmit || submitting || wdAmountInr <= 0 || !coinsExactMatch || bonusInvalid}
+            disabled={
+              !canSubmit ||
+              submitting ||
+              wdAmountInr <= 0 ||
+              !coinsExactMatch ||
+              splitMismatch ||
+              bonusInvalid
+            }
           >
-            Send {wdCategory === "PROFIT_ONLY" ? "Winning Only" : "Full Off Loading"} ({wdMethod})
+            Send {wdCategory === "PROFIT_ONLY" ? "Winning Only" : "Full Off Loading"} (
+            {wdMethod === "SPLIT" ? `SPLIT · ${walletTok}W / ${cashTok}C` : wdMethod})
           </Button>
         </form>
       </CardContent>

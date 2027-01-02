@@ -233,6 +233,8 @@ export class BookingsController {
             availableSeats += 1;
           }
 
+          const bookedByMe = c.bookedByUserId === request.user.id;
+          const canSeeOccupant = request.user.role !== "PLAYER" || bookedByMe;
           return {
             id: c.id,
             chairNumber: c.chairNumber,
@@ -245,10 +247,10 @@ export class BookingsController {
                 ? new Date(hold.expiresAtMs).toISOString()
                 : null,
             heldByMe: heldByMe && status !== "BOOKED",
-            bookedByMe: c.bookedByUserId === request.user.id,
-            bookedByUserId: c.bookedByUserId,
-            bookedByName: c.bookedByName,
-            bookedByPhotoUrl: c.bookedByPhotoUrl,
+            bookedByMe,
+            bookedByUserId: canSeeOccupant ? c.bookedByUserId : null,
+            bookedByName: canSeeOccupant ? c.bookedByName : null,
+            bookedByPhotoUrl: canSeeOccupant ? c.bookedByPhotoUrl : null,
             bookedCheckedIn: Boolean(c.bookedCheckedIn),
             bookedByPhone:
               request.user.role === "PLAYER" ? null : c.bookedByPhone,

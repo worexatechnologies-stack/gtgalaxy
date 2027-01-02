@@ -23,7 +23,6 @@ export function ForgotPasswordModal({
   defaultIdentifier = "",
 }: ForgotPasswordModalProps) {
   const [submitted, setSubmitted] = React.useState(false);
-  const [developmentResetUrl, setDevelopmentResetUrl] = React.useState("");
 
   const {
     register,
@@ -48,9 +47,8 @@ export function ForgotPasswordModal({
   const onSubmit = async (values: ForgotPasswordValues) => {
     try {
       const response = await fetch("/api/auth/password-reset/request", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: values.identifier.trim() }) });
-      const data = await response.json() as { error?: string; resetUrl?: string };
+      const data = await response.json() as { error?: string };
       if (!response.ok) throw new Error(data.error || "Could not create reset link.");
-      setDevelopmentResetUrl(data.resetUrl ?? "");
       setSubmitted(true);
       toast.success("If the account exists, a reset link has been sent.");
     } catch (error) {
@@ -100,7 +98,6 @@ export function ForgotPasswordModal({
           <p className="text-sm leading-relaxed text-[#4B5563]">
             If a staff account uses that email, password reset instructions are on the way.
           </p>
-          {developmentResetUrl && <a className="break-all text-xs font-semibold text-[#A84D5F] underline" href={developmentResetUrl}>Open development reset link</a>}
         </div>
       ) : (
         <form

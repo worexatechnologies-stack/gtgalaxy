@@ -55,6 +55,7 @@ import {
   type KitchenPrepSummaryItem,
   type MemberOrder,
   type MenuItem,
+  type MenuSnapshotSummary,
   nextOrderStatus,
   ORDER_STATUS_LABELS,
 } from "./types";
@@ -176,6 +177,9 @@ export function KitchenDashboardView() {
   const [menuUpdatedAt, setMenuUpdatedAt] = React.useState<string | null>(null);
   const [menuAvailableCount, setMenuAvailableCount] = React.useState<number>(0);
   const [miniQrDataUrl, setMiniQrDataUrl] = React.useState<string | null>(null);
+  const [menuQrImageUrl, setMenuQrImageUrl] = React.useState<string>("");
+  const [menuQrOrigin, setMenuQrOrigin] = React.useState<string>("");
+  const [storedQrs, setStoredQrs] = React.useState<MenuSnapshotSummary[]>([]);
   const [qrFlash, setQrFlash] = React.useState(false);
   const prevMenuVersionRef = React.useRef<string>("");
   const [counts, setCounts] = React.useState<KitchenOrderCounts>(EMPTY_COUNTS);
@@ -243,6 +247,35 @@ export function KitchenDashboardView() {
   const [deletingItem, setDeletingItem] = React.useState<MenuItem | null>(null);
   const [isDeletingMenuItem, setIsDeletingMenuItem] = React.useState(false);
 
+  const fetchStoredQrs = React.useCallback(async () => {
+    try {
+      const res = await fetch("/api/menu-snapshots", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        currentVersion?: string;
+        currentQrImageUrl?: string;
+        currentQrUrl?: string;
+        snapshots?: MenuSnapshotSummary[];
+      };
+      if (data.currentQrImageUrl) setMenuQrImageUrl(data.currentQrImageUrl);
+      if (data.currentQrUrl) {
+        try {
+          setMenuQrOrigin(new URL(data.currentQrUrl).origin);
+        } catch {
+          // Ignore invalid URL
+        }
+      }
+      if (Array.isArray(data.snapshots)) setStoredQrs(data.snapshots);
+    } catch {
+      // Keep last known stored QR history
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (!hasHydrated || !user) return;
+    void fetchStoredQrs();
+  }, [fetchStoredQrs, hasHydrated, user, menuVersion]);
+
   const applyMenuVersionMeta = React.useCallback(
     (
       nextVersion?: string,
@@ -261,6 +294,7 @@ export function KitchenDashboardView() {
         }
         prevMenuVersionRef.current = nextVersion;
         setMenuVersion(nextVersion);
+        setMenuQrImageUrl(`/api/public/menu-qr/${nextVersion}`);
       }
       if (nextUpdatedAt !== undefined) setMenuUpdatedAt(nextUpdatedAt);
       if (typeof nextCount === "number") setMenuAvailableCount(nextCount);
@@ -271,7 +305,8 @@ export function KitchenDashboardView() {
   React.useEffect(() => {
     if (!menuVersion || typeof window === "undefined") return;
     let active = true;
-    const qrUrl = buildMenuQrUrl(window.location.origin, "", "", menuVersion);
+    const baseOrigin = menuQrOrigin || window.location.origin;
+    const qrUrl = buildMenuQrUrl(baseOrigin, "", "", menuVersion);
     QRCode.toDataURL(qrUrl, {
       width: 240,
       margin: 2,
@@ -285,7 +320,7 @@ export function KitchenDashboardView() {
     return () => {
       active = false;
     };
-  }, [menuVersion]);
+  }, [menuVersion, menuQrOrigin]);
 
   const [menuName, setMenuName] = React.useState("");
   const [menuDescription, setMenuDescription] = React.useState("");
@@ -1234,12 +1269,14 @@ export function KitchenDashboardView() {
 
   return (
     <main className="mx-auto w-full max-w-[1440px] space-y-4 pb-8">
-      {/* Compact Luxury Header */}
-      <header className="relative isolate overflow-hidden rounded-2xl border border-[#F6D8DD] bg-gradient-to-br from-[#FFFCF8] via-[#F8FAFC] to-[#FDF2F4] px-5 py-4 text-[#111827] shadow-[0_8px_24px_-10px_rgba(15,23,42,0.14)] sm:px-6">
+      {/* Compact Luxury Header (overflow-visible so Alerts dropdown never clips!) */}
+      <header className="relative z-30 rounded-2xl border border-[#F6D8DD] bg-gradient-to-br from-[#FFFCF8] via-[#F8FAFC] to-[#FDF2F4] px-5 py-4 text-[#111827] shadow-[0_8px_24px_-10px_rgba(15,23,42,0.14)] sm:px-6">
         <div
           aria-hidden="true"
-          className="absolute -right-14 -top-20 -z-10 h-52 w-52 rounded-full bg-[#F6D8DD]/35 blur-3xl"
-        />
+          className="pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-2xl"
+        >
+          <div className="absolute -right-14 -top-20 h-52 w-52 rounded-full bg-[#F6D8DD]/40 blur-3xl" />
+        </div>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#C9687A] to-[#A84D5F] text-white shadow-sm">
@@ -1276,9 +1313,17 @@ export function KitchenDashboardView() {
               variant="primary"
               size="sm"
               leftIcon={<QrCode className="h-3.5 w-3.5" />}
-              onClick={() => setQrModalOpen(true)}
+              onClick={() => {
+                void fetchStoredQrs();
+                setQrModalOpen(true);
+              }}
             >
-              Menu QR
+              <span>Menu QR</span>
+              {menuVersion && (
+                <span className="ml-1 hidden rounded bg-white/20 px-1.5 py-0.5 font-mono text-[10px] font-bold sm:inline">
+                  v.{menuVersion.slice(0, 6)}
+                </span>
+              )}
             </Button>
             <Button
               variant="outline"
@@ -1553,11 +1598,11 @@ export function KitchenDashboardView() {
           >
             <div className="flex items-center gap-4">
               <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl border border-[#F0B8C2] bg-white p-1.5 shadow-2xs">
-                {miniQrDataUrl ? (
+                {menuQrImageUrl || miniQrDataUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    src={miniQrDataUrl}
-                    alt="Live auto-regenerating menu QR code"
+                    src={menuQrImageUrl || miniQrDataUrl || ""}
+                    alt="Live auto-regenerating menu QR code stored in database"
                     className="h-full w-full object-contain"
                   />
                 ) : (
@@ -1605,6 +1650,15 @@ export function KitchenDashboardView() {
             </div>
 
             <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {menuQrImageUrl && (
+                <a
+                  href={menuQrImageUrl}
+                  download={`gt-galaxy-menu-qr-${menuVersion || "live"}.png`}
+                  className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-semibold text-[#111827] transition hover:border-[#C9687A] hover:text-[#A84D5F]"
+                >
+                  Download Stored QR
+                </a>
+              )}
               <Button
                 variant="primary"
                 size="sm"
@@ -1615,6 +1669,81 @@ export function KitchenDashboardView() {
               </Button>
             </div>
           </div>
+
+          {/* Stored QR Code History (Saved Automatically in PostgreSQL on Every Edit) */}
+          {storedQrs.length > 0 && (
+            <Card className="overflow-hidden border-[#E5E7EB] bg-white">
+              <CardHeader className="flex flex-row items-center justify-between border-b border-[#E5E7EB] bg-[#F8FAFC] py-3">
+                <div>
+                  <CardTitle className="text-sm text-[#111827]">
+                    Stored Menu QR Codes ({storedQrs.length})
+                  </CardTitle>
+                  <CardDescription className="text-[11px]">
+                    Every add, edit, photo change, stock toggle, or delete automatically generates and saves a new QR image in PostgreSQL.
+                  </CardDescription>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void fetchStoredQrs()}
+                >
+                  Refresh History
+                </Button>
+              </CardHeader>
+              <CardContent className="p-3">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                  {storedQrs.slice(0, 8).map((snap) => (
+                    <div
+                      key={snap.version}
+                      className={`flex items-center gap-3 rounded-xl border p-2.5 text-xs ${
+                        snap.isLatest
+                          ? "border-[#C9687A] bg-[#FDF2F4]/60"
+                          : "border-[#E5E7EB] bg-white"
+                      }`}
+                    >
+                      <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-[#E5E7EB] bg-white p-1">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={snap.qrImageUrl}
+                          alt={`Stored QR v.${snap.version}`}
+                          className="h-full w-full object-contain"
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate font-mono font-bold text-[#111827]">
+                            v.{snap.version}
+                          </span>
+                          <StatusBadge
+                            label={snap.isLatest ? "CURRENT" : "OLD"}
+                            variant={snap.isLatest ? "success" : "neutral"}
+                            dot={false}
+                          />
+                        </div>
+                        <p className="text-[10px] text-[#4B5563]">
+                          {snap.itemCount} items ·{" "}
+                          {new Date(snap.createdAt).toLocaleString("en-IN", {
+                            timeZone: "Asia/Kolkata",
+                            day: "2-digit",
+                            month: "short",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </p>
+                        <a
+                          href={snap.qrImageUrl}
+                          download={`gt-galaxy-menu-qr-${snap.version}.png`}
+                          className="inline-block text-[10px] font-semibold text-[#A84D5F] hover:underline"
+                        >
+                          Download PNG
+                        </a>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          )}
 
           <div className={isReadOnly ? "grid gap-5" : "grid gap-5 lg:grid-cols-[0.9fr_1.1fr]"}>
           {!isReadOnly && (

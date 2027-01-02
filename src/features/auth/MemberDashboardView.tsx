@@ -33,8 +33,8 @@ import {
   MemberWalletSummaryBar,
 } from "@/features/tokens/MemberWalletPanel";
 import { MemberSessionPanel } from "./MemberSessionPanel";
-import { MenuQrCodeModal } from "@/features/orders/MenuQrCodeModal";
 import { MenuQrScannerModal } from "@/features/orders/MenuQrScannerModal";
+import { readScannedMenuVersion } from "@/features/orders/menuQr";
 import {
   MemberTableRequest,
   type ClubTableSummary,
@@ -78,8 +78,9 @@ export function MemberDashboardView() {
   const [loadError, setLoadError] = React.useState("");
   const [activeView, setActiveView] = React.useState<MemberView>("home");
   const [profileOpen, setProfileOpen] = React.useState(false);
-  const [qrModalOpen, setQrModalOpen] = React.useState(false);
   const [scannerOpen, setScannerOpen] = React.useState(false);
+  const [liveMenuVersion, setLiveMenuVersion] = React.useState("");
+  const [scannedMenuVersion, setScannedMenuVersion] = React.useState("");
 
   const [clubTables, setClubTables] = React.useState<ClubTableSummary[]>([]);
   const [activeRequest, setActiveRequest] =
@@ -87,12 +88,33 @@ export function MemberDashboardView() {
   const [activeBookingPreview, setActiveBookingPreview] =
     React.useState<HomeBookingPreview | null>(null);
   const hasActiveBooking = Boolean(activeBookingPreview || activeRequest);
+  const isCheckedIn = Boolean(activeBookingPreview?.checkedInAt);
+
+  const syncMenuScanStatus = React.useCallback(async () => {
+    setScannedMenuVersion(readScannedMenuVersion());
+    try {
+      const res = await fetch("/api/public/menu", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as { menuVersion?: string };
+      if (data.menuVersion) setLiveMenuVersion(data.menuVersion);
+    } catch {
+      // Non-blocking
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void syncMenuScanStatus();
+  }, [syncMenuScanStatus]);
 
   const navigateView = React.useCallback((next: MemberView) => {
-    if (next === "food" && !hasActiveBooking) {
-      toast.info("Book a table first to order food & drinks.");
-      setActiveView("tables");
-      setUrlParams({ view: "tables" }, "push");
+    if (next === "food" && !isCheckedIn) {
+      toast.info(
+        hasActiveBooking
+          ? "Check in at Reception first to unlock the Menu QR Scanner."
+          : "Book a table and check in at Reception first."
+      );
+      setActiveView(hasActiveBooking ? "home" : "tables");
+      setUrlParams({ view: hasActiveBooking ? null : "tables" }, "push");
       return;
     }
     setActiveView(next);
@@ -103,7 +125,7 @@ export function MemberDashboardView() {
       },
       "push"
     );
-  }, [hasActiveBooking]);
+  }, [hasActiveBooking, isCheckedIn]);
 
   React.useEffect(() => {
     const syncFromUrl = () => {
@@ -178,7 +200,13 @@ export function MemberDashboardView() {
     }
   }, []);
 
-  useRealtimeRefresh(["seat.updated", "booking.updated"], loadBookingPreview);
+  useRealtimeRefresh(
+    ["seat.updated", "booking.updated", "checkin.updated", "menu.updated"],
+    React.useCallback(() => {
+      void loadBookingPreview();
+      void syncMenuScanStatus();
+    }, [loadBookingPreview, syncMenuScanStatus])
+  );
 
   const handleTableDataChange = React.useCallback(
     (
@@ -328,7 +356,9 @@ export function MemberDashboardView() {
   );
   const totalSeatsCount = clubTables.reduce((sum, t) => sum + t.seats, 0);
   const effectiveView: MemberView =
-    activeView === "food" && !hasActiveBooking ? "home" : activeView;
+    activeView === "food" && !isCheckedIn ? "home" : activeView;
+  const menuUnlockedByQr =
+    isCheckedIn && Boolean(liveMenuVersion) && scannedMenuVersion === liveMenuVersion;
 
   return (
     <div className="relative flex min-h-dvh w-full flex-col overflow-x-clip bg-white text-[#111827]">
@@ -394,15 +424,17 @@ export function MemberDashboardView() {
               <Wallet className="h-3.5 w-3.5" />
               <span>Wallet</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setScannerOpen(true)}
-              aria-label="Scan Food Menu QR"
-              className="inline-flex h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#F0B8C2] bg-[#FDF2F4] px-2.5 text-xs font-semibold text-[#A84D5F] transition hover:bg-[#C9687A] hover:text-white sm:px-3.5 cursor-pointer"
-            >
-              <ScanLine className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
-              <span className="hidden sm:inline">Scan Menu</span>
-            </button>
+            {isCheckedIn && (
+              <button
+                type="button"
+                onClick={() => setScannerOpen(true)}
+                aria-label="Scan Food Menu QR"
+                className="inline-flex h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#F0B8C2] bg-[#FDF2F4] px-2.5 text-xs font-semibold text-[#A84D5F] transition hover:bg-[#C9687A] hover:text-white sm:px-3.5 cursor-pointer"
+              >
+                <ScanLine className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                <span className="hidden sm:inline">Scan Menu</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setProfileOpen(true)}
@@ -481,7 +513,7 @@ export function MemberDashboardView() {
             {/* Experience Cards — Unified full width matching My Chip Tokens & QR Bar */}
             <div
               className={
-                hasActiveBooking
+                isCheckedIn
                   ? "grid w-full grid-cols-1 items-stretch gap-4 md:grid-cols-2 md:gap-5"
                   : "w-full"
               }
@@ -571,11 +603,11 @@ export function MemberDashboardView() {
                 )}
               </button>
 
-              {/* Card 2: Food & Drinks — shown only after booking a table */}
-              {hasActiveBooking && (
+              {/* Card 2: Food & Drinks QR Scanner — shown strictly AFTER check-in */}
+              {isCheckedIn && (
                 <button
                   type="button"
-                  onClick={() => navigateView("food")}
+                  onClick={() => setScannerOpen(true)}
                   className="group flex h-full w-full flex-col overflow-hidden rounded-2xl border border-[#F6D8DD] bg-white text-left shadow-[0_6px_22px_-10px_rgba(15,23,42,0.10)] transition hover:-translate-y-0.5 hover:border-[#C9687A] hover:shadow-[0_12px_28px_-10px_rgba(15,23,42,0.16)] cursor-pointer"
                 >
                   <div className="flex items-center justify-between gap-2 border-b border-[#E5E7EB]/80 bg-[#C9687A] px-4 py-3 text-white sm:px-5 sm:py-3.5">
@@ -586,7 +618,7 @@ export function MemberDashboardView() {
                       </h2>
                     </div>
                     <span className="shrink-0 rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-semibold">
-                      Table Delivery
+                      QR Required
                     </span>
                   </div>
 
@@ -601,16 +633,19 @@ export function MemberDashboardView() {
                       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#111827]/55 via-transparent to-transparent" />
                       <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#F6D8DD]/80 bg-white/95 px-2.5 py-0.5 text-[10px] font-semibold tracking-wide text-[#111827] shadow-2xs">
                         <span className="h-1.5 w-1.5 rounded-full bg-[#C9687A]" />
-                        Complimentary
+                        {menuUnlockedByQr ? "QR Verified" : "Scan Kitchen QR"}
                       </span>
                     </div>
 
                     <div className="flex w-full flex-1 flex-col items-center gap-2.5">
                       <p className="text-xs text-[#4B5563] sm:text-[13px]">
-                        Scan the Menu QR code to view items &amp; order free food &amp; drinks to your seat.
+                        {menuUnlockedByQr
+                          ? "Latest Kitchen QR scanned! Scan again anytime if the menu updates."
+                          : "Scan the live Kitchen QR code to unlock the menu & order free."}
                       </p>
                       <span className="mt-auto inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#C9687A] px-6 text-sm font-semibold text-white transition group-hover:bg-[#A84D5F] sm:min-h-[40px] sm:w-auto">
-                        <span>Menu QR &amp; Scan</span>
+                        <ScanLine className="h-4 w-4" />
+                        <span>Scan Menu QR</span>
                         <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
                       </span>
                     </div>
@@ -622,42 +657,71 @@ export function MemberDashboardView() {
             {/* My Tokens Balance & History */}
             <MemberTokensSection />
 
-            {/* Food Menu QR Code & Live Scanner Bar — exact same width & white card system */}
-            <div className="flex w-full flex-col items-stretch justify-between gap-3 rounded-2xl border border-[#F6D8DD] bg-white p-4 shadow-[0_6px_22px_-10px_rgba(15,23,42,0.10)] sm:flex-row sm:items-center sm:px-5">
-              <div className="flex items-center gap-3">
-                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-[#F0B8C2] bg-[#FDF2F4] text-[#111827]">
-                  <QrCode className="h-5 w-5" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-[#111827]">
-                    Food Menu QR &amp; Scanner
-                  </p>
-                  <p className="text-xs leading-relaxed text-[#4B5563]">
-                    Auto-updated black QR code — scan to view the menu &amp; order free food &amp; drinks.
-                  </p>
+            {/* QR Scanner Bar — shown strictly AFTER check-in (never displays menu or Kitchen QR before scan) */}
+            {isCheckedIn ? (
+              <div className="flex w-full flex-col items-stretch justify-between gap-3 rounded-2xl border border-[#F6D8DD] bg-white p-4 shadow-[0_6px_22px_-10px_rgba(15,23,42,0.10)] sm:flex-row sm:items-center sm:px-5">
+                <div className="flex items-center gap-3">
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-[#F0B8C2] bg-[#FDF2F4] text-[#A84D5F]">
+                    <ScanLine className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-[#111827]">
+                      {menuUnlockedByQr
+                        ? "Kitchen Menu Unlocked"
+                        : "Scan Kitchen Menu QR"}
+                    </p>
+                    <p className="text-xs leading-relaxed text-[#4B5563]">
+                      {menuUnlockedByQr
+                        ? "You scanned the current menu QR. Tap below to re-open or scan an updated QR."
+                        : "Menu items stay hidden until you scan the latest QR code from the Kitchen."}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  {menuUnlockedByQr && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="min-h-[42px] rounded-full sm:min-h-[36px]"
+                      onClick={() =>
+                        router.push(
+                          `/menu?v=${encodeURIComponent(liveMenuVersion)}${
+                            bookedTableLabel
+                              ? `&table=${encodeURIComponent(bookedTableLabel)}`
+                              : ""
+                          }${
+                            activeBookingPreview?.chairs?.length
+                              ? `&seat=${encodeURIComponent(activeBookingPreview.chairs.join(", "))}`
+                              : ""
+                          }`
+                        )
+                      }
+                    >
+                      Open Menu
+                    </Button>
+                  )}
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    className="min-h-[42px] rounded-full sm:min-h-[36px]"
+                    leftIcon={<ScanLine className="h-3.5 w-3.5" />}
+                    onClick={() => setScannerOpen(true)}
+                  >
+                    Scan QR
+                  </Button>
                 </div>
               </div>
-              <div className="grid shrink-0 grid-cols-2 gap-2 sm:flex sm:items-center">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="min-h-[42px] rounded-full sm:min-h-[36px]"
-                  leftIcon={<QrCode className="h-3.5 w-3.5" />}
-                  onClick={() => setQrModalOpen(true)}
-                >
-                  Menu QR
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  className="min-h-[42px] rounded-full sm:min-h-[36px]"
-                  leftIcon={<ScanLine className="h-3.5 w-3.5" />}
-                  onClick={() => setScannerOpen(true)}
-                >
-                  Scan QR
-                </Button>
+            ) : (
+              <div className="flex w-full items-center gap-3 rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] p-4 text-xs text-[#4B5563] sm:px-5">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-[#F0B8C2] bg-white text-[#A84D5F]">
+                  <QrCode className="h-4 w-4" />
+                </span>
+                <p>
+                  <strong className="text-[#111827]">Food Menu QR Scanner locked:</strong>{" "}
+                  Check in at Reception first to unlock the QR scanner and order complimentary food &amp; drinks.
+                </p>
               </div>
-            </div>
+            )}
           </section>
         ) : (
           <div className="space-y-4">
@@ -717,7 +781,7 @@ export function MemberDashboardView() {
                     <span>Wallet</span>
                   </button>
 
-                  {hasActiveBooking && (
+                  {isCheckedIn && (
                     <button
                       type="button"
                       role="tab"
@@ -752,6 +816,7 @@ export function MemberDashboardView() {
               <MemberFoodQrPanel
                 bookedTableLabel={bookedTableLabel}
                 bookedSeatsLabel={activeBookingPreview?.chairs.join(", ") ?? ""}
+                isCheckedIn={isCheckedIn}
                 onOpenScanner={() => setScannerOpen(true)}
               />
             )}
@@ -766,7 +831,7 @@ export function MemberDashboardView() {
       >
         <div
           className={`mx-auto grid max-w-md gap-1 ${
-            hasActiveBooking ? "grid-cols-5" : "grid-cols-4"
+            isCheckedIn ? "grid-cols-5" : "grid-cols-4"
           }`}
         >
           {[
@@ -800,7 +865,7 @@ export function MemberDashboardView() {
                 navigateView("wallet");
               },
             },
-            ...(hasActiveBooking
+            ...(isCheckedIn
               ? [
                   {
                     id: "food",
@@ -977,16 +1042,12 @@ export function MemberDashboardView() {
         </div>
       )}
 
-      <MenuQrCodeModal
-        open={qrModalOpen}
-        onClose={() => setQrModalOpen(false)}
-        defaultTableLabel={bookedTableLabel}
-        defaultSeatLabel={activeBookingPreview?.chairs.join(", ") ?? ""}
-      />
-
       <MenuQrScannerModal
         open={scannerOpen}
-        onClose={() => setScannerOpen(false)}
+        onClose={() => {
+          setScannerOpen(false);
+          void syncMenuScanStatus();
+        }}
       />
     </div>
   );

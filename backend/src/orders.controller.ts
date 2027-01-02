@@ -449,6 +449,8 @@ export class OrdersController {
       menuVersion: menuVersionMeta.menuVersion,
       menuUpdatedAt: menuVersionMeta.menuUpdatedAt,
       menuAvailableCount: menuVersionMeta.itemCount,
+      menuQrImageUrl: menuVersionMeta.menuQrImageUrl,
+      menuQrUrl: menuVersionMeta.menuQrUrl,
       total,
       page,
       limit,
@@ -713,7 +715,7 @@ export class OrdersController {
         })
       : created;
 
-    const versionMeta = await this.getMenuVersionMeta();
+    const versionMeta = await this.getMenuVersionMeta(request.user.id);
     await this.notifications.notifyRole("KITCHEN_STAFF", {
       category: "MENU",
       type: "MENU_ADDED",
@@ -747,6 +749,7 @@ export class OrdersController {
   )
   async updateMenuItemPhoto(
     @Param("id") id: string,
+    @Req() request: AuthRequest,
     @UploadedFile() photo?: UploadedPhotoFile
   ) {
     if (!photo) {
@@ -768,7 +771,7 @@ export class OrdersController {
       },
       select: MENU_PUBLIC_SELECT,
     });
-    const versionMeta = await this.getMenuVersionMeta();
+    const versionMeta = await this.getMenuVersionMeta(request.user.id);
     await this.cache.del(...MENU_CACHE_KEYS);
     this.realtime.publish("menu.updated");
     return { item: this.serializeMenu(item), ...versionMeta };
@@ -778,6 +781,7 @@ export class OrdersController {
   @Roles("KITCHEN_STAFF")
   async updateMenuItem(
     @Param("id") id: string,
+    @Req() request: AuthRequest,
     @Body()
     body: {
       name?: string;
@@ -841,7 +845,7 @@ export class OrdersController {
       data: updateData,
       select: MENU_PUBLIC_SELECT,
     });
-    const versionMeta = await this.getMenuVersionMeta();
+    const versionMeta = await this.getMenuVersionMeta(request.user.id);
     await this.notifications.notifyRole("KITCHEN_STAFF", {
       category: "MENU",
       type: "MENU_UPDATED",
@@ -862,7 +866,7 @@ export class OrdersController {
 
   @Delete("menu-items/:id")
   @Roles("KITCHEN_STAFF")
-  async deleteMenuItem(@Param("id") id: string) {
+  async deleteMenuItem(@Param("id") id: string, @Req() request: AuthRequest) {
     const existing = await this.prisma.menuItem.findUnique({
       where: { id },
       select: { id: true, name: true },
@@ -872,7 +876,7 @@ export class OrdersController {
     }
 
     await this.prisma.menuItem.delete({ where: { id } });
-    const versionMeta = await this.getMenuVersionMeta();
+    const versionMeta = await this.getMenuVersionMeta(request.user.id);
     await this.notifications.notifyRole("KITCHEN_STAFF", {
       category: "MENU",
       type: "MENU_DELETED",
@@ -885,9 +889,65 @@ export class OrdersController {
     return { success: true, deletedId: existing.id, ...versionMeta };
   }
 
-  private async getMenuVersionMeta() {
+  @Get("menu-snapshots")
+  @Roles("KITCHEN_STAFF", "SUPER_ADMIN")
+  async listMenuSnapshots() {
+    const [allItems, snapshots] = await Promise.all([
+      this.prisma.menuItem.findMany({
+        select: {
+          id: true,
+          name: true,
+          description: true,
+          category: true,
+          imageUrl: true,
+          isAvailable: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      }),
+      this.prisma.menuSnapshot.findMany({
+        select: {
+          version: true,
+          itemCount: true,
+          qrUrl: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: "desc" },
+        take: 30,
+      }),
+    ]);
+
+    const { meta } = await persistMenuSnapshot(this.prisma, allItems);
+    const refreshed = snapshots.some((s) => s.version === meta.menuVersion)
+      ? snapshots
+      : await this.prisma.menuSnapshot.findMany({
+          select: {
+            version: true,
+            itemCount: true,
+            qrUrl: true,
+            createdAt: true,
+          },
+          orderBy: { createdAt: "desc" },
+          take: 30,
+        });
+
+    return {
+      currentVersion: meta.menuVersion,
+      currentQrImageUrl: meta.menuQrImageUrl,
+      currentQrUrl: meta.menuQrUrl,
+      snapshots: refreshed.map((s) => ({
+        version: s.version,
+        itemCount: s.itemCount,
+        qrUrl: s.qrUrl ?? meta.menuQrUrl,
+        qrImageUrl: `/api/public/menu-qr/${s.version}`,
+        createdAt: s.createdAt.toISOString(),
+        isLatest: s.version === meta.menuVersion,
+      })),
+    };
+  }
+
+  private async getMenuVersionMeta(createdBy?: string) {
     const items = await this.prisma.menuItem.findMany({
-      where: { isAvailable: true },
       select: {
         id: true,
         name: true,
@@ -899,7 +959,7 @@ export class OrdersController {
         updatedAt: true,
       },
     });
-    const { meta } = await persistMenuSnapshot(this.prisma, items);
+    const { meta } = await persistMenuSnapshot(this.prisma, items, createdBy);
     return meta;
   }
 

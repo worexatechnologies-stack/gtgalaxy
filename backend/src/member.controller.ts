@@ -157,18 +157,11 @@ export class MemberController {
     "BOUNCER"
   )
   async getProfilePhoto(@Req() request: AuthRequest, @Param("userId") userId: string) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) {
+      throw new BadRequestException("Invalid user ID.");
+    }
     if (request.user.role === "PLAYER" && request.user.id !== userId) {
-      const hasActiveSeat = await this.prisma.seatBooking.findFirst({
-        where: {
-          userId,
-          checkedOutAt: null,
-          chairs: { some: { activeKey: { not: null } } },
-        },
-        select: { id: true },
-      });
-      if (!hasActiveSeat) {
-        throw new ForbiddenException("You can view another member’s photo while they have an active seat booking.");
-      }
+      throw new ForbiddenException("You can only view your own profile photo.");
     }
     const diskPath = join(PROFILE_UPLOAD_DIR, `${userId}.webp`);
     try {
@@ -474,6 +467,13 @@ export class MemberController {
   @Roles("PLAYER")
   async placeOrder(@Req() request: AuthRequest, @Body() body: { tableLabel?: string; seatLabel?: string; note?: string; items?: { menuItemId: string; quantity: number }[] }) {
     const approved = await this.requireApproved(request.user.id);
+    const activeCheckIn = await this.prisma.seatBooking.findFirst({
+      where: { userId: request.user.id, checkedInAt: { not: null }, checkedOutAt: null },
+      select: { id: true },
+    });
+    if (!activeCheckIn) {
+      throw new ForbiddenException("Check in at Reception first before scanning the menu QR or ordering food.");
+    }
     const tableLabel = body.tableLabel?.trim() ?? "";
     const input = body.items ?? [];
     if (!tableLabel || tableLabel.length > 80 || !input.length || input.length > 30) throw new BadRequestException("Enter a table and add at least one menu item.");
@@ -524,7 +524,11 @@ export class MemberController {
 
   private serializeKyc(application: { id: string; phone: string; fullName: string; email: string; panNumber: string; address: string; uploadedDocuments: { field: string; fileName: string; mimeType: string; size: number }[]; status: string; submittedAt: Date; reviewedAt: Date | null; reviewedBy: string | null }, profilePhotoUrl?: string) {
     const documents = Object.fromEntries(application.uploadedDocuments.map((document) => [document.field, { fileName: document.fileName, mimeType: document.mimeType, size: document.size, url: `/api/member/kyc/documents/${document.field}` }]));
-    return { id: application.id, mobileNumber: application.phone, fullName: application.fullName, email: application.email, panNumber: application.panNumber, address: application.address, documents, profilePhotoUrl, status: application.status, submittedAt: application.submittedAt.toISOString(), reviewedAt: application.reviewedAt?.toISOString(), reviewedBy: application.reviewedBy ?? undefined };
+    const exposedPan =
+      application.status === "APPROVED" && application.panNumber
+        ? `••••••${application.panNumber.slice(-4)}`
+        : application.panNumber;
+    return { id: application.id, mobileNumber: application.phone, fullName: application.fullName, email: application.email, panNumber: exposedPan, address: application.address, documents, profilePhotoUrl, status: application.status, submittedAt: application.submittedAt.toISOString(), reviewedAt: application.reviewedAt?.toISOString() };
   }
 
   @Get("kyc/documents/:type")

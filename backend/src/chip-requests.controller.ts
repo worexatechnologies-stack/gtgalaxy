@@ -31,7 +31,7 @@ import {
 } from "./chip-ratio";
 import { formatCallTimeLabel, parseCallTimeInput } from "./call-time";
 import { NotificationsService } from "./notifications.service";
-import { nextChipRequestCode } from "./short-code";
+import { nextChipRequestCode, nextWalletTxCode } from "./short-code";
 import { FinancialAccountingService } from "./financial-accounting.service";
 import { PrismaService } from "./prisma.service";
 import { RealtimeService } from "./realtime.service";
@@ -225,6 +225,7 @@ export class ChipRequestsController {
               kycStatus: true,
               profilePhotoUrl: true,
               balanceAccount: { select: { balanceInr: true } },
+              walletAccount: { select: { balanceInr: true } },
             },
           },
           seatBooking: {
@@ -260,6 +261,7 @@ export class ChipRequestsController {
               kycStatus: true,
               profilePhotoUrl: true,
               balanceAccount: { select: { balanceInr: true } },
+              walletAccount: { select: { balanceInr: true } },
             },
           },
           table: {
@@ -272,9 +274,10 @@ export class ChipRequestsController {
     ]);
 
     const activeBookingIds = activeBookings.map((b) => b.id);
-    const activeBookingStats =
+    const activePlayerIds = Array.from(new Set(activeBookings.map((b) => b.user.id)));
+    const [activeBookingStats, pendingBalanceGroups] = await Promise.all([
       activeBookingIds.length > 0
-        ? await this.prisma.chipRequest.groupBy({
+        ? this.prisma.chipRequest.groupBy({
             by: ["seatBookingId", "status"],
             where: {
               seatBookingId: { in: activeBookingIds },
@@ -283,7 +286,23 @@ export class ChipRequestsController {
             _count: { _all: true },
             _sum: { totalChipValueInr: true, requestedAmountInr: true },
           })
-        : [];
+        : Promise.resolve([]),
+      activePlayerIds.length > 0
+        ? this.prisma.chipRequest.groupBy({
+            by: ["userId"],
+            where: {
+              userId: { in: activePlayerIds },
+              paymentMethod: "BALANCE",
+              status: "PENDING",
+            },
+            _sum: { requestedAmountInr: true },
+          })
+        : Promise.resolve([]),
+    ]);
+    const pendingBalanceByUser = new Map<string, number>();
+    for (const g of pendingBalanceGroups) {
+      pendingBalanceByUser.set(g.userId, g._sum.requestedAmountInr ?? 0);
+    }
 
     const perBookingStats = new Map<
       string,
@@ -350,7 +369,11 @@ export class ChipRequestsController {
           playerPhone: r.user.phone ?? "",
           playerEmail: r.user.email ?? "",
           playerKycStatus: r.user.kycStatus,
-          playerBalanceInr: r.user.balanceAccount?.balanceInr ?? 0,
+          playerBalanceInr:
+            (r.user.walletAccount?.balanceInr ?? 0) +
+            (r.user.balanceAccount?.balanceInr ?? 0),
+          playerWalletBalanceInr: r.user.walletAccount?.balanceInr ?? 0,
+          playerClubBalanceInr: r.user.balanceAccount?.balanceInr ?? 0,
           profilePhotoUrl: r.user.profilePhotoUrl,
           tableId: r.table.id,
           tableNumber: r.table.number,
@@ -445,7 +468,15 @@ export class ChipRequestsController {
           phone: b.user.phone ?? "",
           email: b.user.email ?? "",
           kycStatus: b.user.kycStatus,
-          balanceInr: b.user.balanceAccount?.balanceInr ?? 0,
+          balanceInr: Math.max(
+            0,
+            (b.user.walletAccount?.balanceInr ?? 0) +
+              (b.user.balanceAccount?.balanceInr ?? 0) -
+              (pendingBalanceByUser.get(b.user.id) ?? 0)
+          ),
+          walletBalanceInr: b.user.walletAccount?.balanceInr ?? 0,
+          clubBalanceInr: b.user.balanceAccount?.balanceInr ?? 0,
+          reservedBalanceInr: pendingBalanceByUser.get(b.user.id) ?? 0,
           profilePhotoUrl: b.user.profilePhotoUrl,
           tableId: b.table.id,
           tableNumber: b.table.number,
@@ -647,12 +678,21 @@ export class ChipRequestsController {
           }
 
           if (paymentMethod === "BALANCE") {
-            const balRows = await tx.$queryRaw<Array<{ balanceInr: number }>>`
-              SELECT "balanceInr" FROM "PlayerBalanceAccount"
-              WHERE "userId" = ${booking.userId}::uuid
-              FOR UPDATE
-            `;
-            const currentBalance = balRows[0]?.balanceInr ?? 0;
+            const [walletRows, balRows] = await Promise.all([
+              tx.$queryRaw<Array<{ balanceInr: number }>>`
+                SELECT "balanceInr" FROM "PlayerWalletAccount"
+                WHERE "userId" = ${booking.userId}::uuid
+                FOR UPDATE
+              `,
+              tx.$queryRaw<Array<{ balanceInr: number }>>`
+                SELECT "balanceInr" FROM "PlayerBalanceAccount"
+                WHERE "userId" = ${booking.userId}::uuid
+                FOR UPDATE
+              `,
+            ]);
+            const walletBal = walletRows[0]?.balanceInr ?? 0;
+            const clubBal = balRows[0]?.balanceInr ?? 0;
+            const currentBalance = walletBal + clubBal;
             const openReserved = await tx.chipRequest.aggregate({
               where: {
                 userId: booking.userId,
@@ -665,9 +705,9 @@ export class ChipRequestsController {
             const availableBalance = Math.max(0, currentBalance - reservedInr);
             if (availableBalance < requestedAmountInr) {
               throw new ConflictException(
-                `Insufficient Club Balance. Available: ${availableBalance.toLocaleString("en-IN")}` +
+                `Insufficient Wallet / Club Balance. Available: ${availableBalance.toLocaleString("en-IN")}` +
                   (reservedInr > 0
-                    ? ` (Balance: ${currentBalance.toLocaleString("en-IN")}, ${reservedInr.toLocaleString("en-IN")} pending in another request).`
+                    ? ` (Total: ${currentBalance.toLocaleString("en-IN")}, ${reservedInr.toLocaleString("en-IN")} pending in another request).`
                     : `. Requested cash: ${requestedAmountInr.toLocaleString("en-IN")}.`)
               );
             }
@@ -896,43 +936,90 @@ export class ChipRequestsController {
       const finalRef = incomingRef ?? row.paymentReference;
       let debitedBalanceAfter: number | null = null;
 
-      // Atomically debit PlayerBalanceAccount in CASH (requestedAmountInr) when verifying a BALANCE buy-in
+      // Atomically debit PlayerWalletAccount &/or legacy PlayerBalanceAccount in CASH when verifying a BALANCE buy-in
       if (decision === "PAYMENT_VERIFIED" && row.paymentMethod === "BALANCE") {
-        const balRows = await tx.$queryRaw<
-          Array<{ balanceInr: number; totalDebitedInr: number }>
-        >`
-          SELECT "balanceInr", "totalDebitedInr"
-          FROM "PlayerBalanceAccount"
-          WHERE "userId" = ${row.userId}::uuid
-          FOR UPDATE
-        `;
-        const acct = balRows[0];
-        if (!acct || acct.balanceInr < row.requestedAmountInr) {
+        const [walletRows, balRows] = await Promise.all([
+          tx.$queryRaw<Array<{ balanceInr: number; totalDebitedInr: number }>>`
+            SELECT "balanceInr", "totalDebitedInr"
+            FROM "PlayerWalletAccount"
+            WHERE "userId" = ${row.userId}::uuid
+            FOR UPDATE
+          `,
+          tx.$queryRaw<Array<{ balanceInr: number; totalDebitedInr: number }>>`
+            SELECT "balanceInr", "totalDebitedInr"
+            FROM "PlayerBalanceAccount"
+            WHERE "userId" = ${row.userId}::uuid
+            FOR UPDATE
+          `,
+        ]);
+        const walletAcct = walletRows[0] ?? null;
+        const clubAcct = balRows[0] ?? null;
+        const totalAvailable = (walletAcct?.balanceInr ?? 0) + (clubAcct?.balanceInr ?? 0);
+        if (totalAvailable < row.requestedAmountInr) {
           throw new ConflictException(
-            `Insufficient Club Balance to verify ${row.requestCode}. Available: ${(acct?.balanceInr ?? 0).toLocaleString("en-IN")}, Needed: ${row.requestedAmountInr.toLocaleString("en-IN")} cash.`
+            `Insufficient Wallet / Club Balance to verify ${row.requestCode}. Available: ${totalAvailable.toLocaleString("en-IN")}, Needed: ${row.requestedAmountInr.toLocaleString("en-IN")} cash.`
           );
         }
-        const updatedAcct = await tx.playerBalanceAccount.update({
-          where: { userId: row.userId },
-          data: {
-            balanceInr: { decrement: row.requestedAmountInr },
-            totalDebitedInr: { increment: row.requestedAmountInr },
-          },
-        });
-        debitedBalanceAfter = updatedAcct.balanceInr;
-        await tx.playerBalanceTransaction.create({
-          data: {
-            userId: row.userId,
-            type: "BUYIN_DEBIT",
-            amountInr: row.requestedAmountInr,
-            balanceAfterInr: updatedAcct.balanceInr,
-            seatBookingId: row.seatBookingId,
-            note: `Used Club Balance ${row.requestedAmountInr.toLocaleString("en-IN")} cash → ${row.totalChipValueInr.toLocaleString("en-IN")} chips (${row.requestCode})`,
-            actorId: request.user.id,
-            actorName: cashierName,
-            actorRole: request.user.role,
-          },
-        });
+
+        // Debit Wallet first (authoritative), then any remaining slice from legacy Club Balance
+        let remainingToDebit = row.requestedAmountInr;
+        let walletAfter = walletAcct?.balanceInr ?? 0;
+        let clubAfter = clubAcct?.balanceInr ?? 0;
+
+        if (walletAcct && walletAcct.balanceInr > 0 && remainingToDebit > 0) {
+          const walletDebit = Math.min(walletAcct.balanceInr, remainingToDebit);
+          const updatedWallet = await tx.playerWalletAccount.update({
+            where: { userId: row.userId },
+            data: {
+              balanceInr: { decrement: walletDebit },
+              totalDebitedInr: { increment: walletDebit },
+            },
+          });
+          walletAfter = updatedWallet.balanceInr;
+          remainingToDebit -= walletDebit;
+          const txCode = await nextWalletTxCode(tx);
+          await tx.playerWalletTransaction.create({
+            data: {
+              txCode,
+              idempotencyKey: `wallet-buyin-${row.id}`,
+              userId: row.userId,
+              type: "WALLET_DEBIT",
+              amountInr: walletDebit,
+              balanceAfterInr: updatedWallet.balanceInr,
+              note: `Used Wallet ${walletDebit.toLocaleString("en-IN")} cash → ${Math.floor(walletDebit / 100)} chips (${row.requestCode})`,
+              actorId: request.user.id,
+              actorName: cashierName,
+            },
+          });
+        }
+
+        if (clubAcct && clubAcct.balanceInr > 0 && remainingToDebit > 0) {
+          const clubDebit = Math.min(clubAcct.balanceInr, remainingToDebit);
+          const updatedClub = await tx.playerBalanceAccount.update({
+            where: { userId: row.userId },
+            data: {
+              balanceInr: { decrement: clubDebit },
+              totalDebitedInr: { increment: clubDebit },
+            },
+          });
+          clubAfter = updatedClub.balanceInr;
+          remainingToDebit -= clubDebit;
+          await tx.playerBalanceTransaction.create({
+            data: {
+              userId: row.userId,
+              type: "BUYIN_DEBIT",
+              amountInr: clubDebit,
+              balanceAfterInr: updatedClub.balanceInr,
+              seatBookingId: row.seatBookingId,
+              note: `Used Club Balance ${clubDebit.toLocaleString("en-IN")} cash → ${Math.floor(clubDebit / 100)} chips (${row.requestCode})`,
+              actorId: request.user.id,
+              actorName: cashierName,
+              actorRole: request.user.role,
+            },
+          });
+        }
+
+        debitedBalanceAfter = walletAfter + clubAfter;
       }
 
       const saved = await tx.chipRequest.update({
@@ -1092,42 +1179,84 @@ export class ChipRequestsController {
       const isWithdrawal =
         Boolean(body.isWithdrawal) || row.status === "PAYMENT_VERIFIED";
 
-      // Refund saved Club Balance automatically if a verified-but-unissued BALANCE buy-in is cancelled
+      // Refund Wallet &/or legacy Club Balance automatically if a verified-but-unissued BALANCE buy-in is cancelled
       if (row.status === "PAYMENT_VERIFIED" && row.paymentMethod === "BALANCE") {
-        const balRows = await tx.$queryRaw<
-          Array<{ balanceInr: number; totalDebitedInr: number }>
-        >`
-          SELECT "balanceInr", "totalDebitedInr"
-          FROM "PlayerBalanceAccount"
-          WHERE "userId" = ${row.userId}::uuid
-          FOR UPDATE
-        `;
-        const acct = balRows[0];
-        if (acct) {
-          const refundDebitReduction = Math.min(
-            acct.totalDebitedInr,
-            row.requestedAmountInr
-          );
-          const refundedAcct = await tx.playerBalanceAccount.update({
-            where: { userId: row.userId },
-            data: {
-              balanceInr: { increment: row.requestedAmountInr },
-              totalDebitedInr: { decrement: refundDebitReduction },
-            },
-          });
-          await tx.playerBalanceTransaction.create({
-            data: {
-              userId: row.userId,
-              type: "REVERSAL",
-              amountInr: row.requestedAmountInr,
-              balanceAfterInr: refundedAcct.balanceInr,
-              seatBookingId: row.seatBookingId,
-              note: `Refunded Club Balance ${row.requestedAmountInr.toLocaleString("en-IN")} cash for cancelled ${row.requestCode}: ${reason}`,
-              actorId: request.user.id,
-              actorName,
-              actorRole: request.user.role,
-            },
-          });
+        const priorWalletDebit = await tx.playerWalletTransaction.findUnique({
+          where: { idempotencyKey: `wallet-buyin-${row.id}` },
+          select: { amountInr: true },
+        });
+        let refundedWalletInr = 0;
+        if (priorWalletDebit && priorWalletDebit.amountInr > 0) {
+          const wRows = await tx.$queryRaw<
+            Array<{ balanceInr: number; totalDebitedInr: number }>
+          >`
+            SELECT "balanceInr", "totalDebitedInr"
+            FROM "PlayerWalletAccount"
+            WHERE "userId" = ${row.userId}::uuid
+            FOR UPDATE
+          `;
+          if (wRows[0]) {
+            const amt = priorWalletDebit.amountInr;
+            refundedWalletInr = amt;
+            const red = Math.min(wRows[0].totalDebitedInr, amt);
+            const refundedW = await tx.playerWalletAccount.update({
+              where: { userId: row.userId },
+              data: {
+                balanceInr: { increment: amt },
+                totalDebitedInr: { decrement: red },
+              },
+            });
+            const revCode = await nextWalletTxCode(tx);
+            await tx.playerWalletTransaction.create({
+              data: {
+                txCode: revCode,
+                idempotencyKey: `wallet-buyin-rev-${row.id}`,
+                userId: row.userId,
+                type: "REVERSAL",
+                amountInr: amt,
+                balanceAfterInr: refundedW.balanceInr,
+                note: `Refunded Wallet ${amt.toLocaleString("en-IN")} cash for cancelled ${row.requestCode}: ${reason}`,
+                actorId: request.user.id,
+                actorName,
+              },
+            });
+          }
+        }
+
+        const clubRefundNeeded = Math.max(0, row.requestedAmountInr - refundedWalletInr);
+        if (clubRefundNeeded > 0) {
+          const balRows = await tx.$queryRaw<
+            Array<{ balanceInr: number; totalDebitedInr: number }>
+          >`
+            SELECT "balanceInr", "totalDebitedInr"
+            FROM "PlayerBalanceAccount"
+            WHERE "userId" = ${row.userId}::uuid
+            FOR UPDATE
+          `;
+          const acct = balRows[0];
+          if (acct) {
+            const refundDebitReduction = Math.min(acct.totalDebitedInr, clubRefundNeeded);
+            const refundedAcct = await tx.playerBalanceAccount.update({
+              where: { userId: row.userId },
+              data: {
+                balanceInr: { increment: clubRefundNeeded },
+                totalDebitedInr: { decrement: refundDebitReduction },
+              },
+            });
+            await tx.playerBalanceTransaction.create({
+              data: {
+                userId: row.userId,
+                type: "REVERSAL",
+                amountInr: clubRefundNeeded,
+                balanceAfterInr: refundedAcct.balanceInr,
+                seatBookingId: row.seatBookingId,
+                note: `Refunded Club Balance ${clubRefundNeeded.toLocaleString("en-IN")} cash for cancelled ${row.requestCode}: ${reason}`,
+                actorId: request.user.id,
+                actorName,
+                actorRole: request.user.role,
+              },
+            });
+          }
         }
       }
 

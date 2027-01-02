@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   Clock3,
+  Coins,
   History,
   RotateCcw,
   Spade,
@@ -11,6 +12,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button, ConfirmDialog, StatusBadge } from "@/components/ui";
+import { DealerTipsPanel } from "@/features/dealer/DealerTipsPanel";
 import { PlayerBreakStrip } from "@/features/gr/PlayerBreakStrip";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { useAuthStore } from "@/store";
@@ -142,6 +144,7 @@ export default function DealerRoundsBuzzerPage() {
 
   const [tables, setTables] = React.useState<TableOption[]>([]);
   const [selectedTableId, setSelectedTableId] = React.useState<string>("");
+  const [activeTab, setActiveTab] = React.useState<"BUZZER" | "TIPS">("BUZZER");
   const [rounds, setRounds] = React.useState<DealerRoundRow[]>([]);
   const [todayCount, setTodayCount] = React.useState(0);
   const [soundOn, setSoundOn] = React.useState(true);
@@ -292,9 +295,9 @@ export default function DealerRoundsBuzzerPage() {
     }
   }, [isDealer, buzzing, soundOn, ensureAudioContext, selectedTableId, loadData]);
 
-  // Keyboard shortcut: Space or Enter buzzes (when no modal/button focused)
+  // Keyboard shortcut: Space buzzes (only when buzzer tab active & no modal/input focused)
   React.useEffect(() => {
-    if (!isDealer) return;
+    if (!isDealer || activeTab !== "BUZZER") return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (undoTarget) return;
       if (e.code !== "Space") return;
@@ -307,7 +310,7 @@ export default function DealerRoundsBuzzerPage() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isDealer, undoTarget, handleBuzz]);
+  }, [isDealer, activeTab, undoTarget, handleBuzz]);
 
   const handleConfirmUndo = async () => {
     if (!undoTarget) return;
@@ -333,7 +336,11 @@ export default function DealerRoundsBuzzerPage() {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-3 lg:h-[calc(100dvh-5.25rem)] lg:overflow-hidden">
+    <div
+      className={`mx-auto flex w-full max-w-[1440px] flex-col gap-3 ${
+        activeTab === "BUZZER" ? "lg:h-[calc(100dvh-5.25rem)] lg:overflow-hidden" : "pb-8"
+      }`}
+    >
       {/* Compact Single-Row Control Header */}
       <div className="flex shrink-0 flex-col gap-2.5 rounded-2xl border border-[#F0B8C2] bg-white px-4 py-3 shadow-[0_6px_18px_-12px_rgba(15,23,42,0.12)]">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -398,6 +405,33 @@ export default function DealerRoundsBuzzerPage() {
             >
               Test Buzz
             </button>
+
+            <div className="inline-flex items-center rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-0.5">
+              <button
+                type="button"
+                onClick={() => setActiveTab("BUZZER")}
+                className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs font-bold transition ${
+                  activeTab === "BUZZER"
+                    ? "bg-[#C9687A] text-white"
+                    : "text-[#4B5563] hover:text-[#111827]"
+                }`}
+              >
+                <Spade className="h-3.5 w-3.5" />
+                Rounds
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("TIPS")}
+                className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs font-bold transition ${
+                  activeTab === "TIPS"
+                    ? "bg-[#C9687A] text-white"
+                    : "text-[#4B5563] hover:text-[#111827]"
+                }`}
+              >
+                <Coins className="h-3.5 w-3.5" />
+                Player Tips
+              </button>
+            </div>
           </div>
         </div>
 
@@ -434,7 +468,14 @@ export default function DealerRoundsBuzzerPage() {
         </div>
       </div>
 
-      {/* Main Zero-Scroll Cockpit: Left Buzzer Stage | Right Live Log */}
+      {/* Main Zero-Scroll Cockpit OR Dealer Tips Panel */}
+      {activeTab === "TIPS" ? (
+        <DealerTipsPanel
+          mode="dealer"
+          selectedTableId={selectedTableId}
+          onTableChange={setSelectedTableId}
+        />
+      ) : (
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-12">
         {/* LEFT: Buzzer Hero Stage */}
         <section className="flex flex-col items-center justify-center gap-5 rounded-2xl border border-[#F0B8C2] bg-white px-5 py-6 shadow-[0_14px_34px_-18px_rgba(168,77,95,0.28)] lg:col-span-6">
@@ -601,6 +642,7 @@ export default function DealerRoundsBuzzerPage() {
           </div>
         </section>
       </div>
+      )}
 
       <ConfirmDialog
         open={Boolean(undoTarget)}

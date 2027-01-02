@@ -43,7 +43,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         set({ user: data.user, hasHydrated: true });
       })
       .catch((error: unknown) => {
-        console.error("Could not restore the signed-in session.", error);
+        if (process.env.NODE_ENV !== "production") {
+          console.error("Could not restore the signed-in session.", error);
+        }
         set({ user: null, hasHydrated: true });
       })
       .finally(() => { sessionInitialization = null; });

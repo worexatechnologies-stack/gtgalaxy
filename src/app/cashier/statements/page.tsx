@@ -48,6 +48,10 @@ interface WithdrawalRow {
   paymentMethod: string;
   tokenQty: number;
   amountInr: number;
+  requestedCashTokens?: number;
+  requestedWalletTokens?: number;
+  requestedCashInr?: number;
+  requestedWalletInr?: number;
   originalInvestmentInr?: number;
   winningAmountInr?: number;
   returnedChipBreakdown?: Array<{ denomination: number; quantity: number }>;
@@ -96,6 +100,7 @@ export default function CashierStatementsPage() {
     approvedCount: 0,
     paidCashCount: 0,
     walletCreditedCount: 0,
+    paidSplitCount: 0,
     failedCount: 0,
     pendingAmountInr: 0,
     paidCashAmountInr: 0,
@@ -118,7 +123,7 @@ export default function CashierStatementsPage() {
 
   const [actionTarget, setActionTarget] = React.useState<{
     row: WithdrawalRow;
-    action: "CASH" | "WALLET" | "FAIL" | "REJECT";
+    action: "CASH" | "WALLET" | "SPLIT" | "FAIL" | "REJECT";
   } | null>(null);
   const [cashReceivedInput, setCashReceivedInput] = React.useState("");
   const [coinsConfirmed, setCoinsConfirmed] = React.useState(false);
@@ -213,6 +218,14 @@ export default function CashierStatementsPage() {
       } else if (action === "WALLET") {
         url = `/api/accounting/withdrawals/${row.id}/complete-wallet`;
         body = { note: actionText.trim() || undefined };
+      } else if (action === "SPLIT") {
+        url = `/api/accounting/withdrawals/${row.id}/complete-split`;
+        body = {
+          cashReceivedFromGrInr: Number.parseInt(cashReceivedInput || "0", 10),
+          coinsConfirmed,
+          playerConfirmedReceived: playerConfirmed,
+          paymentReference: actionText.trim(),
+        };
       } else if (action === "FAIL") {
         url = `/api/accounting/withdrawals/${row.id}/mark-failed`;
         body = { failureReason: actionText.trim() };
@@ -232,7 +245,9 @@ export default function CashierStatementsPage() {
           ? `PAID_CASH completed for ${row.settlementCode} (Wallet credit = 0).`
           : action === "WALLET"
             ? `WALLET_CREDITED completed for ${row.settlementCode} (Cash payout = 0).`
-            : `Updated ${row.settlementCode}.`
+            : action === "SPLIT"
+              ? `PAID_SPLIT completed for ${row.settlementCode} (${row.requestedWalletTokens ?? 0}W / ${row.requestedCashTokens ?? 0}C).`
+              : `Updated ${row.settlementCode}.`
       );
       setActionTarget(null);
       setActionText("");
@@ -356,12 +371,16 @@ export default function CashierStatementsPage() {
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4">
               <p className="text-[11px] font-semibold uppercase text-emerald-900">Paid Cash</p>
               <p className="mt-1 font-mono text-2xl font-extrabold text-emerald-950">{fmt(wdSummary.paidCashAmountInr)}</p>
-              <p className="text-[11px] text-emerald-800">{wdSummary.paidCashCount} · Wallet = 0</p>
+              <p className="text-[11px] text-emerald-800">
+                {wdSummary.paidCashCount} cash{wdSummary.paidSplitCount > 0 ? ` + ${wdSummary.paidSplitCount} split` : ""}
+              </p>
             </div>
             <div className="rounded-2xl border border-purple-200 bg-purple-50/70 p-4">
               <p className="text-[11px] font-semibold uppercase text-purple-900">Wallet Credited</p>
               <p className="mt-1 font-mono text-2xl font-extrabold text-purple-950">{fmt(wdSummary.walletCreditedAmountInr)}</p>
-              <p className="text-[11px] text-purple-800">{wdSummary.walletCreditedCount} · Cash = 0</p>
+              <p className="text-[11px] text-purple-800">
+                {wdSummary.walletCreditedCount} wallet{wdSummary.paidSplitCount > 0 ? ` + ${wdSummary.paidSplitCount} split` : ""}
+              </p>
             </div>
             <div className="rounded-2xl border border-red-200 bg-red-50/70 p-4">
               <p className="text-[11px] font-semibold uppercase text-red-900">Failed (Excluded)</p>
@@ -411,7 +430,12 @@ export default function CashierStatementsPage() {
                               <p className="font-mono text-[10px] text-[#6B7280]">{row.playerCode}</p>
                             </td>
                             <td className="px-3 py-3">
-                              <p className="font-bold">{row.category.replaceAll("_", " ")} · {row.paymentMethod}</p>
+                              <p className="font-bold">
+                                {row.category.replaceAll("_", " ")} ·{" "}
+                                {row.paymentMethod === "SPLIT"
+                                  ? `SPLIT (${row.requestedWalletTokens ?? 0}W / ${row.requestedCashTokens ?? 0}C)`
+                                  : row.paymentMethod}
+                              </p>
                               {(row.returnedChipBreakdown ?? []).length > 0 ? (
                                 <div className="mt-1 flex flex-wrap gap-1">
                                   {(row.returnedChipBreakdown ?? []).map((it) => (
@@ -444,7 +468,10 @@ export default function CashierStatementsPage() {
                               <StatusBadge
                                 label={row.status.replaceAll("_", " ")}
                                 variant={
-                                  row.status === "PAID_CASH" || row.status === "WALLET_CREDITED" || row.status === "PAID"
+                                  row.status === "PAID_CASH" ||
+                                  row.status === "WALLET_CREDITED" ||
+                                  row.status === "PAID_SPLIT" ||
+                                  row.status === "PAID"
                                     ? "success"
                                     : row.status === "FAILED" || row.status === "REJECTED"
                                       ? "danger"
@@ -467,6 +494,24 @@ export default function CashierStatementsPage() {
                                         }}
                                       >
                                         Credit Wallet
+                                      </Button>
+                                    ) : row.paymentMethod === "SPLIT" ? (
+                                      <Button
+                                        size="sm"
+                                        variant="primary"
+                                        leftIcon={<Coins className="h-3.5 w-3.5" />}
+                                        onClick={() => {
+                                          const cashSliceInr =
+                                            row.requestedCashInr ??
+                                            (row.requestedCashTokens ?? 0) * 100;
+                                          setActionTarget({ row, action: "SPLIT" });
+                                          setCashReceivedInput(String(cashSliceInr));
+                                          setCoinsConfirmed(false);
+                                          setPlayerConfirmed(false);
+                                          setActionText("");
+                                        }}
+                                      >
+                                        Confirm Split Payout
                                       </Button>
                                     ) : (
                                       <Button
@@ -616,7 +661,9 @@ export default function CashierStatementsPage() {
                 ? `Complete Cash Payment · ${actionTarget.row.settlementCode}`
                 : actionTarget.action === "WALLET"
                   ? `Complete Wallet Payout · ${actionTarget.row.settlementCode}`
-                  : `Mark Failed · ${actionTarget.row.settlementCode}`}
+                  : actionTarget.action === "SPLIT"
+                    ? `Confirm Split Payout · ${actionTarget.row.settlementCode}`
+                    : `Mark Failed · ${actionTarget.row.settlementCode}`}
             </h3>
             <div className="space-y-2 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3 text-xs">
               <div className="flex justify-between">
@@ -639,6 +686,36 @@ export default function CashierStatementsPage() {
                 <span>Remaining Balance After</span>
                 <span className="font-mono">{fmt(actionTarget.row.remainingBalanceAfterInr ?? 0)} INR</span>
               </div>
+              {actionTarget.action === "SPLIT" && (
+                <div className="grid grid-cols-2 gap-2 border-t border-[#E5E7EB] pt-2">
+                  <div className="rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-2 text-purple-950">
+                    <p className="text-[10px] font-bold uppercase text-purple-800">Keep in Wallet</p>
+                    <p className="font-mono text-sm font-extrabold">
+                      {actionTarget.row.requestedWalletTokens ?? 0} tok
+                    </p>
+                    <p className="font-mono text-[10px] text-purple-800">
+                      {fmt(
+                        actionTarget.row.requestedWalletInr ??
+                          (actionTarget.row.requestedWalletTokens ?? 0) * 100
+                      )}{" "}
+                      INR
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-emerald-950">
+                    <p className="text-[10px] font-bold uppercase text-emerald-800">Cash Refund</p>
+                    <p className="font-mono text-sm font-extrabold">
+                      {actionTarget.row.requestedCashTokens ?? 0} tok
+                    </p>
+                    <p className="font-mono text-[10px] text-emerald-800">
+                      {fmt(
+                        actionTarget.row.requestedCashInr ??
+                          (actionTarget.row.requestedCashTokens ?? 0) * 100
+                      )}{" "}
+                      INR
+                    </p>
+                  </div>
+                </div>
+              )}
               {(actionTarget.row.returnedChipBreakdown ?? []).length > 0 && (
                 <div className="border-t border-[#E5E7EB] pt-2">
                   <p className="mb-1 flex items-center gap-1 text-[10px] font-bold uppercase text-[#A84D5F]">
@@ -659,10 +736,14 @@ export default function CashierStatementsPage() {
                 </div>
               )}
             </div>
-            {actionTarget.action === "CASH" && (
+            {(actionTarget.action === "CASH" || actionTarget.action === "SPLIT") && (
               <>
                 <div>
-                  <label className="text-xs font-semibold text-[#374151]">Exact Cash Payout Amount (INR)</label>
+                  <label className="text-xs font-semibold text-[#374151]">
+                    {actionTarget.action === "SPLIT"
+                      ? `Exact Cash Refund Slice (INR · ${actionTarget.row.requestedCashTokens ?? 0} tokens)`
+                      : "Exact Cash Payout Amount (INR)"}
+                  </label>
                   <input
                     type="number"
                     required
@@ -687,17 +768,23 @@ export default function CashierStatementsPage() {
                     onChange={(e) => setPlayerConfirmed(e.target.checked)}
                     className="mt-0.5 h-4 w-4 accent-emerald-600"
                   />
-                  <span>I handed <strong>{fmt(actionTarget.row.amountInr)} INR cash</strong> to the player. Separate Club Wallet stays <strong>0</strong>.</span>
+                  {actionTarget.action === "SPLIT" ? (
+                    <span>
+                      I handed <strong>{fmt(actionTarget.row.requestedCashInr ?? (actionTarget.row.requestedCashTokens ?? 0) * 100)} INR cash</strong> to the player. The remaining <strong>{fmt(actionTarget.row.requestedWalletInr ?? (actionTarget.row.requestedWalletTokens ?? 0) * 100)} INR ({actionTarget.row.requestedWalletTokens ?? 0} tok)</strong> goes to their Club Wallet.
+                    </span>
+                  ) : (
+                    <span>I handed <strong>{fmt(actionTarget.row.amountInr)} INR cash</strong> to the player. Separate Club Wallet stays <strong>0</strong>.</span>
+                  )}
                 </label>
               </>
             )}
             <input
               required={actionTarget.action !== "WALLET"}
-              minLength={actionTarget.action === "CASH" ? 3 : actionTarget.action === "FAIL" ? 4 : 0}
+              minLength={actionTarget.action === "CASH" || actionTarget.action === "SPLIT" ? 3 : actionTarget.action === "FAIL" ? 4 : 0}
               value={actionText}
               onChange={(e) => setActionText(e.target.value)}
               placeholder={
-                actionTarget.action === "CASH"
+                actionTarget.action === "CASH" || actionTarget.action === "SPLIT"
                   ? "Cash receipt / slip #..."
                   : actionTarget.action === "WALLET"
                     ? "Optional wallet payout note..."
@@ -710,16 +797,28 @@ export default function CashierStatementsPage() {
               <Button
                 type="submit"
                 variant="primary"
-                leftIcon={actionTarget.action === "CASH" ? <CheckCircle2 className="h-4 w-4" /> : undefined}
+                leftIcon={actionTarget.action === "CASH" || actionTarget.action === "SPLIT" ? <CheckCircle2 className="h-4 w-4" /> : undefined}
                 isLoading={Boolean(busyId)}
                 disabled={
-                  actionTarget.action === "CASH" &&
-                  (!coinsConfirmed ||
-                    !playerConfirmed ||
-                    Number.parseInt(cashReceivedInput || "0", 10) !== actionTarget.row.amountInr)
+                  (actionTarget.action === "CASH" &&
+                    (!coinsConfirmed ||
+                      !playerConfirmed ||
+                      Number.parseInt(cashReceivedInput || "0", 10) !== actionTarget.row.amountInr)) ||
+                  (actionTarget.action === "SPLIT" &&
+                    (!coinsConfirmed ||
+                      !playerConfirmed ||
+                      Number.parseInt(cashReceivedInput || "0", 10) !==
+                        (actionTarget.row.requestedCashInr ??
+                          (actionTarget.row.requestedCashTokens ?? 0) * 100)))
                 }
               >
-                {actionTarget.action === "CASH" ? "Confirm Coins & Pay Cash (Wallet = 0)" : actionTarget.action === "WALLET" ? "Credit Wallet (Cash = 0)" : "Confirm"}
+                {actionTarget.action === "CASH"
+                  ? "Confirm Coins & Pay Cash (Wallet = 0)"
+                  : actionTarget.action === "WALLET"
+                    ? "Credit Wallet (Cash = 0)"
+                    : actionTarget.action === "SPLIT"
+                      ? `Confirm Split (${actionTarget.row.requestedWalletTokens ?? 0}W / ${actionTarget.row.requestedCashTokens ?? 0}C)`
+                      : "Confirm"}
               </Button>
             </div>
           </form>

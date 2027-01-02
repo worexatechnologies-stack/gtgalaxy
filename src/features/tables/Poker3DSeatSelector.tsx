@@ -1351,17 +1351,28 @@ export function Poker3DSeatSelector({
               hoveredInfo.status === "MINE" ||
               hoveredInfo.status === "BOOKED_PENDING" ||
               hoveredInfo.status === "MINE_PENDING") && (
-              <div className="mt-2 flex items-center gap-2 border-t border-[#E5E7EB] pt-2">
-                <ViewProfilePhotoButton src={hoveredInfo.bookedByPhotoUrl} name={hoveredInfo.bookedByName || "Club member"} size="sm" rounded="full" className="h-7 w-7 border border-[#F0B8C2]" />
-                <div className="min-w-0">
-                  <p className="truncate text-[11px] font-bold text-[#A84D5F]">
-                    {hoveredInfo.bookedByName || "Club member"}
+              hoveredInfo.bookedByName ? (
+                <div className="mt-2 flex items-center gap-2 border-t border-[#E5E7EB] pt-2">
+                  <ViewProfilePhotoButton src={hoveredInfo.bookedByPhotoUrl} name={hoveredInfo.bookedByName} size="sm" rounded="full" className="h-7 w-7 border border-[#F0B8C2]" />
+                  <div className="min-w-0">
+                    <p className="truncate text-[11px] font-bold text-[#A84D5F]">
+                      {hoveredInfo.bookedByName}
+                    </p>
+                    <p className="truncate text-[10px] text-[#6B7280]">
+                      {canViewFullProfile ? "Click to view details" : "Your booked seat"}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-2 border-t border-[#E5E7EB] pt-2">
+                  <p className="text-[11px] font-semibold text-[#4B5563]">
+                    Seat Occupied
                   </p>
-                  <p className="truncate text-[10px] text-[#6B7280]">
-                    {canViewFullProfile ? "Click to view details" : "Tap to view profile"}
+                  <p className="text-[10px] text-[#6B7280]">
+                    Reserved by another player
                   </p>
                 </div>
-              </div>
+              )
             )}
           </div>
         )}

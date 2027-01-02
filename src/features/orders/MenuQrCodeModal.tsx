@@ -55,6 +55,7 @@ export function MenuQrCodeModal({
     menuVersion: string;
     menuUpdatedAt: string | null;
     itemCount: number;
+    qrOrigin: string;
   } | null>(null);
   const [justUpdated, setJustUpdated] = React.useState(false);
   const prevVersionRef = React.useRef<string>("");
@@ -63,15 +64,76 @@ export function MenuQrCodeModal({
   const activeUpdatedAt = liveMeta?.menuUpdatedAt ?? propMenuUpdatedAt ?? null;
   const activeItemCount = liveMeta?.itemCount ?? propItemCount;
 
+  const extractOrigin = (rawUrl?: string | null): string => {
+    if (!rawUrl) return "";
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        return parsed.origin;
+      }
+      return "";
+    } catch {
+      return "";
+    }
+  };
+
   const fetchLiveMenuMeta = React.useCallback(async (silent = false) => {
     try {
-      const res = await fetch("/api/public/menu", { cache: "no-store" });
-      if (!res.ok) return;
+      const endpoint = allowTablePicker ? "/api/menu-snapshots" : "/api/public/menu";
+      const res = await fetch(endpoint, { cache: "no-store" });
+      if (!res.ok) {
+        // Fall back to public menu if snapshot endpoint is restricted
+        const pubRes = await fetch("/api/public/menu", { cache: "no-store" });
+        if (!pubRes.ok) return;
+        const pubData = (await pubRes.json()) as {
+          menu?: unknown[];
+          menuVersion?: string;
+          menuUpdatedAt?: string | null;
+          itemCount?: number;
+          menuQrUrl?: string;
+        };
+        if (!pubData.menuVersion) return;
+        setLiveMeta({
+          menuVersion: pubData.menuVersion,
+          menuUpdatedAt: pubData.menuUpdatedAt ?? null,
+          itemCount:
+            typeof pubData.itemCount === "number"
+              ? pubData.itemCount
+              : pubData.menu?.length ?? 0,
+          qrOrigin: extractOrigin(pubData.menuQrUrl),
+        });
+        prevVersionRef.current = pubData.menuVersion;
+        return;
+      }
+      if (allowTablePicker) {
+        const snapData = (await res.json()) as {
+          currentVersion?: string;
+          currentQrUrl?: string;
+          snapshots?: Array<{ version: string; itemCount: number; createdAt: string; qrUrl?: string; isLatest: boolean }>;
+        };
+        const latest =
+          snapData.snapshots?.find((s) => s.isLatest) ?? snapData.snapshots?.[0];
+        const nextVersion = snapData.currentVersion || latest?.version;
+        if (!nextVersion) return;
+        setLiveMeta({
+          menuVersion: nextVersion,
+          menuUpdatedAt: latest?.createdAt ?? null,
+          itemCount: latest?.itemCount ?? propItemCount ?? 0,
+          qrOrigin: extractOrigin(snapData.currentQrUrl || latest?.qrUrl),
+        });
+        if (!silent && prevVersionRef.current && prevVersionRef.current !== nextVersion) {
+          setJustUpdated(true);
+          window.setTimeout(() => setJustUpdated(false), 2600);
+        }
+        prevVersionRef.current = nextVersion;
+        return;
+      }
       const data = (await res.json()) as {
         menu?: unknown[];
         menuVersion?: string;
         menuUpdatedAt?: string | null;
         itemCount?: number;
+        menuQrUrl?: string;
       };
       if (!data.menuVersion) return;
       setLiveMeta({
@@ -81,6 +143,7 @@ export function MenuQrCodeModal({
           typeof data.itemCount === "number"
             ? data.itemCount
             : data.menu?.length ?? 0,
+        qrOrigin: extractOrigin(data.menuQrUrl),
       });
       if (!silent && prevVersionRef.current && prevVersionRef.current !== data.menuVersion) {
         setJustUpdated(true);
@@ -90,7 +153,7 @@ export function MenuQrCodeModal({
     } catch {
       // Keep last known QR version cleanly
     }
-  }, []);
+  }, [allowTablePicker, propItemCount]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -109,6 +172,7 @@ export function MenuQrCodeModal({
         typeof propItemCount === "number"
           ? propItemCount
           : current?.itemCount ?? 0,
+      qrOrigin: current?.qrOrigin ?? "",
     }));
     if (prevVersionRef.current && prevVersionRef.current !== propMenuVersion) {
       setJustUpdated(true);
@@ -130,14 +194,11 @@ export function MenuQrCodeModal({
       : "";
 
   const menuUrl = React.useMemo(() => {
-    if (typeof window === "undefined") return "/menu";
-    return buildMenuQrUrl(
-      window.location.origin,
-      selectedTable,
-      activeSeat,
-      activeVersion
-    );
-  }, [selectedTable, activeSeat, activeVersion]);
+    const baseOrigin =
+      liveMeta?.qrOrigin || (typeof window !== "undefined" ? window.location.origin : "");
+    if (!baseOrigin) return "/menu";
+    return buildMenuQrUrl(baseOrigin, selectedTable, activeSeat, activeVersion);
+  }, [liveMeta?.qrOrigin, selectedTable, activeSeat, activeVersion]);
 
   const relativeMenuHref = React.useMemo(() => {
     const qs = new URLSearchParams();
@@ -181,6 +242,15 @@ export function MenuQrCodeModal({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, onClose]);
 
+  const relativeMenuHref = React.useMemo(() => {
+    const qs = new URLSearchParams();
+    if (selectedTable) qs.set("table", selectedTable);
+    if (activeSeat) qs.set("seat", activeSeat);
+    if (activeVersion) qs.set("v", activeVersion);
+    const query = qs.toString();
+    return query ? `/menu?${query}` : "/menu";
+  }, [selectedTable, activeSeat, activeVersion]);
+
   if (!open) return null;
 
   const buildPrintableCardDataUrl = async (): Promise<string> => {
@@ -210,9 +280,9 @@ export function MenuQrCodeModal({
     ctx.fillStyle = "#F6D8DD";
     ctx.fillText("COMPLIMENTARY FOOD & DRINKS", canvas.width / 2, 128);
 
-    // QR image
+    // QR image — prefer exact DB-stored PNG for general menu so it always matches PUBLIC_QR_BASE_URL
     const qrSrc =
-      qrDataUrl ??
+      (!selectedTable && activeVersion ? `/api/public/menu-qr/${activeVersion}` : qrDataUrl) ??
       (await QRCode.toDataURL(menuUrl, {
         width: 520,
         margin: 2,
@@ -319,26 +389,26 @@ export function MenuQrCodeModal({
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+      className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={title}
     >
       <div
-        className="fixed inset-0 bg-[#111827]/45 backdrop-blur-[2px]"
+        className="fixed inset-0 bg-[#111827]/50 backdrop-blur-[2px]"
         onClick={onClose}
         aria-hidden="true"
       />
-      <div className="relative z-10 w-full max-w-md overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-[0_24px_56px_-16px_rgba(15,23,42,0.28)]">
-        <div className="flex items-center justify-between border-b border-[#E5E7EB] bg-[#C9687A] px-5 py-4 text-white">
+      <div className="relative z-10 flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-[0_24px_56px_-16px_rgba(15,23,42,0.28)]">
+        <div className="flex shrink-0 items-center justify-between border-b border-[#E5E7EB] bg-[#C9687A] px-5 py-3.5 text-white">
           <div className="flex items-center gap-2.5">
             <span className="grid h-9 w-9 place-items-center rounded-xl bg-white/15">
               <QrCode className="h-5 w-5" />
             </span>
             <div>
               <h2 className="text-base font-semibold leading-tight">{title}</h2>
-              <p className="text-[11px] text-white/80">
-                Scan to browse &amp; order free food &amp; drinks
+              <p className="text-[11px] text-white/85">
+                {activeVersion ? `Live DB QR · v.${activeVersion}` : "Scan to browse & order free food & drinks"}
               </p>
             </div>
           </div>
@@ -352,7 +422,7 @@ export function MenuQrCodeModal({
           </button>
         </div>
 
-        <div className="space-y-4 p-5">
+        <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto p-4 sm:p-5">
           {/* Table selector for Staff OR quick toggle for booked Member */}
           {allowTablePicker && tableOptions.length > 0 ? (
             <div className="space-y-1.5">
@@ -406,17 +476,21 @@ export function MenuQrCodeModal({
           ) : null}
 
           {/* QR Display Card */}
-          <div className="flex flex-col items-center rounded-2xl border border-[#F6D8DD] bg-[#F8FAFC] p-5 text-center">
-            <div className="flex h-56 w-56 items-center justify-center rounded-2xl border border-[#E5E7EB] bg-white p-2.5 shadow-sm">
-              {qrDataUrl ? (
+          <div className="flex flex-col items-center rounded-2xl border border-[#F6D8DD] bg-[#F8FAFC] p-4 text-center">
+            <div className="flex h-48 w-48 items-center justify-center rounded-2xl border border-[#E5E7EB] bg-white p-2.5 shadow-sm sm:h-52 sm:w-52">
+              {(!selectedTable && activeVersion && !liveMeta?.qrOrigin) || qrDataUrl || (activeVersion && !selectedTable) ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={qrDataUrl}
+                  src={
+                    !selectedTable && activeVersion
+                      ? `/api/public/menu-qr/${activeVersion}`
+                      : qrDataUrl || `/api/public/menu-qr/${activeVersion}`
+                  }
                   alt={`${clubName} food menu QR code`}
                   className="h-full w-full object-contain"
                 />
               ) : (
-                <div className="h-44 w-44 animate-pulse rounded-xl bg-[#FDF2F4]" />
+                <div className="h-40 w-40 animate-pulse rounded-xl bg-[#FDF2F4]" />
               )}
             </div>
 
@@ -470,8 +544,10 @@ export function MenuQrCodeModal({
               </p>
             )}
           </div>
+        </div>
 
-          {/* Actions */}
+        {/* Sticky Always-Visible Footer Actions */}
+        <div className="shrink-0 border-t border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3 sm:px-5">
           {allowTablePicker ? (
             <div className="grid grid-cols-2 gap-2">
               <Button

@@ -8,9 +8,12 @@ import {
   CheckCircle2,
   ClipboardList,
   Coffee,
+  Lock,
   LogIn,
   Minus,
   Plus,
+  QrCode,
+  ScanLine,
   Search,
   ShoppingBag,
   Utensils,
@@ -22,6 +25,11 @@ import { useAuthStore, useBrandingStore } from "@/store";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { LiveNotificationBell } from "@/features/notifications/LiveNotificationBell";
 import { FoodThumbnail } from "./FoodThumbnail";
+import { MenuQrScannerModal } from "./MenuQrScannerModal";
+import {
+  clearScannedMenuVersion,
+  saveScannedMenuVersion,
+} from "./menuQr";
 import {
   type MenuItem,
   type MemberOrder,
@@ -55,7 +63,9 @@ export function QrMenuPageView() {
   const [tableOptions, setTableOptions] = React.useState<string[]>([]);
   const [bookedTable, setBookedTable] = React.useState<string>("");
   const [bookedSeat, setBookedSeat] = React.useState<string>("");
+  const [isCheckedIn, setIsCheckedIn] = React.useState<boolean | null>(null);
   const [customTable, setCustomTable] = React.useState<string>("");
+  const [scannerOpen, setScannerOpen] = React.useState(false);
 
   const [cart, setCart] = React.useState<Record<string, number>>({});
   const [category, setCategory] = React.useState<CategoryFilter>("ALL");
@@ -141,6 +151,7 @@ export function QrMenuPageView() {
       setOrders([]);
       setBookedTable("");
       setBookedSeat("");
+      setIsCheckedIn(null);
       return;
     }
     const [ordersResult, floorResult] = await Promise.allSettled([
@@ -160,11 +171,16 @@ export function QrMenuPageView() {
     if (floorResult.status === "fulfilled" && floorResult.value.ok) {
       try {
         const fData = (await floorResult.value.json()) as {
-          myBookings?: Array<{ tableLabel?: unknown; chairs?: unknown }>;
+          myBookings?: Array<{
+            tableLabel?: unknown;
+            chairs?: unknown;
+            checkedInAt?: string | null;
+          }>;
         };
         const first = Array.isArray(fData.myBookings)
           ? fData.myBookings[0]
           : null;
+        setIsCheckedIn(Boolean(first?.checkedInAt));
         if (first && typeof first.tableLabel === "string") {
           const chairs = Array.isArray(first.chairs)
             ? first.chairs.filter((chair): chair is string => typeof chair === "string")
@@ -176,9 +192,12 @@ export function QrMenuPageView() {
           setBookedSeat("");
         }
       } catch {
+        setIsCheckedIn(false);
         setBookedTable("");
         setBookedSeat("");
       }
+    } else {
+      setIsCheckedIn(false);
     }
   }, [isApprovedPlayer]);
 
@@ -202,12 +221,27 @@ export function QrMenuPageView() {
   }, [loadMenu, loadPlayerContext]);
 
   useRealtimeRefresh(
-    ["menu.updated", "orders.updated"],
+    ["menu.updated", "orders.updated", "checkin.updated"],
     React.useCallback(() => {
       void loadMenu();
       void loadPlayerContext();
     }, [loadMenu, loadPlayerContext])
   );
+
+  const playerQrMatchesLatest =
+    !isPlayer ||
+    (Boolean(qrVersion) &&
+      Boolean(snapshotInfo?.latestMenuVersion) &&
+      qrVersion === snapshotInfo?.latestMenuVersion);
+
+  React.useEffect(() => {
+    if (!isPlayer || loading) return;
+    if (isCheckedIn && playerQrMatchesLatest && qrVersion) {
+      saveScannedMenuVersion(qrVersion);
+    } else if (isCheckedIn && qrVersion && snapshotInfo?.latestMenuVersion && qrVersion !== snapshotInfo.latestMenuVersion) {
+      clearScannedMenuVersion();
+    }
+  }, [isCheckedIn, isPlayer, loading, playerQrMatchesLatest, qrVersion, snapshotInfo?.latestMenuVersion]);
 
   const visibleMenu = React.useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -244,9 +278,10 @@ export function QrMenuPageView() {
     const qs = new URLSearchParams();
     if (qrTable) qs.set("table", qrTable);
     if (qrSeat) qs.set("seat", qrSeat);
+    if (qrVersion) qs.set("v", qrVersion);
     const nextPath = qs.toString() ? `/menu?${qs.toString()}` : "/menu";
     return `/member-login?next=${encodeURIComponent(nextPath)}`;
-  }, [qrTable, qrSeat]);
+  }, [qrTable, qrSeat, qrVersion]);
 
   const handlePlaceOrder = async (event?: React.FormEvent) => {
     event?.preventDefault();
@@ -312,6 +347,75 @@ export function QrMenuPageView() {
         </div>
       </div>
     );
+  }
+
+  if (isPlayer && !loading) {
+    if (!isApprovedPlayer) {
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-white p-4">
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-[#F0B8C2] bg-white p-6 text-center shadow-sm">
+            <Lock className="mx-auto h-10 w-10 text-[#A84D5F]" />
+            <h1 className="text-lg font-bold text-[#111827]">KYC Approval Required</h1>
+            <p className="text-xs text-[#4B5563]">Complete KYC verification and check in at Reception before accessing the menu.</p>
+            <Link href="/member-kyc" className="inline-flex h-10 items-center justify-center rounded-xl bg-[#C9687A] px-5 text-sm font-semibold text-white">
+              Verify KYC
+            </Link>
+          </div>
+        </div>
+      );
+    }
+    if (isCheckedIn === false) {
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-white p-4">
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-[#F0B8C2] bg-white p-6 text-center shadow-sm">
+            <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl border border-[#F0B8C2] bg-[#FDF2F4] text-[#A84D5F]">
+              <Lock className="h-7 w-7" />
+            </span>
+            <h1 className="text-lg font-bold text-[#111827]">Check In at Reception First</h1>
+            <p className="text-xs leading-relaxed text-[#4B5563]">
+              The Kitchen menu QR scanner and menu list are locked until Reception checks you in.
+            </p>
+            <Link href="/member-dashboard" className="inline-flex h-10 items-center justify-center rounded-xl bg-[#C9687A] px-5 text-sm font-semibold text-white hover:bg-[#A84D5F]">
+              Back to My Dashboard
+            </Link>
+          </div>
+        </div>
+      );
+    }
+    if (!playerQrMatchesLatest) {
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-white p-4">
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-[#F0B8C2] bg-white p-6 text-center shadow-sm">
+            <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl border border-[#F0B8C2] bg-[#FDF2F4] text-[#A84D5F]">
+              <QrCode className="h-7 w-7" />
+            </span>
+            <h1 className="text-lg font-bold text-[#111827]">
+              {qrVersion ? "Menu Updated — Scan New QR" : "Scan Kitchen Menu QR"}
+            </h1>
+            <p className="text-xs leading-relaxed text-[#4B5563]">
+              {qrVersion
+                ? "Kitchen updated the menu and automatically generated a new QR code. Scan the latest QR code to view the updated menu."
+                : "Menu items stay hidden until you scan the live QR code displayed by Kitchen."}
+            </p>
+            <div className="flex flex-col gap-2 pt-1">
+              <Button
+                variant="primary"
+                size="lg"
+                className="w-full"
+                leftIcon={<ScanLine className="h-4 w-4" />}
+                onClick={() => setScannerOpen(true)}
+              >
+                Scan Latest Kitchen QR
+              </Button>
+              <Link href="/member-dashboard" className="inline-flex h-9 items-center justify-center text-xs font-semibold text-[#A84D5F] hover:underline">
+                Back to My Dashboard
+              </Link>
+            </div>
+          </div>
+          <MenuQrScannerModal open={scannerOpen} onClose={() => setScannerOpen(false)} />
+        </div>
+      );
+    }
   }
 
   return (
@@ -745,6 +849,7 @@ export function QrMenuPageView() {
           </div>
         </div>
       )}
+      <MenuQrScannerModal open={scannerOpen} onClose={() => setScannerOpen(false)} />
     </div>
   );
 }

@@ -69,7 +69,8 @@ export function CashierChipRequestsPanel({
   mode?: "all" | "requests" | "issue";
 }) {
   const user = useAuthStore((s) => s.user);
-  const isCashier = user?.role === "CASHIER" || user?.role === "SUPER_ADMIN";
+  const isCashierActor = user?.role === "CASHIER" || user?.role === "SUPER_ADMIN";
+  const showActionCol = isCashierActor;
   const canEditChipMix = user?.role === "SUPER_ADMIN";
 
   const [summary, setSummary] = React.useState<ChipRequestSummary>(EMPTY_SUMMARY);
@@ -105,6 +106,14 @@ export function CashierChipRequestsPanel({
   } | null>(null);
 
   const openIssueModal = (req: ChipRequestRecord) => {
+    if (!isCashierActor) {
+      toast.error("Only Cashier can issue physical chips.");
+      return;
+    }
+    if (req.status !== "PAYMENT_VERIFIED" || !req.verifiedAt || req.chipIssue) {
+      toast.error("Cashier must approve/verify payment first before issuing chips.");
+      return;
+    }
     const next: Record<number, number> = {
       50: 0,
       100: 0,
@@ -172,7 +181,7 @@ export function CashierChipRequestsPanel({
 
   const handleSubmitDecision = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!decisionTarget || !isCashier) return;
+    if (!decisionTarget || !isCashierActor) return;
     if (
       decisionTarget.decision === "PAYMENT_REJECTED" &&
       note.trim().length < 3
@@ -252,7 +261,11 @@ export function CashierChipRequestsPanel({
 
   const handleIssueChips = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!issueTarget || !isCashier || !physicalCountConfirmed || !issueExactMatch) return;
+    if (!issueTarget || !isCashierActor || !physicalCountConfirmed || !issueExactMatch) return;
+    if (issueTarget.status !== "PAYMENT_VERIFIED" || !issueTarget.verifiedAt || issueTarget.chipIssue) {
+      toast.error("Approve/verify payment first before issuing chips.");
+      return;
+    }
     const selectedItems = CLUB_COINS.map((coin) => ({
       denomination: coin.denomination,
       quantity: issueQuantities[coin.denomination] ?? 0,
@@ -297,10 +310,22 @@ export function CashierChipRequestsPanel({
 
   const displayedRequests = React.useMemo(() => {
     if (mode === "requests") {
-      return requests;
+      return [...requests].sort((a, b) => {
+        if (a.status === "PENDING" && b.status !== "PENDING") return -1;
+        if (a.status !== "PENDING" && b.status === "PENDING") return 1;
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      });
     }
     if (mode === "issue") {
-      return requests.filter((r) => r.status === "PAYMENT_VERIFIED");
+      return requests
+        .filter((r) => r.status === "PAYMENT_VERIFIED" && Boolean(r.verifiedAt))
+        .sort((a, b) => {
+          const aOpen = !a.chipIssue;
+          const bOpen = !b.chipIssue;
+          if (aOpen && !bOpen) return -1;
+          if (!aOpen && bOpen) return 1;
+          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+        });
     }
     return requests;
   }, [mode, requests]);
@@ -342,6 +367,27 @@ export function CashierChipRequestsPanel({
 
   return (
     <Card className="border-[#F0B8C2] bg-white shadow-[0_8px_24px_-12px_rgba(15,23,42,0.12)]">
+      {mode === "issue" && summary.pending > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-200 bg-amber-50/85 px-4 py-3 text-xs text-amber-950">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+            <div>
+              <p className="font-bold">
+                {summary.pending} GR request{summary.pending === 1 ? "" : "s"} waiting for Cashier approval before issuing
+              </p>
+              <p className="mt-0.5 text-[11px] text-amber-900">
+                Approve &amp; verify payment first in GR Requests. Unapproved requests stay locked and cannot be issued.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/cashier/requests"
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-amber-700 px-3 text-[11px] font-semibold text-white transition hover:bg-amber-800"
+          >
+            Review &amp; Approve <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+      )}
       {missingDenoms.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-red-200 bg-red-50/85 px-4 py-3 text-xs text-red-950">
           <div className="flex items-start gap-2">
@@ -424,7 +470,7 @@ export function CashierChipRequestsPanel({
                   <th className="px-2.5 py-2.5 text-right">Invested / Chips</th>
                   <th className="px-2.5 py-2.5">Payment</th>
                   <th className="px-2.5 py-2.5">Status / Issue</th>
-                  {isCashier && (
+                  {showActionCol && (
                     <th className="sticky right-0 border-l border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5 text-right">
                       Action
                     </th>
@@ -561,9 +607,20 @@ export function CashierChipRequestsPanel({
                         </div>
                       </td>
 
-                      {isCashier && (
+                      {showActionCol && (
                         <td className="sticky right-0 border-l border-[#E5E7EB]/70 bg-white px-3 py-2.5 text-right whitespace-nowrap group-hover:bg-[#F8FAFC]">
-                          {req.status === "PENDING" ? (
+                          {!isCashierActor ? (
+                            <span className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-[#F8FAFC] px-2 py-1 text-[10px] font-semibold text-[#6B7280]">
+                              <Lock className="h-3 w-3" />
+                              {req.status === "PENDING"
+                                ? "Cashier Verify"
+                                : req.status === "PAYMENT_VERIFIED" && !issued
+                                  ? "Cashier Issue"
+                                  : issued
+                                    ? "Issued"
+                                    : "Closed"}
+                            </span>
+                          ) : req.status === "PENDING" ? (
                             <div className="inline-flex items-center justify-end gap-1.5">
                               <Button
                                 size="sm"
@@ -578,7 +635,7 @@ export function CashierChipRequestsPanel({
                                   setNote("");
                                 }}
                               >
-                                Verify
+                                Approve &amp; Verify
                               </Button>
                               <Button
                                 size="sm"

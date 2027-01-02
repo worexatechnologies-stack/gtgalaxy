@@ -1117,19 +1117,25 @@ export class ChipCustodyController {
               totalChipValueInr: number;
               totalChipCount: number;
               status: string;
+              verifiedAt: Date | null;
+              verifiedById: string | null;
               paymentMethod: string;
               paymentReference: string | null;
               requestedByName: string;
             }>
-          >`SELECT "id", "requestCode", "seatBookingId", "userId", "tableId", "tableLabel", "seatLabels", "items", "totalChipValueInr", "totalChipCount", "status", "paymentMethod", "paymentReference", "requestedByName" FROM "ChipRequest" WHERE "id" = ${chipRequestId}::uuid FOR UPDATE`;
+          >`SELECT "id", "requestCode", "seatBookingId", "userId", "tableId", "tableLabel", "seatLabels", "items", "totalChipValueInr", "totalChipCount", "status", "verifiedAt", "verifiedById", "paymentMethod", "paymentReference", "requestedByName" FROM "ChipRequest" WHERE "id" = ${chipRequestId}::uuid FOR UPDATE`;
 
           const chipReq = lockedReq[0];
           if (!chipReq) {
             throw new NotFoundException("GR chip request not found.");
           }
-          if (chipReq.status !== "PAYMENT_VERIFIED") {
+          if (
+            chipReq.status !== "PAYMENT_VERIFIED" ||
+            !chipReq.verifiedAt ||
+            !chipReq.verifiedById
+          ) {
             throw new ConflictException(
-              "Only PAYMENT_VERIFIED chip requests can be issued. Verify payment first."
+              "Cashier must approve and verify payment first before issuing chips."
             );
           }
 
@@ -2556,6 +2562,7 @@ export class ChipCustodyController {
         (w) =>
           w.status === "PAID_CASH" ||
           w.status === "WALLET_CREDITED" ||
+          w.status === "PAID_SPLIT" ||
           w.status === "PAID"
       )
       .reduce((s, w) => s + w.amountInr, 0);

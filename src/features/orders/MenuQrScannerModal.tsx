@@ -12,7 +12,11 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui";
-import { parseScannedMenuQr } from "./menuQr";
+import {
+  extractVersionFromMenuPath,
+  parseScannedMenuQr,
+  saveScannedMenuVersion,
+} from "./menuQr";
 
 interface MenuQrScannerModalProps {
   open: boolean;
@@ -37,6 +41,7 @@ export function MenuQrScannerModal({ open, onClose }: MenuQrScannerModalProps) {
   const [errorMessage, setErrorMessage] = React.useState<string>("");
   const [decodingImage, setDecodingImage] = React.useState(false);
   const [retryKey, setRetryKey] = React.useState(0);
+  const [manualInput, setManualInput] = React.useState("");
 
   const stopCamera = React.useCallback(() => {
     const stream = streamRef.current;
@@ -59,12 +64,16 @@ export function MenuQrScannerModal({ open, onClose }: MenuQrScannerModalProps) {
       }
       handledRef.current = true;
       stopCamera();
+      const scannedVersion = extractVersionFromMenuPath(target);
+      if (scannedVersion) {
+        saveScannedMenuVersion(scannedVersion);
+      }
       try {
         navigator.vibrate?.(60);
       } catch {
         // Vibration API optional
       }
-      toast.success("Menu QR scanned! Opening food & drinks menu...");
+      toast.success("Menu QR scanned! Opening live kitchen menu...");
       onClose();
       router.push(target);
     },
@@ -389,7 +398,7 @@ export function MenuQrScannerModal({ open, onClose }: MenuQrScannerModalProps) {
             }}
           />
 
-          {/* Action */}
+          {/* Actions */}
           <Button
             variant="outline"
             size="sm"
@@ -400,6 +409,29 @@ export function MenuQrScannerModal({ open, onClose }: MenuQrScannerModalProps) {
           >
             Upload QR Image
           </Button>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const raw = manualInput.trim();
+              if (!raw) return;
+              const maybeUrl = /^[a-zA-Z0-9_-]{6,32}$/.test(raw)
+                ? `${window.location.origin}/menu?v=${raw}`
+                : raw;
+              handleDecodedValue(maybeUrl);
+            }}
+            className="flex gap-2 border-t border-[#E5E7EB] pt-3"
+          >
+            <input
+              value={manualInput}
+              onChange={(e) => setManualInput(e.target.value)}
+              placeholder="Or paste QR link / version code..."
+              className="h-9 min-w-0 flex-1 rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-3 font-mono text-xs outline-none focus:border-[#C9687A] focus:bg-white"
+            />
+            <Button type="submit" variant="primary" size="sm">
+              Open
+            </Button>
+          </form>
         </div>
       </div>
     </div>

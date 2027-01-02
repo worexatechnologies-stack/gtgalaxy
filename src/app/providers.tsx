@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useAuthStore } from "@/store/useAuthStore";
 import { useBrandingStore } from "@/store/useBrandingStore";
 import { SmoothScrollProvider } from "@/components/layout/SmoothScrollProvider";
 
@@ -24,6 +25,7 @@ const LEGACY_STORAGE_KEYS = [
 ] as const;
 
 export function Providers({ children }: { children: React.ReactNode }) {
+  const userId = useAuthStore((state) => state.user?.id ?? null);
   const [queryClient] = React.useState(
     () =>
       new QueryClient({
@@ -44,6 +46,22 @@ export function Providers({ children }: { children: React.ReactNode }) {
     }
 
     void useBrandingStore.getState().fetchBranding();
+  }, []);
+
+  React.useEffect(() => {
+    const setStatus = (connected: boolean) => {
+      window.__pokerRealtimeConnected = connected;
+      window.dispatchEvent(
+        new CustomEvent("pokerclub:connection", { detail: { connected } })
+      );
+    };
+
+    // Only open an authenticated WebSocket once a user is signed in to avoid
+    // unauthenticated 1008 console errors & reconnect churn on public pages.
+    if (!userId) {
+      setStatus(false);
+      return;
+    }
 
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const isLocalSplitPorts =
@@ -59,13 +77,6 @@ export function Providers({ children }: { children: React.ReactNode }) {
     let retryTimer = 0;
     let retryDelay = 1000;
     let closed = false;
-
-    const setStatus = (connected: boolean) => {
-      window.__pokerRealtimeConnected = connected;
-      window.dispatchEvent(
-        new CustomEvent("pokerclub:connection", { detail: { connected } })
-      );
-    };
 
     const connect = () => {
       if (closed) return;
@@ -117,7 +128,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
             }
           }
         } catch (error) {
-          console.error("Could not read a live club update.", error);
+          if (process.env.NODE_ENV !== "production") {
+            console.error("Could not read a live club update.", error);
+          }
         }
       };
       socket.onclose = () => {
@@ -142,8 +155,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
       window.removeEventListener("pokerclub:auth-changed", handleAuthChanged);
       window.clearTimeout(retryTimer);
       socket?.close();
+      setStatus(false);
     };
-  }, [queryClient]);
+  }, [queryClient, userId]);
 
   return (
     <QueryClientProvider client={queryClient}>

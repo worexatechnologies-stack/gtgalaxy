@@ -42,6 +42,10 @@ export interface WithdrawalSettlementRow {
   paymentMethod: string;
   tokenQty: number;
   amountInr: number;
+  requestedCashTokens?: number | null;
+  requestedWalletTokens?: number | null;
+  requestedCashInr?: number | null;
+  requestedWalletInr?: number | null;
   returnedChipBreakdown?: Array<{ denomination: number; quantity: number }>;
   status: string;
   paymentReference: string | null;
@@ -190,8 +194,10 @@ export function useCreateWithdrawalMutation() {
       playerId: string;
       seatBookingId: string;
       category: "PROFIT_ONLY" | "FULL_BALANCE";
-      paymentMethod: "CASH" | "WALLET";
+      paymentMethod: "CASH" | "WALLET" | "SPLIT";
       amountInr: number;
+      walletTokens?: number;
+      cashTokens?: number;
       returnedChipBreakdown?: Array<{ denomination: number; quantity: number }>;
       bonusChips?: number;
       bonusReason?: string;

@@ -165,6 +165,7 @@ function statusVariant(
     case "PAID":
     case "PAID_CASH":
     case "WALLET_CREDITED":
+    case "PAID_SPLIT":
     case "PROFIT":
     case "WIN":
       return "success";

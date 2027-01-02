@@ -78,12 +78,23 @@ export interface KitchenPrepSummaryItem {
   orderCount: number;
 }
 
+export interface MenuSnapshotSummary {
+  version: string;
+  itemCount: number;
+  qrUrl: string;
+  qrImageUrl: string;
+  createdAt: string;
+  isLatest: boolean;
+}
+
 export interface KitchenOrdersResponse {
   orders: MemberOrder[];
   menuItems: MenuItem[];
   menuVersion?: string;
   menuUpdatedAt?: string | null;
   menuAvailableCount?: number;
+  menuQrImageUrl?: string;
+  menuQrUrl?: string;
   total: number;
   page: number;
   limit: number;

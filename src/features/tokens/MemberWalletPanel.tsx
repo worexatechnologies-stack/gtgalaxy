@@ -51,6 +51,7 @@ function statusBadgeVariant(
     case "CLOSED":
     case "PAID_CASH":
     case "WALLET_CREDITED":
+    case "PAID_SPLIT":
       return "success";
     case "PENDING":
     case "PENDING_COUNT":

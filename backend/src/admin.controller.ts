@@ -430,6 +430,7 @@ export class AdminController {
   @Get("kyc/:id/documents/:type")
   @Roles("RECEPTIONIST", "SUPER_ADMIN")
   async downloadKycDocument(@Param("id") id: string, @Param("type") type: string, @Query("inline") inline?: string) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new BadRequestException("Invalid user ID.");
     if (!KYC_DOCUMENT_FIELDS.includes(type as (typeof KYC_DOCUMENT_FIELDS)[number])) throw new NotFoundException("KYC document was not found.");
     const application = await this.prisma.memberKycApplication.findUnique({ where: { userId: id }, select: { id: true } });
     const document = application ? await this.prisma.memberKycDocument.findUnique({ where: { applicationId_field: { applicationId: application.id, field: type } } }) : null;
@@ -441,6 +442,7 @@ export class AdminController {
   @Patch("kyc/:id")
   @Roles("RECEPTIONIST", "SUPER_ADMIN")
   async reviewKyc(@Param("id") id: string, @Body() body: { status?: string }, @Req() request: AuthRequest) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new BadRequestException("Invalid user ID.");
     if (!["APPROVED", "REJECTED"].includes(body.status ?? "")) throw new BadRequestException("Invalid KYC review request.");
     const nextStatus = body.status as "APPROVED" | "REJECTED";
     const actorName = request.user.fullName || "Receptionist";

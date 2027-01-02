@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
+  Coins,
   History,
   RefreshCw,
   Spade,
@@ -24,6 +25,7 @@ import {
   PageHeader,
   StatusBadge,
 } from "@/components/ui";
+import { DealerTipsPanel } from "@/features/dealer/DealerTipsPanel";
 import { useMarkSidebarViewed } from "@/hooks/useMarkSidebarViewed";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { useAuthStore } from "@/store";
@@ -124,6 +126,7 @@ function playMonitorChime() {
 export default function DealerRoundsMonitorPage() {
   const user = useAuthStore((s) => s.user);
   const [dateFilter, setDateFilter] = React.useState<string>(() => todayIstKey());
+  const [monitorTab, setMonitorTab] = React.useState<"ROUNDS" | "TIPS">("ROUNDS");
   const [selectedDealerId, setSelectedDealerId] = React.useState<string>("");
   const [soundAlert, setSoundAlert] = React.useState(false);
   const [data, setData] = React.useState<Payload | null>(null);
@@ -242,6 +245,38 @@ export default function DealerRoundsMonitorPage() {
         }
       />
 
+      {/* Monitor Tab Bar: Rounds vs Dealer Tips */}
+      <div className="inline-flex rounded-xl border border-[#E5E7EB] bg-white p-1">
+        <button
+          type="button"
+          onClick={() => setMonitorTab("ROUNDS")}
+          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+            monitorTab === "ROUNDS"
+              ? "bg-[#C9687A] text-white"
+              : "text-[#4B5563] hover:bg-[#FDF2F4]"
+          }`}
+        >
+          <Spade className="h-3.5 w-3.5" />
+          Game Rounds ({summary.totalRounds})
+        </button>
+        <button
+          type="button"
+          onClick={() => setMonitorTab("TIPS")}
+          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+            monitorTab === "TIPS"
+              ? "bg-[#C9687A] text-white"
+              : "text-[#4B5563] hover:bg-[#FDF2F4]"
+          }`}
+        >
+          <Coins className="h-3.5 w-3.5" />
+          Dealer Tips
+        </button>
+      </div>
+
+      {monitorTab === "TIPS" ? (
+        <DealerTipsPanel mode="monitor" />
+      ) : (
+      <>
       {/* Top KPI Cards */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4">
@@ -511,6 +546,8 @@ export default function DealerRoundsMonitorPage() {
           )}
         </CardContent>
       </Card>
+      </>
+      )}
     </div>
   );
 }

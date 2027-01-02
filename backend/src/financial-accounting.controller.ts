@@ -310,7 +310,7 @@ export class FinancialAccountingController {
           tx.withdrawalSettlement.findMany({
             where: {
               seatBookingId: booking.id,
-              status: { in: ["PENDING", "APPROVED", "PAID_CASH", "WALLET_CREDITED", "PAID"] },
+              status: { in: ["PENDING", "APPROVED", "PAID_CASH", "WALLET_CREDITED", "PAID_SPLIT", "PAID"] },
             },
             select: { amountInr: true },
           }),
@@ -687,7 +687,7 @@ export class FinancialAccountingController {
           chipIssues: { select: { totalChipValueInr: true, grHandedAt: true } },
           chipReturns: { where: { status: "CLOSED" }, select: { countedTotalInr: true } },
           withdrawals: {
-            where: { status: { in: ["PENDING", "APPROVED", "PAID_CASH", "WALLET_CREDITED", "PAID"] } },
+            where: { status: { in: ["PENDING", "APPROVED", "PAID_CASH", "WALLET_CREDITED", "PAID_SPLIT", "PAID"] } },
             select: { category: true, amountInr: true },
           },
           playerGameRounds: {
@@ -1045,6 +1045,16 @@ export class FinancialAccountingController {
           cashReceivedFromGrInr: w.cashReceivedFromGrInr,
           cashPaidToPlayerInr: w.cashPaidToPlayerInr,
           walletCreditedInr: w.walletCreditedInr,
+          requestedCashTokens:
+            w.requestedCashTokens ??
+            (w.paymentMethod === "WALLET" ? 0 : w.tokenQty),
+          requestedWalletTokens:
+            w.requestedWalletTokens ??
+            (w.paymentMethod === "WALLET" ? w.tokenQty : 0),
+          requestedCashInr:
+            (w.requestedCashTokens ?? (w.paymentMethod === "WALLET" ? 0 : w.tokenQty)) * 100,
+          requestedWalletInr:
+            (w.requestedWalletTokens ?? (w.paymentMethod === "WALLET" ? w.tokenQty : 0)) * 100,
           walletTxId: w.walletTxId,
           remainingBalanceAfterInr: w.remainingBalanceAfterInr,
           status: w.status,
@@ -1080,18 +1090,29 @@ export class FinancialAccountingController {
         approvedCount: mapped.filter((m) => m.status === "APPROVED").length,
         paidCashCount: mapped.filter((m) => m.status === "PAID_CASH" || m.status === "PAID").length,
         walletCreditedCount: mapped.filter((m) => m.status === "WALLET_CREDITED").length,
+        paidSplitCount: mapped.filter((m) => m.status === "PAID_SPLIT").length,
         failedCount: mapped.filter((m) => m.status === "FAILED").length,
         pendingAmountInr: mapped
           .filter((m) => m.status === "PENDING" || m.status === "APPROVED")
           .reduce((s, m) => s + m.amountInr, 0),
-        paidCashAmountInr: mapped
-          .filter((m) => m.status === "PAID_CASH" || m.status === "PAID")
-          .reduce((s, m) => s + m.amountInr, 0),
-        walletCreditedAmountInr: mapped
-          .filter((m) => m.status === "WALLET_CREDITED")
-          .reduce((s, m) => s + m.amountInr, 0),
+        paidCashAmountInr: mapped.reduce((s, m) => {
+          if (m.status === "PAID_CASH" || m.status === "PAID") return s + m.amountInr;
+          if (m.status === "PAID_SPLIT") return s + (m.cashPaidToPlayerInr ?? 0);
+          return s;
+        }, 0),
+        walletCreditedAmountInr: mapped.reduce((s, m) => {
+          if (m.status === "WALLET_CREDITED") return s + m.amountInr;
+          if (m.status === "PAID_SPLIT") return s + (m.walletCreditedInr ?? 0);
+          return s;
+        }, 0),
         paidAmountInr: mapped
-          .filter((m) => m.status === "PAID_CASH" || m.status === "WALLET_CREDITED" || m.status === "PAID")
+          .filter(
+            (m) =>
+              m.status === "PAID_CASH" ||
+              m.status === "WALLET_CREDITED" ||
+              m.status === "PAID_SPLIT" ||
+              m.status === "PAID"
+          )
           .reduce((s, m) => s + m.amountInr, 0),
         failedAmountInr: mapped
           .filter((m) => m.status === "FAILED")
@@ -1119,6 +1140,8 @@ export class FinancialAccountingController {
       paymentMethod?: string;
       tokenQty?: number | string;
       amountInr?: number | string;
+      walletTokens?: number | string;
+      cashTokens?: number | string;
       returnedChipBreakdown?: Array<{ denomination?: number | string; quantity?: number | string }>;
       bonusChips?: number | string;
       bonusReason?: string;
@@ -1164,14 +1187,16 @@ export class FinancialAccountingController {
             : WithdrawalCategory.REMAINING_BALANCE;
 
     const methodRaw = (body.paymentMethod ?? "CASH").trim().toUpperCase();
-    const paymentMethod: WithdrawalMethod =
-      methodRaw === "WALLET"
-        ? WithdrawalMethod.WALLET
-        : methodRaw === "UPI"
-          ? WithdrawalMethod.UPI
-          : methodRaw === "BANK_TRANSFER"
-            ? WithdrawalMethod.BANK_TRANSFER
-            : WithdrawalMethod.CASH;
+    let requestedMethod: WithdrawalMethod =
+      methodRaw === "SPLIT"
+        ? WithdrawalMethod.SPLIT
+        : methodRaw === "WALLET"
+          ? WithdrawalMethod.WALLET
+          : methodRaw === "UPI"
+            ? WithdrawalMethod.UPI
+            : methodRaw === "BANK_TRANSFER"
+              ? WithdrawalMethod.BANK_TRANSFER
+              : WithdrawalMethod.CASH;
 
     const seatBookingId = body.seatBookingId?.trim() || null;
     if (seatBookingId) assertUuid(seatBookingId, "seat booking ID");
@@ -1220,7 +1245,7 @@ export class FinancialAccountingController {
             where: {
               seatBookingId,
               category: { in: ["PROFIT_ONLY", "VERIFIED_WINNINGS"] },
-              status: { in: ["PENDING", "APPROVED", "PAID_CASH", "WALLET_CREDITED"] },
+              status: { in: ["PENDING", "APPROVED", "PAID_CASH", "WALLET_CREDITED", "PAID_SPLIT", "PAID"] },
             },
             _sum: { amountInr: true },
           }),
@@ -1285,6 +1310,37 @@ export class FinancialAccountingController {
         body.returnedChipBreakdown,
         tokenQty
       );
+
+      // Compute & validate Cash Refund vs Keep in Wallet split
+      let requestedCashTokens = requestedMethod === "WALLET" ? 0 : tokenQty;
+      let requestedWalletTokens = requestedMethod === "WALLET" ? tokenQty : 0;
+      let paymentMethod: WithdrawalMethod = requestedMethod;
+
+      if (
+        requestedMethod === "SPLIT" ||
+        body.walletTokens !== undefined ||
+        body.cashTokens !== undefined
+      ) {
+        const wTok = Number(body.walletTokens ?? 0);
+        const cTok = Number(body.cashTokens ?? 0);
+        if (!Number.isInteger(wTok) || !Number.isInteger(cTok) || wTok < 0 || cTok < 0) {
+          throw new BadRequestException(
+            "Wallet Tokens and Cash Refund Tokens must be non-negative whole numbers."
+          );
+        }
+        if (wTok + cTok !== tokenQty) {
+          throw new BadRequestException(
+            `Wallet Tokens (${wTok}) + Cash Refund Tokens (${cTok}) = ${wTok + cTok}, which must exactly equal Total Returned Tokens (${tokenQty}).`
+          );
+        }
+        requestedWalletTokens = wTok;
+        requestedCashTokens = cTok;
+        // Auto-route pure splits cleanly to keep cash/wallet rules airtight
+        if (wTok === 0) paymentMethod = WithdrawalMethod.CASH;
+        else if (cTok === 0) paymentMethod = WithdrawalMethod.WALLET;
+        else paymentMethod = WithdrawalMethod.SPLIT;
+      }
+
       const remainingAfter = Math.max(0, bal.availableBalanceInr - amountInr);
       const settlementCode = await nextWithdrawalCode(tx);
       const row = await tx.withdrawalSettlement.create({
@@ -1301,6 +1357,8 @@ export class FinancialAccountingController {
           paymentMethod,
           tokenQty,
           amountInr,
+          requestedCashTokens,
+          requestedWalletTokens,
           remainingBalanceAfterInr: remainingAfter,
           returnedChipBreakdown: validatedBreakdown
             ? (validatedBreakdown as unknown as Prisma.InputJsonValue)
@@ -1329,9 +1387,9 @@ export class FinancialAccountingController {
               : "WITHDRAWAL_REQUESTED",
         amountInr,
         tokenQty,
-        paymentMethod,
+        paymentMethod: row.paymentMethod,
         status: "PENDING",
-        note: `${category} (${paymentMethod}) · Remaining after: ${remainingAfter.toLocaleString("en-IN")} INR${note ? ` · ${note}` : ""}`,
+        note: `${category} (${row.paymentMethod}${row.paymentMethod === "SPLIT" ? ` · ${row.requestedWalletTokens ?? 0}W / ${row.requestedCashTokens ?? 0}C` : ""}) · Remaining after: ${remainingAfter.toLocaleString("en-IN")} INR${note ? ` · ${note}` : ""}`,
         createdAt: now,
       });
 
@@ -1448,6 +1506,7 @@ export class FinancialAccountingController {
     return { success: true, withdrawal: updated };
   }
 
+
   /**
    * COMPLETE CASH PAYMENT (Direct Cashier flow — NO Super Admin compliance lock needed!)
    * Mutually exclusive: wallet credit = 0, NEVER creates wallet tx!
@@ -1499,8 +1558,10 @@ export class FinancialAccountingController {
       if (row.status !== "APPROVED" && row.status !== "PENDING") {
         throw new ConflictException(`Settlement ${row.settlementCode} is already ${row.status} — duplicate payout blocked.`);
       }
-      if (row.paymentMethod === "WALLET") {
-        throw new BadRequestException("This settlement is marked WALLET — use Complete Wallet Payout instead.");
+      if (row.paymentMethod !== "CASH") {
+        throw new BadRequestException(
+          `This settlement is marked ${row.paymentMethod} — use ${row.paymentMethod === "SPLIT" ? "Confirm Split Payout" : "Complete Wallet Payout"} instead.`
+        );
       }
       if (!Number.isInteger(cashReceived) || cashReceived !== row.amountInr) {
         throw new BadRequestException(
@@ -1586,6 +1647,7 @@ export class FinancialAccountingController {
     return { success: true, withdrawal: updated };
   }
 
+
   /**
    * COMPLETE WALLET PAYOUT (MUTUALLY EXCLUSIVE: cash payout = 0, credits SEPARATE PlayerWalletAccount!)
    */
@@ -1622,7 +1684,9 @@ export class FinancialAccountingController {
         throw new ConflictException(`Settlement ${row.settlementCode} is already ${row.status} — duplicate payout blocked.`);
       }
       if (row.paymentMethod !== "WALLET") {
-        throw new BadRequestException("This settlement is marked CASH — use Complete Cash Payment instead.");
+        throw new BadRequestException(
+          `This settlement is marked ${row.paymentMethod} — use ${row.paymentMethod === "SPLIT" ? "Confirm Split Payout" : "Complete Cash Payment"} instead.`
+        );
       }
 
       const walletAcct = await tx.playerWalletAccount.upsert({
@@ -1733,6 +1797,218 @@ export class FinancialAccountingController {
     return { success: true, withdrawal: updated };
   }
 
+  /**
+   * COMPLETE SPLIT PAYOUT (Credits exact walletTokens*100 to Wallet AND hands exact cashTokens*100 as Cash!)
+   * Strictly validates walletTokens + cashTokens === tokenQty; prevents duplicate settlement via row lock.
+   */
+  @Post("withdrawals/:id/complete-split")
+  @Roles("CASHIER", "SUPER_ADMIN")
+  async completeSplitPayment(
+    @Param("id") id: string,
+    @Req() request: AuthRequest,
+    @Body()
+    body?: {
+      cashReceivedFromGrInr?: number | string;
+      coinsConfirmed?: boolean;
+      playerConfirmedReceived?: boolean;
+      paymentReference?: string;
+      note?: string;
+    }
+  ) {
+    assertUuid(id, "withdrawal ID");
+    const actorName = request.user.fullName || request.user.role;
+    const cashReceived = Number(body?.cashReceivedFromGrInr);
+    const ref =
+      typeof body?.paymentReference === "string"
+        ? body.paymentReference.trim().slice(0, 80)
+        : "";
+    if (!Number.isInteger(cashReceived) || cashReceived <= 0) {
+      throw new BadRequestException("Enter the exact cash refund amount handed to the player.");
+    }
+    if (!body?.coinsConfirmed) {
+      throw new BadRequestException("Confirm that you physically counted the returned chips.");
+    }
+    if (!body?.playerConfirmedReceived) {
+      throw new BadRequestException("Confirm that the player received their cash refund slice.");
+    }
+    if (ref.length < 3) {
+      throw new BadRequestException("Enter a cash receipt/reference (min 3 characters).");
+    }
+
+    const now = new Date();
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<
+        Array<{
+          id: string;
+          status: WithdrawalStatus;
+          settlementCode: string;
+          userId: string;
+          amountInr: number;
+          tokenQty: number;
+          category: WithdrawalCategory;
+          paymentMethod: WithdrawalMethod;
+          requestedCashTokens: number | null;
+          requestedWalletTokens: number | null;
+          seatBookingId: string | null;
+          returnedChipBreakdown: unknown;
+        }>
+      >`SELECT "id", "status", "settlementCode", "userId", "amountInr", "tokenQty", "category", "paymentMethod", "requestedCashTokens", "requestedWalletTokens", "seatBookingId", "returnedChipBreakdown" FROM "WithdrawalSettlement" WHERE "id" = ${id}::uuid FOR UPDATE`;
+
+      const row = locked[0];
+      if (!row) throw new NotFoundException("Withdrawal not found.");
+      if (row.status !== "APPROVED" && row.status !== "PENDING") {
+        throw new ConflictException(
+          `Settlement ${row.settlementCode} is already ${row.status} — duplicate payout blocked.`
+        );
+      }
+      if (row.paymentMethod !== "SPLIT") {
+        throw new BadRequestException(
+          `Settlement ${row.settlementCode} is marked ${row.paymentMethod} — use the matching payout action.`
+        );
+      }
+
+      const cashTok = row.requestedCashTokens ?? 0;
+      const walletTok = row.requestedWalletTokens ?? 0;
+      if (cashTok <= 0 || walletTok <= 0 || cashTok + walletTok !== row.tokenQty) {
+        throw new BadRequestException(
+          `Invalid split configuration on ${row.settlementCode}: ${walletTok}W + ${cashTok}C != ${row.tokenQty}.`
+        );
+      }
+      const cashInr = cashTok * 100;
+      const walletInr = walletTok * 100;
+      if (cashReceived !== cashInr) {
+        throw new BadRequestException(
+          `Cash refund (${cashReceived.toLocaleString("en-IN")}) must exactly match Cash slice (${cashInr.toLocaleString("en-IN")} INR / ${cashTok} tokens).`
+        );
+      }
+
+      const walletAcct = await tx.playerWalletAccount.upsert({
+        where: { userId: row.userId },
+        create: {
+          userId: row.userId,
+          balanceInr: walletInr,
+          totalCreditedInr: walletInr,
+          totalDebitedInr: 0,
+        },
+        update: {
+          balanceInr: { increment: walletInr },
+          totalCreditedInr: { increment: walletInr },
+        },
+      });
+
+      const txCode = await nextWalletTxCode(tx);
+      const wTx = await tx.playerWalletTransaction.create({
+        data: {
+          txCode,
+          idempotencyKey: `wallet-credit-${row.id}`,
+          userId: row.userId,
+          settlementId: row.id,
+          type: "WALLET_CREDIT",
+          amountInr: walletInr,
+          balanceAfterInr: walletAcct.balanceInr,
+          note: `Split payout wallet slice from ${row.settlementCode} (${walletTok} tokens)`,
+          actorId: request.user.id,
+          actorName,
+        },
+      });
+
+      let closedSessionAt: Date | null = null;
+      if (row.category === "FULL_BALANCE" && row.seatBookingId) {
+        const bk = await tx.seatBooking.findUnique({
+          where: { id: row.seatBookingId },
+          select: { checkedOutAt: true },
+        });
+        if (bk && !bk.checkedOutAt) {
+          await tx.seatBooking.update({
+            where: { id: row.seatBookingId },
+            data: { checkedOutAt: now, checkedOutBy: request.user.id },
+          });
+          await tx.seatBookingChair.updateMany({
+            where: { bookingId: row.seatBookingId },
+            data: { activeKey: null },
+          });
+          closedSessionAt = now;
+        }
+      }
+
+      const saved = await tx.withdrawalSettlement.update({
+        where: { id: row.id },
+        data: {
+          status: "PAID_SPLIT",
+          cashReceivedFromGrInr: cashInr,
+          cashPaidToPlayerInr: cashInr,
+          walletCreditedInr: walletInr,
+          walletTxId: wTx.txCode,
+          balanceDeducted: true,
+          paymentReference: ref,
+          cashierId: request.user.id,
+          cashierName: actorName,
+          paidAt: now,
+          sessionClosedAt: closedSessionAt,
+          ...(body?.note ? { note: body.note.replace(/\u20B9/g, "").trim().slice(0, 280) } : {}),
+        },
+      });
+
+      await this.returnCoinsToVaultTx(
+        tx,
+        row.returnedChipBreakdown,
+        row.settlementCode,
+        row.userId,
+        row.seatBookingId,
+        request.user.id,
+        actorName,
+        request.user.role,
+        "SPLIT_PAYOUT_COMPLETED"
+      );
+
+      await this.accounting.recordEntry(tx, {
+        idempotencyKey: `wd-split-cash-${row.id}`,
+        playerId: row.userId,
+        cashierId: request.user.id,
+        cashierName: actorName,
+        seatBookingId: row.seatBookingId,
+        referenceType: "WITHDRAWAL",
+        referenceId: row.id,
+        referenceCode: row.settlementCode,
+        type: "CASH_PAYOUT",
+        amountInr: cashInr,
+        tokenQty: cashTok,
+        paymentMethod: "CASH",
+        paymentReference: ref,
+        status: "COMPLETED",
+        note: `Split CASH slice ${cashInr} INR (${cashTok} tokens, ref ${ref})`,
+        createdAt: now,
+      });
+
+      await this.accounting.recordEntry(tx, {
+        idempotencyKey: `wd-split-wallet-${row.id}`,
+        playerId: row.userId,
+        cashierId: request.user.id,
+        cashierName: actorName,
+        seatBookingId: row.seatBookingId,
+        referenceType: "WITHDRAWAL",
+        referenceId: row.id,
+        referenceCode: row.settlementCode,
+        type: "WALLET_PAYOUT",
+        amountInr: walletInr,
+        tokenQty: walletTok,
+        paymentMethod: "WALLET",
+        paymentReference: wTx.txCode,
+        status: "COMPLETED",
+        note: `Split WALLET slice ${walletInr} INR (${walletTok} tokens, ref ${wTx.txCode})${closedSessionAt ? " · Session closed" : ""}`,
+        createdAt: now,
+      });
+
+      return saved;
+    });
+
+    this.realtime.publish("accounting.updated");
+    this.realtime.publish("cashier.updated");
+    this.realtime.publish("chip-vault.updated");
+    this.realtime.publish("checkin.updated");
+    return { success: true, withdrawal: updated };
+  }
+
   private async returnCoinsToVaultTx(
     tx: Prisma.TransactionClient,
     rawBreakdown: unknown,
@@ -1829,6 +2105,11 @@ export class FinancialAccountingController {
     if (existing.paymentMethod === "WALLET") {
       return this.completeWalletPayment(id, request, { note: body.note });
     }
+    if (existing.paymentMethod === "SPLIT") {
+      throw new BadRequestException(
+        `Settlement ${existing.settlementCode} is a SPLIT payout — use /withdrawals/${id}/complete-split.`
+      );
+    }
     return this.completeCashPayment(id, request, {
       cashReceivedFromGrInr: body.cashReceivedFromGrInr ?? existing.amountInr,
       playerConfirmedReceived: true,
@@ -1855,7 +2136,7 @@ export class FinancialAccountingController {
       const locked = await tx.$queryRaw<Array<{ id: string; status: WithdrawalStatus; settlementCode: string; userId: string; amountInr: number; tokenQty: number; paymentMethod: string; seatBookingId: string | null }>>`SELECT "id", "status", "settlementCode", "userId", "amountInr", "tokenQty", "paymentMethod", "seatBookingId" FROM "WithdrawalSettlement" WHERE "id" = ${id}::uuid FOR UPDATE`;
       const row = locked[0];
       if (!row) throw new NotFoundException("Withdrawal not found.");
-      if (["PAID", "PAID_CASH", "WALLET_CREDITED", "FAILED", "REJECTED"].includes(row.status)) {
+      if (["PAID", "PAID_CASH", "WALLET_CREDITED", "PAID_SPLIT", "FAILED", "REJECTED"].includes(row.status)) {
         throw new ConflictException(`Cannot mark withdrawal FAILED from status ${row.status}.`);
       }
       const saved = await tx.withdrawalSettlement.update({
@@ -1885,6 +2166,7 @@ export class FinancialAccountingController {
     this.realtime.publish("cashier.updated");
     return { success: true, withdrawal: updated };
   }
+
 
   @Post("withdrawals/:id/reject")
   @Roles("CASHIER", "MANAGER", "SUPER_ADMIN")
@@ -1934,6 +2216,7 @@ export class FinancialAccountingController {
     this.realtime.publish("cashier.updated");
     return { success: true, withdrawal: updated };
   }
+
 
   @Get("daily-report")
   @Roles("CASHIER", "SUPER_ADMIN", "MANAGER", "ADMIN")
