@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button, ConfirmDialog, StatusBadge } from "@/components/ui";
+import { PlayerBreakStrip } from "@/features/gr/PlayerBreakStrip";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { useAuthStore } from "@/store";
 
@@ -589,6 +590,14 @@ export default function DealerRoundsBuzzerPage() {
                 ))}
               </ul>
             )}
+          </div>
+
+          {/* Player Break / Pause Timer for Dealer & Super Admin */}
+          <div className="shrink-0 border-t border-[#E5E7EB] p-3">
+            <PlayerBreakStrip
+              tableId={selectedTableId || undefined}
+              compact
+            />
           </div>
         </section>
       </div>

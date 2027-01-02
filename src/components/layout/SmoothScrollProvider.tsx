@@ -50,7 +50,7 @@ export function SmoothScrollProvider({
         // Keep WebGL 3D OrbitControls, modals, dropdowns, tables, and inner scroll boxes native
         if (
           node.closest(
-            'canvas, [role="dialog"], [data-lenis-prevent], textarea, select, iframe'
+            'canvas, [role="dialog"], [data-lenis-prevent], [data-scroll-native], .gt-scroll, textarea, select, iframe'
           )
         ) {
           return true;
@@ -69,11 +69,17 @@ export function SmoothScrollProvider({
     gsap.ticker.add(tick);
     gsap.ticker.lagSmoothing(0);
 
-    // Recompute scroll bounds whenever async dashboard data changes page height
-    const resizeObserver = new ResizeObserver(() => {
-      lenis.resize();
-      ScrollTrigger.refresh();
-    });
+    // Throttle scroll-bound recalculations via rAF to prevent stutter during pagination/tab switches
+    let resizeRaf = 0;
+    const scheduleResize = () => {
+      if (resizeRaf) return;
+      resizeRaf = window.requestAnimationFrame(() => {
+        resizeRaf = 0;
+        lenis.resize();
+        ScrollTrigger.refresh();
+      });
+    };
+    const resizeObserver = new ResizeObserver(scheduleResize);
     resizeObserver.observe(document.body);
 
     // Only pause Lenis while a visible modal dialog is actually open
@@ -86,13 +92,14 @@ export function SmoothScrollProvider({
         lenis.stop();
       } else {
         lenis.start();
-        lenis.resize();
+        scheduleResize();
       }
     };
     const observer = new MutationObserver(syncDialogLock);
     observer.observe(document.body, { childList: true, subtree: true });
 
     return () => {
+      if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
       observer.disconnect();
       resizeObserver.disconnect();
       lenis.off("scroll", onScroll);

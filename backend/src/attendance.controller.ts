@@ -1,10 +1,12 @@
 import {
   BadRequestException,
+  Body,
   ConflictException,
   Controller,
   Get,
   NotFoundException,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -25,7 +27,15 @@ import {
   spansMultipleWeeks,
   splitSessionByDay,
 } from "./attendance";
+import {
+  CALL_TIME_DONE_ACTOR,
+  exactCallTimeDoneAt,
+  formatCallTimeLabel,
+  parseCallTimeInput,
+  pausedReasonFromBreak,
+} from "./call-time";
 import { CacheService } from "./cache.service";
+import { NotificationsService } from "./notifications.service";
 import { PrismaService } from "./prisma.service";
 import { RealtimeService } from "./realtime.service";
 import {
@@ -47,6 +57,7 @@ type SessionEntry = {
   seats: string[];
   checkedInAt: Date;
   seatInAt: Date | null;
+  plannedMinutes?: number | null;
   checkedOutAt: Date | null;
   checkedInBy: string | null;
   checkedOutBy: string | null;
@@ -65,8 +76,130 @@ export class AttendanceController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly cache: CacheService,
-    private readonly realtime: RealtimeService
+    private readonly realtime: RealtimeService,
+    private readonly notifications: NotificationsService
   ) {}
+
+  private async autoPauseExpiredCallTimes(
+    bookings: Array<{
+      id: string;
+      userId: string;
+      tableLabel: string;
+      checkedOutAt: Date | null;
+      seatInAt: Date | null;
+      plannedMinutes: number | null;
+      breaks: Array<{
+        id: string;
+        startedAt: Date;
+        endedAt: Date | null;
+        startedByName: string;
+        endedByName: string | null;
+      }>;
+    }>,
+    now: Date
+  ): Promise<void> {
+    const expired = bookings
+      .filter((b) => !b.checkedOutAt && b.seatInAt && b.plannedMinutes && b.plannedMinutes > 0)
+      .map((b) => ({
+        booking: b,
+        doneAt: exactCallTimeDoneAt(b.seatInAt, b.breaks, b.plannedMinutes, now),
+      }))
+      .filter((x): x is { booking: (typeof bookings)[number]; doneAt: Date } => x.doneAt !== null);
+
+    if (!expired.length) return;
+
+    let pausedAny = false;
+    for (const { booking, doneAt } of expired) {
+      const createdBreak = await this.prisma.$transaction(async (tx) => {
+        const locked = await tx.$queryRaw<
+          Array<{
+            id: string;
+            userId: string;
+            tableLabel: string;
+            seatInAt: Date | null;
+            plannedMinutes: number | null;
+            checkedOutAt: Date | null;
+          }>
+        >`SELECT "id", "userId", "tableLabel", "seatInAt", "plannedMinutes", "checkedOutAt" FROM "SeatBooking" WHERE "id" = ${booking.id}::uuid FOR UPDATE`;
+        const row = locked[0];
+        if (!row || row.checkedOutAt || !row.seatInAt || !row.plannedMinutes || row.plannedMinutes <= 0) {
+          return null;
+        }
+        const currentBreaks = await tx.attendanceBreak.findMany({
+          where: { seatBookingId: row.id },
+          select: { startedAt: true, endedAt: true },
+          orderBy: { startedAt: "asc" },
+        });
+        const exactDone = exactCallTimeDoneAt(row.seatInAt, currentBreaks, row.plannedMinutes, now);
+        if (!exactDone) return null;
+
+        const created = await tx.attendanceBreak.create({
+          data: {
+            id: randomUUID(),
+            seatBookingId: row.id,
+            startedAt: exactDone,
+            startedByName: CALL_TIME_DONE_ACTOR,
+          },
+          select: {
+            id: true,
+            startedAt: true,
+            endedAt: true,
+            startedByName: true,
+            endedByName: true,
+          },
+        });
+
+        const player = await tx.user.findUnique({
+          where: { id: row.userId },
+          select: { fullName: true, employeeId: true },
+        });
+        const playerName = player?.fullName || "Club Member";
+        const playerCode = player?.employeeId || `PK-${row.userId.slice(0, 6).toUpperCase()}`;
+        const label = formatCallTimeLabel(row.plannedMinutes);
+
+        await tx.checkInAuditLog.create({
+          data: {
+            tableRequestId: row.id,
+            memberId: row.userId,
+            actorId: "00000000-0000-0000-0000-000000000000",
+            actorName: CALL_TIME_DONE_ACTOR,
+            action: "CALL_TIME_AUTO_PAUSED",
+            details: `${playerName} (${playerCode}) reached Call Time (${label}) at ${row.tableLabel} · Timer automatically paused. GR can extend timer or check chips & quit player.`,
+          },
+        });
+
+        return { created, playerId: row.userId, playerName, playerCode, label, tableLabel: row.tableLabel };
+      });
+
+      if (createdBreak) {
+        pausedAny = true;
+        booking.breaks.push(createdBreak.created);
+        // Notify GR and Player ONLY (zero notifications to SUPER_ADMIN)
+        await this.notifications.createMany([
+          {
+            recipientRole: "GAME_RUNNER",
+            category: "SEATING",
+            type: "CALL_TIME_DONE",
+            title: `Call Time Done · ${createdBreak.playerName}`,
+            message: `${createdBreak.playerCode} (${createdBreak.playerName}) finished ${createdBreak.label} call time at ${createdBreak.tableLabel}. Timer is paused — extend timer or check chips & quit player.`,
+            href: "/gr/sessions",
+          },
+          {
+            recipientUserId: createdBreak.playerId,
+            category: "SEATING",
+            type: "CALL_TIME_DONE",
+            title: `Call Time Complete (${createdBreak.label})`,
+            message: `Your ${createdBreak.label} call time at ${createdBreak.tableLabel} is complete and your timer is paused. Ask GR to extend your time or off load & check out.`,
+            href: "/member-dashboard",
+          },
+        ]);
+      }
+    }
+
+    if (pausedAny) {
+      await this.changed();
+    }
+  }
 
   @Get("attendance/today")
   @Roles("RECEPTIONIST", "SUPER_ADMIN")
@@ -199,20 +332,46 @@ export class AttendanceController {
   @Roles("RECEPTIONIST", "SUPER_ADMIN", "ADMIN", "LEADERBOARD")
   async getWeeklyAttendance(
     @Query("week") weekParam?: string,
-    @Query("search") searchParam?: string
+    @Query("search") searchParam?: string,
+    @Query("period") periodParam?: string
   ) {
     const now = new Date();
+    const rawPeriod = (periodParam ?? "week").trim().toLowerCase();
+    const period: "session" | "day" | "week" | "all" =
+      rawPeriod === "session" || rawPeriod === "day" || rawPeriod === "all"
+        ? rawPeriod
+        : "week";
     const weekKey = parseWeekKey(weekParam, now);
     if (!weekKey) {
       throw new BadRequestException("Week must be formatted as YYYY-MM-DD.");
     }
     const week = indiaWeekBounds(weekKey, now);
+    const day = indiaDayBounds(now);
+    const activeBounds =
+      period === "day" ? day : period === "week" ? week : undefined;
+    const isLivePeriod =
+      period === "session" || period === "day" || period === "all" || week.isCurrentWeek;
+    const periodLabel =
+      period === "session"
+        ? "Current Live Session"
+        : period === "day"
+          ? `Today · ${new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }).format(now)}`
+          : period === "all"
+            ? "All-Time"
+            : week.label;
     const search = (searchParam ?? "").trim().toLowerCase();
 
-    const overlap = {
-      checkedInAt: { not: null, lt: week.end },
-      OR: [{ checkedOutAt: null }, { checkedOutAt: { gt: week.start } }],
-    };
+    const overlap =
+      period === "session"
+        ? { checkedInAt: { not: null }, checkedOutAt: null }
+        : period === "all"
+          ? { checkedInAt: { not: null } }
+          : {
+              checkedInAt: { not: null, lt: activeBounds!.end },
+              OR: [{ checkedOutAt: null }, { checkedOutAt: { gt: activeBounds!.start } }],
+            };
+
+    const skipQueries = period === "week" && week.isFutureWeek;
 
     const [players, bookings, requests] = await Promise.all([
       this.prisma.user.findMany({
@@ -225,7 +384,7 @@ export class AttendanceController {
         },
         orderBy: { fullName: "asc" },
       }),
-      week.isFutureWeek
+      skipQueries
         ? Promise.resolve([])
         : this.prisma.seatBooking.findMany({
             where: overlap,
@@ -247,7 +406,7 @@ export class AttendanceController {
               },
             },
           }),
-      week.isFutureWeek
+      skipQueries
         ? Promise.resolve([])
         : this.prisma.tableRequest.findMany({
             where: { ...overlap, status: "APPROVED" },
@@ -273,6 +432,10 @@ export class AttendanceController {
         .map((booking) => booking.userId)
     );
 
+    if (isLivePeriod) {
+      await this.autoPauseExpiredCallTimes(bookings, now);
+    }
+
     const sessions: SessionEntry[] = [
       ...bookings.map((booking) => ({
         id: booking.id,
@@ -281,6 +444,7 @@ export class AttendanceController {
         seats: booking.chairs.map((chair) => chair.chairLabel),
         checkedInAt: booking.checkedInAt!,
         seatInAt: booking.seatInAt,
+        plannedMinutes: booking.plannedMinutes ?? null,
         checkedOutAt: booking.checkedOutAt,
         checkedInBy: null,
         checkedOutBy: null,
@@ -336,7 +500,7 @@ export class AttendanceController {
           };
         }
 
-        const active = week.isCurrentWeek
+        const active = isLivePeriod
           ? visits.find((visit) => !visit.checkedOutAt)
           : undefined;
         const latest = visits.reduce((acc, visit) =>
@@ -344,30 +508,56 @@ export class AttendanceController {
         );
         const current = active ?? latest;
 
-        const secondsInWeek = visits.reduce(
-          (sum, visit) =>
-            sum +
-            playingSeconds(
-              visit.seatInAt,
-              visit.checkedOutAt,
-              visit.breaks,
-              now,
-              week
-            ),
-          0
+        const activeSessionSeconds = active
+          ? playingSeconds(active.seatInAt, active.checkedOutAt, active.breaks, now)
+          : 0;
+        const activeSessionBreakSeconds = active
+          ? breakSeconds(active.seatInAt, active.checkedOutAt, active.breaks, now)
+          : 0;
+
+        const secondsInWeek =
+          period === "session"
+            ? activeSessionSeconds
+            : visits.reduce(
+                (sum, visit) =>
+                  sum +
+                  playingSeconds(
+                    visit.seatInAt,
+                    visit.checkedOutAt,
+                    visit.breaks,
+                    now,
+                    activeBounds
+                  ),
+                0
+              );
+        const breakSecondsInWeek =
+          period === "session"
+            ? activeSessionBreakSeconds
+            : visits.reduce(
+                (sum, visit) =>
+                  sum +
+                  breakSeconds(
+                    visit.seatInAt,
+                    visit.checkedOutAt,
+                    visit.breaks,
+                    now,
+                    activeBounds
+                  ),
+                0
+              );
+
+        const activeOpenBreak = active?.breaks.find((pause) => !pause.endedAt) ?? null;
+        const pausedReason = pausedReasonFromBreak(activeOpenBreak);
+        const callTimeDone = Boolean(
+          active &&
+            active.plannedMinutes &&
+            active.plannedMinutes > 0 &&
+            activeSessionSeconds >= active.plannedMinutes * 60
         );
-        const breakSecondsInWeek = visits.reduce(
-          (sum, visit) =>
-            sum +
-            breakSeconds(
-              visit.seatInAt,
-              visit.checkedOutAt,
-              visit.breaks,
-              now,
-              week
-            ),
-          0
-        );
+        const remainingSeconds =
+          active && active.plannedMinutes && active.plannedMinutes > 0
+            ? Math.max(0, active.plannedMinutes * 60 - activeSessionSeconds)
+            : null;
 
         return {
           memberId: player.id,
@@ -383,9 +573,15 @@ export class AttendanceController {
                 active.breaks
               )
             : ("CHECKED_OUT" as const),
+          pausedReason,
+          callTimeDone,
+          remainingSeconds,
           hasActiveSession: Boolean(active),
           hasActiveTimer: Boolean(active?.seatInAt),
-          sessionsCount: visits.length,
+          activeSessionId: active?.id ?? null,
+          plannedMinutes: active?.plannedMinutes ?? null,
+          activeSessionSeconds,
+          sessionsCount: period === "session" ? (active ? 1 : 0) : visits.length,
           checkedInAt: current.checkedInAt.toISOString(),
           seatInAt: current.seatInAt?.toISOString() ?? null,
           checkedOutAt: current.checkedOutAt?.toISOString() ?? null,
@@ -407,12 +603,13 @@ export class AttendanceController {
       );
 
     return {
+      period,
       weekStartKey: week.weekStartKey,
       weekEndKey: week.weekEndKey,
-      weekLabel: week.label,
+      weekLabel: periodLabel,
       currentWeekStartKey: week.currentWeekStartKey,
-      isCurrentWeek: week.isCurrentWeek,
-      isFutureWeek: week.isFutureWeek,
+      isCurrentWeek: isLivePeriod,
+      isFutureWeek: period === "week" ? week.isFutureWeek : false,
       weekStartsAt: week.start.toISOString(),
       weekEndsAt: week.end.toISOString(),
       serverNow: now.toISOString(),
@@ -510,6 +707,7 @@ export class AttendanceController {
         seats: booking.chairs.map((chair) => chair.chairLabel),
         checkedInAt: booking.checkedInAt!,
         seatInAt: booking.seatInAt,
+        plannedMinutes: booking.plannedMinutes ?? null,
         checkedOutAt: booking.checkedOutAt,
         checkedInBy: null,
         checkedOutBy: null,
@@ -724,6 +922,7 @@ export class AttendanceController {
         seats: booking.chairs.map((chair) => chair.chairLabel),
         checkedInAt: booking.checkedInAt!,
         seatInAt: booking.seatInAt,
+        plannedMinutes: booking.plannedMinutes ?? null,
         checkedOutAt: booking.checkedOutAt,
         checkedInBy: booking.checkInActor?.fullName ?? null,
         checkedOutBy: booking.checkOutActor?.fullName ?? null,
@@ -971,8 +1170,202 @@ export class AttendanceController {
     return this.loadMemberAttendance(memberId, monthParam, undefined);
   }
 
+  @Get("active-players-breaks")
+  @Roles("DEALER", "GAME_RUNNER", "RECEPTIONIST", "SUPER_ADMIN")
+  async listActivePlayersForBreak() {
+    const now = new Date();
+    const bookings = await this.prisma.seatBooking.findMany({
+      where: {
+        checkedInAt: { not: null },
+        checkedOutAt: null,
+      },
+      include: {
+        user: { select: { id: true, fullName: true, employeeId: true, profilePhotoUrl: true } },
+        table: { select: { id: true, name: true, number: true, zone: true } },
+        chairs: { select: { chairLabel: true }, orderBy: { chairLabel: "asc" } },
+        breaks: { orderBy: { startedAt: "asc" } },
+      },
+      orderBy: [{ tableLabel: "asc" }, { checkedInAt: "asc" }],
+      take: 200,
+    });
+
+    await this.autoPauseExpiredCallTimes(bookings, now);
+
+    return {
+      players: bookings.map((b) => {
+        const openBreak = b.breaks.find((pause) => !pause.endedAt) ?? null;
+        const playSecs = playingSeconds(b.seatInAt, b.checkedOutAt, b.breaks, now);
+        const callTimeDone = Boolean(
+          b.plannedMinutes && b.plannedMinutes > 0 && playSecs >= b.plannedMinutes * 60
+        );
+        const remainingSeconds =
+          b.plannedMinutes && b.plannedMinutes > 0
+            ? Math.max(0, b.plannedMinutes * 60 - playSecs)
+            : null;
+        return {
+          seatBookingId: b.id,
+          playerId: b.user.id,
+          playerCode: b.user.employeeId || `PK-${b.user.id.slice(0, 6).toUpperCase()}`,
+          playerName: b.user.fullName,
+          profilePhotoUrl: b.user.profilePhotoUrl,
+          tableId: b.table.id,
+          tableName: b.table.name,
+          tableLabel: b.tableLabel,
+          zone: b.table.zone,
+          chairs: b.chairs.map((c) => c.chairLabel),
+          checkedInAt: b.checkedInAt?.toISOString() ?? null,
+          seatInAt: b.seatInAt?.toISOString() ?? null,
+          plannedMinutes: b.plannedMinutes ?? null,
+          remainingSeconds,
+          callTimeDone,
+          pausedReason: pausedReasonFromBreak(openBreak),
+          onBreak: Boolean(openBreak),
+          activeBreakStartedAt: openBreak?.startedAt.toISOString() ?? null,
+          activeBreakByName: openBreak?.startedByName ?? null,
+          playSeconds: playSecs,
+        };
+      }),
+    };
+  }
+
+  @Patch("bookings/:id/planned-hours")
+  @Roles("RECEPTIONIST", "GAME_RUNNER", "DEALER", "SUPER_ADMIN")
+  async updatePlannedHours(
+    @Param("id") id: string,
+    @Req() request: AuthRequest,
+    @Body()
+    body: {
+      plannedHours?: number | string | null;
+      addHours?: number | string;
+      addMinutes?: number | string;
+      plannedMinutes?: number | string | null;
+      callTimeMinutes?: number | string | null;
+    }
+  ) {
+    if (!UUID_PATTERN.test(id)) throw new NotFoundException("Booking was not found.");
+    const now = new Date();
+    const actorName = request.user.fullName || request.user.role;
+
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "SeatBooking" WHERE "id" = ${id}::uuid FOR UPDATE`;
+      const booking = await tx.seatBooking.findUnique({
+        where: { id },
+        include: {
+          user: { select: { id: true, fullName: true, employeeId: true } },
+          breaks: { select: { id: true, startedAt: true, endedAt: true, startedByName: true } },
+        },
+      });
+      if (!booking || !booking.checkedInAt || booking.checkedOutAt) {
+        throw new ConflictException("Only an active checked-in session can update Call Time.");
+      }
+
+      const elapsedSec = playingSeconds(booking.seatInAt, booking.checkedOutAt, booking.breaks, now);
+      const elapsedMin = Math.ceil(elapsedSec / 60);
+      let nextMinutes: number | null = booking.plannedMinutes ?? null;
+      let extendedByMinutes = 0;
+
+      if (body.addMinutes !== undefined) {
+        const addMin = Number(body.addMinutes);
+        if (!Number.isInteger(addMin) || addMin < 1 || addMin > 720) {
+          throw new BadRequestException("Extend minutes must be a whole number between 1 and 720 (12 hours).");
+        }
+        const base = Math.max(booking.plannedMinutes ?? 0, elapsedMin);
+        nextMinutes = Math.min(1440, base + addMin);
+        extendedByMinutes = addMin;
+      } else if (body.addHours !== undefined) {
+        const add = Number(body.addHours);
+        if (!Number.isFinite(add) || add <= 0 || add > 12) {
+          throw new BadRequestException("Extend hours must be between 0.25 and 12.");
+        }
+        const addMin = Math.round(add * 60);
+        const base = Math.max(booking.plannedMinutes ?? 0, elapsedMin);
+        nextMinutes = Math.min(1440, base + addMin);
+        extendedByMinutes = addMin;
+      } else {
+        const parsed = parseCallTimeInput(body);
+        if (parsed.error) throw new BadRequestException(parsed.error);
+        if (parsed.value !== undefined) {
+          nextMinutes = parsed.value;
+        }
+      }
+
+      await tx.seatBooking.update({
+        where: { id },
+        data: { plannedMinutes: nextMinutes },
+      });
+
+      // Automatically resume timer if it was paused specifically due to Call Time expiring
+      let resumedFromCallTime = false;
+      if (nextMinutes && nextMinutes * 60 > elapsedSec) {
+        const openCallTimeBreak = booking.breaks.find(
+          (br) => !br.endedAt && pausedReasonFromBreak(br) === "CALL_TIME_DONE"
+        );
+        if (openCallTimeBreak) {
+          await tx.attendanceBreak.update({
+            where: { id: openCallTimeBreak.id },
+            data: {
+              endedAt: now,
+              endedById: request.user.id,
+              endedByName: `${actorName} (Auto · Extended Call Time)`,
+            },
+          });
+          resumedFromCallTime = true;
+        }
+      }
+
+      const playerCode = booking.user.employeeId || `PK-${booking.user.id.slice(0, 6).toUpperCase()}`;
+      const newLabel = formatCallTimeLabel(nextMinutes) || "No limit";
+      await tx.checkInAuditLog.create({
+        data: {
+          tableRequestId: booking.id,
+          memberId: booking.userId,
+          actorId: request.user.id,
+          actorName,
+          action: extendedByMinutes > 0 ? "CALL_TIME_EXTENDED" : "CALL_TIME_UPDATED",
+          details:
+            extendedByMinutes > 0
+              ? `${booking.user.fullName} (${playerCode}) Call Time extended by +${formatCallTimeLabel(extendedByMinutes)} → ${newLabel}${resumedFromCallTime ? " · Timer resumed" : ""}`
+              : `${booking.user.fullName} (${playerCode}) Call Time set to ${newLabel}${resumedFromCallTime ? " · Timer resumed" : ""}`,
+        },
+      });
+
+      return {
+        nextMinutes,
+        resumedFromCallTime,
+        extendedByMinutes,
+        playerId: booking.userId,
+        playerName: booking.user.fullName,
+        tableLabel: booking.tableLabel,
+        newLabel,
+      };
+    });
+
+    if (outcome.extendedByMinutes > 0) {
+      await this.notifications.createMany([
+        {
+          recipientUserId: outcome.playerId,
+          category: "SEATING",
+          type: "CALL_TIME_EXTENDED",
+          title: `Call Time Extended (+${formatCallTimeLabel(outcome.extendedByMinutes)})`,
+          message: `Your Call Time at ${outcome.tableLabel} is now ${outcome.newLabel}.${outcome.resumedFromCallTime ? " Your timer has resumed." : ""}`,
+          href: "/member-dashboard",
+        },
+      ]);
+    }
+
+    await this.changed();
+    this.realtime.publish("accounting.updated");
+    return {
+      success: true,
+      seatBookingId: id,
+      plannedMinutes: outcome.nextMinutes,
+      callTimeLabel: outcome.newLabel,
+      resumedFromCallTime: outcome.resumedFromCallTime,
+    };
+  }
+
   @Post("bookings/:id/break/start")
-  @Roles("RECEPTIONIST")
+  @Roles("RECEPTIONIST", "GAME_RUNNER", "DEALER", "SUPER_ADMIN")
   async startBreak(@Param("id") id: string, @Req() request: AuthRequest) {
     protectAttendanceMutation(request);
     const actor = request.user;
@@ -990,7 +1383,7 @@ export class AttendanceController {
         id: randomUUID(),
         startedAt: now,
         startedById: actor.id,
-        startedByName: actor.fullName || "Receptionist",
+        startedByName: actor.fullName || actor.role,
       };
       const pause =
         booking.kind === "SEAT_BOOKING"
@@ -1007,7 +1400,7 @@ export class AttendanceController {
   }
 
   @Post("bookings/:id/break/end")
-  @Roles("RECEPTIONIST")
+  @Roles("RECEPTIONIST", "GAME_RUNNER", "DEALER", "SUPER_ADMIN")
   async endBreak(@Param("id") id: string, @Req() request: AuthRequest) {
     protectAttendanceMutation(request);
     const now = new Date();
@@ -1019,12 +1412,17 @@ export class AttendanceController {
       }
       const open = booking.breaks.find((pause) => !pause.endedAt);
       if (!open) throw new ConflictException("This member is not on a break.");
+      if (pausedReasonFromBreak(open) === "CALL_TIME_DONE") {
+        throw new ConflictException(
+          "Call Time is complete! Extend the player's Call Time to resume playing, or check chips & quit the player."
+        );
+      }
       const updated = await tx.attendanceBreak.updateMany({
         where: { id: open.id, endedAt: null },
         data: {
           endedAt: now,
           endedById: request.user.id,
-          endedByName: request.user.fullName || "Receptionist",
+          endedByName: request.user.fullName || request.user.role,
         },
       });
       if (!updated.count) {
@@ -1049,7 +1447,7 @@ export class AttendanceController {
         userId: string;
         checkedInAt: Date | null;
         checkedOutAt: Date | null;
-        breaks: { id: string; endedAt: Date | null }[];
+        breaks: { id: string; endedAt: Date | null; startedByName?: string | null }[];
       }
     ) => Promise<T>
   ): Promise<T> {
@@ -1066,7 +1464,7 @@ export class AttendanceController {
               userId: true,
               checkedInAt: true,
               checkedOutAt: true,
-              breaks: { select: { id: true, endedAt: true } },
+              breaks: { select: { id: true, endedAt: true, startedByName: true } },
             },
           });
           if (!booking) throw new NotFoundException("Booking was not found.");
@@ -1082,7 +1480,7 @@ export class AttendanceController {
             userId: true,
             checkedInAt: true,
             checkedOutAt: true,
-            breaks: { select: { id: true, endedAt: true } },
+            breaks: { select: { id: true, endedAt: true, startedByName: true } },
           },
         });
         if (!booking) throw new NotFoundException("Booking was not found.");

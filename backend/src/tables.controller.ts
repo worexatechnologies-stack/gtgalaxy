@@ -23,9 +23,12 @@ export class TablesController {
   }
 
   @Get("club-tables")
-  @Roles("PLAYER", "SUPER_ADMIN", "RECEPTIONIST")
+  @Roles("PLAYER", "SUPER_ADMIN", "RECEPTIONIST", "GAME_RUNNER")
   async listTables(@Req() request: AuthRequest) {
-    const isStaff = request.user.role === "SUPER_ADMIN" || request.user.role === "RECEPTIONIST";
+    const isStaff =
+      request.user.role === "SUPER_ADMIN" ||
+      request.user.role === "RECEPTIONIST" ||
+      request.user.role === "GAME_RUNNER";
     const cacheKey = isStaff ? "club:tables:staff" : "club:tables:member";
     const cached = await this.cache.get<{ tables: unknown[] }>(cacheKey);
     if (cached) return cached;
@@ -113,7 +116,7 @@ export class TablesController {
   }
 
   @Patch("club-tables/:id")
-  @Roles("SUPER_ADMIN")
+  @Roles("SUPER_ADMIN", "GAME_RUNNER")
   async updateTable(
     @Param("id") id: string,
     @Body() body: { active?: boolean; name?: string; zone?: string; game?: string; stakes?: string; seats?: number },
@@ -122,8 +125,8 @@ export class TablesController {
     const allowedFields = new Set(["active", "name", "zone", "game", "stakes", "seats"]);
     if (Object.keys(body).some((field) => !allowedFields.has(field))) throw new BadRequestException("This table update includes an unsupported field.");
     if (Object.keys(body).length === 0) throw new BadRequestException("Choose at least one table setting to update.");
-    const includesAdminFields = body.name !== undefined || body.zone !== undefined || body.game !== undefined || body.stakes !== undefined || body.seats !== undefined;
-    if (includesAdminFields && request.user.role !== "SUPER_ADMIN") throw new ForbiddenException("Only the Super Admin can edit table settings.");
+    const includesAdminFields = body.name !== undefined || body.zone !== undefined || body.game !== undefined || body.stakes !== undefined || body.active !== undefined;
+    if (includesAdminFields && request.user.role !== "SUPER_ADMIN") throw new ForbiddenException("Game Runner can edit seat count only.");
     if (body.active !== undefined && typeof body.active !== "boolean") throw new BadRequestException("Choose whether this table is active.");
 
     const updateData: { active?: boolean; name?: string; zone?: "VIP" | "NORMAL"; game?: string; stakes?: string; seats?: number; updatedBy: string } = { updatedBy: request.user.id };

@@ -44,7 +44,7 @@ interface BonusPlayerOption {
 
 export default function CashierBonusPage() {
   const user = useAuthStore((s) => s.user);
-  const isCashier = user?.role === "CASHIER" || user?.role === "SUPER_ADMIN";
+  const canIssueBonus = user?.role === "GAME_RUNNER" || user?.role === "SUPER_ADMIN";
   const [bonuses, setBonuses] = React.useState<BonusRow[]>([]);
   const [players, setPlayers] = React.useState<BonusPlayerOption[]>([]);
   const [summary, setSummary] = React.useState({ count: 0, totalBonusInr: 0 });
@@ -78,7 +78,7 @@ export default function CashierBonusPage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isCashier || !playerId) return;
+    if (!canIssueBonus || !playerId) return;
     const chosen = players.find((p) => p.id === playerId);
     setSubmitting(true);
     try {
@@ -110,7 +110,7 @@ export default function CashierBonusPage() {
     <div className="mx-auto w-full max-w-[1440px] space-y-5 pb-8">
       <PageHeader
         title="Player Bonuses"
-        description="Record immutable loyalty, referral, promotional, or manual bonuses with actor timestamp and full player profile linkage."
+        description="Read-only bonus audit log for Cashier. Bonuses are issued only by GR or Super Admin (including during Off Loading)."
         breadcrumbs={[
           { label: "Cashier", href: "/cashier" },
           { label: "Bonus" },
@@ -133,7 +133,7 @@ export default function CashierBonusPage() {
 
       <CashierNavPills />
 
-      {isCashier && (
+      {canIssueBonus && (
         <Card className="border-[#F0B8C2] bg-white">
           <CardHeader className="border-b border-[#E5E7EB] bg-[#FDF2F4]/55 py-3">
             <CardTitle className="flex items-center gap-2 text-sm text-[#111827]">

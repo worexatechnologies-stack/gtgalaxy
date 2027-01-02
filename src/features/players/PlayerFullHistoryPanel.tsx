@@ -3,9 +3,12 @@
 import * as React from "react";
 import { AlertCircle, Clock3, Coins, RefreshCw, Trophy, Wallet } from "lucide-react";
 import { Button, Card, CardContent, CardHeader, CardTitle, StatusBadge } from "@/components/ui";
+import { useAuthStore } from "@/store";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
+import { canSeeExactInr, formatChips, inrToChips } from "@/lib/currencyDisplay";
 import { formatRupees } from "@/features/gr/ChipCustodyShared";
-import { formatIstDateTime } from "@/features/gr/chipRequestTypes";
+import { chipsToCash, formatIstDateTime, formatPnlLabel, type PnlStatus } from "@/features/gr/chipRequestTypes";
+import { PlayerFinancialStatementView } from "@/features/accounting/PlayerFinancialStatementView";
 
 interface FullHistoryPayload {
   profile: {
@@ -20,10 +23,15 @@ interface FullHistoryPayload {
     balanceInr: number;
     totalBonusInr: number;
     totalBuyInInr: number;
+    totalIssuedChips?: number;
     totalCashBuyInInr?: number;
     totalUpiBuyInInr?: number;
     totalBalanceBuyInInr?: number;
     totalLeftoverInr: number;
+    totalLeftoverChips?: number;
+    netPnlCashInr?: number;
+    netPnlChips?: number;
+    pnlStatus?: PnlStatus;
     totalVisits: number;
     totalPlaySeconds: number;
     withdrawalsCount: number;
@@ -105,6 +113,8 @@ function fmtDur(sec: number) {
 }
 
 export function PlayerFullHistoryPanel({ userId }: { userId: string }) {
+  const user = useAuthStore((s) => s.user);
+  const showInr = canSeeExactInr(user?.role);
   const [data, setData] = React.useState<FullHistoryPayload | null>(null);
   const [loading, setLoading] = React.useState(true);
 
@@ -135,6 +145,7 @@ export function PlayerFullHistoryPanel({ userId }: { userId: string }) {
 
   return (
     <div className="space-y-4">
+      <PlayerFinancialStatementView mode="player" playerId={userId} compact />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-bold text-[#111827]">
           Complete Chip, Timing &amp; Balance History
@@ -149,33 +160,80 @@ export function PlayerFullHistoryPanel({ userId }: { userId: string }) {
         </Button>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
         <div className="rounded-xl border border-[#F0B8C2] bg-[#FDF2F4]/70 p-3">
-          <p className="text-[10px] font-semibold uppercase text-[#A84D5F]">Total Buy-In</p>
-          <p className="mt-1 font-mono text-lg font-extrabold">{formatRupees(p.totalBuyInInr)}</p>
+          <p className="text-[10px] font-semibold uppercase text-[#A84D5F]">
+            {showInr ? "Total Invested" : "Issued Chips"}
+          </p>
+          <p className="mt-1 font-mono text-lg font-extrabold">
+            {showInr ? formatRupees(p.totalBuyInInr) : formatChips(p.totalIssuedChips ?? inrToChips(p.totalBuyInInr))}
+          </p>
           <p className="text-[10px] text-[#4B5563]">
-            Cash {formatRupees(p.totalCashBuyInInr ?? 0)} · UPI {formatRupees(p.totalUpiBuyInInr ?? 0)}
-            {(p.totalBalanceBuyInInr ?? 0) > 0
-              ? ` · Bal ${formatRupees(p.totalBalanceBuyInInr ?? 0)}`
-              : ""}
+            {showInr
+              ? `${formatChips(p.totalIssuedChips ?? 0)} · C:${formatRupees(p.totalCashBuyInInr ?? 0)} U:${formatRupees(p.totalUpiBuyInInr ?? 0)}${(p.totalBalanceBuyInInr ?? 0) > 0 ? ` B:${formatRupees(p.totalBalanceBuyInInr ?? 0)}` : ""}`
+              : "Chip points issued"}
           </p>
         </div>
         <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
+          <p className="text-[10px] font-semibold uppercase text-emerald-900">
+            {showInr ? "Returned (×100)" : "Returned Chips"}
+          </p>
+          <p className="mt-1 font-mono text-lg font-extrabold text-emerald-950">
+            {showInr ? formatRupees(p.totalLeftoverInr) : formatChips(p.totalLeftoverChips ?? inrToChips(p.totalLeftoverInr))}
+          </p>
+          <p className="text-[10px] text-emerald-800">{formatChips(p.totalLeftoverChips ?? 0)} returned</p>
+        </div>
+        <div
+          className={`rounded-xl border p-3 ${
+            p.pnlStatus === "PROFIT"
+              ? "border-emerald-300 bg-emerald-50"
+              : p.pnlStatus === "LOSS"
+                ? "border-red-300 bg-red-50"
+                : "border-[#E5E7EB] bg-[#F8FAFC]"
+          }`}
+        >
+          <p className="text-[10px] font-semibold uppercase text-[#4B5563]">Profit / Loss</p>
+          <p
+            className={`mt-1 font-mono text-lg font-extrabold ${
+              p.pnlStatus === "PROFIT"
+                ? "text-emerald-700"
+                : p.pnlStatus === "LOSS"
+                  ? "text-red-700"
+                  : "text-[#111827]"
+            }`}
+          >
+            {showInr
+              ? formatPnlLabel(p.pnlStatus, p.netPnlCashInr)
+              : p.pnlStatus === "PROFIT"
+                ? `Profit +${formatChips(p.netPnlChips ?? inrToChips(p.netPnlCashInr ?? 0))}`
+                : p.pnlStatus === "LOSS"
+                  ? `Loss -${formatChips(Math.abs(p.netPnlChips ?? inrToChips(p.netPnlCashInr ?? 0)))}`
+                  : p.pnlStatus === "IN_PLAY"
+                    ? "In Play"
+                    : "Even"}
+          </p>
+          {showInr && (
+            <p className="text-[10px] text-[#6B7280]">
+              {(p.netPnlChips ?? 0) !== 0 ? `${(p.netPnlChips ?? 0) > 0 ? "+" : ""}${p.netPnlChips} chips` : "100 cash = 1 chip"}
+            </p>
+          )}
+        </div>
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
           <p className="text-[10px] font-semibold uppercase text-emerald-900">Saved Balance</p>
-          <p className="mt-1 font-mono text-lg font-extrabold text-emerald-950">{formatRupees(p.balanceInr)}</p>
+          <p className="mt-1 font-mono text-lg font-extrabold text-emerald-950">
+            {showInr ? formatRupees(p.balanceInr) : formatChips(inrToChips(p.balanceInr))}
+          </p>
         </div>
         <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3">
           <p className="text-[10px] font-semibold uppercase text-blue-900">Total Bonus</p>
-          <p className="mt-1 font-mono text-lg font-extrabold text-blue-950">{formatRupees(p.totalBonusInr)}</p>
+          <p className="mt-1 font-mono text-lg font-extrabold text-blue-950">
+            {showInr ? formatRupees(p.totalBonusInr) : formatChips(inrToChips(p.totalBonusInr))}
+          </p>
         </div>
         <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3">
-          <p className="text-[10px] font-semibold uppercase text-amber-900">Play Time</p>
+          <p className="text-[10px] font-semibold uppercase text-amber-900">Play / Remarks</p>
           <p className="mt-1 font-mono text-lg font-extrabold text-amber-950">{fmtDur(p.totalPlaySeconds)}</p>
-          <p className="text-[10px] text-amber-800">{p.totalVisits} visits</p>
-        </div>
-        <div className="rounded-xl border border-red-200 bg-red-50/70 p-3">
-          <p className="text-[10px] font-semibold uppercase text-red-900">Remarks / Cancels</p>
-          <p className="mt-1 font-mono text-lg font-extrabold text-red-950">{p.withdrawalsCount}</p>
+          <p className="text-[10px] text-amber-800">{p.totalVisits} visits · {p.withdrawalsCount} remarks</p>
         </div>
       </div>
 
@@ -246,7 +304,7 @@ export function PlayerFullHistoryPanel({ userId }: { userId: string }) {
                     />
                   </div>
                   <span className="font-mono font-extrabold text-[#111827]">
-                    {formatRupees(r.requestedAmountInr)}
+                    {showInr ? formatRupees(r.requestedAmountInr) : formatChips(inrToChips(r.requestedAmountInr))}
                   </span>
                 </div>
                 <p className="font-mono text-[11px] text-[#374151]">
@@ -270,18 +328,18 @@ export function PlayerFullHistoryPanel({ userId }: { userId: string }) {
         </CardContent>
       </Card>
 
-      {/* Leftover Returns & Balance Ledger */}
+      {/* Off Loading & Balance Ledger */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card className="border-[#E5E7EB] bg-white">
           <CardHeader className="border-b border-[#E5E7EB] py-3">
             <CardTitle className="flex items-center gap-2 text-sm">
               <Wallet className="h-4 w-4 text-emerald-700" />
-              Leftovers ({data.returns.length}) &amp; Balance Ledger ({data.balanceTransactions.length})
+              Off Loading ({data.returns.length}) &amp; Balance Ledger ({data.balanceTransactions.length})
             </CardTitle>
           </CardHeader>
           <CardContent className="divide-y divide-[#E5E7EB] p-0 text-xs">
             {data.returns.length === 0 && data.balanceTransactions.length === 0 ? (
-              <p className="p-4 text-[#6B7280]">No leftover returns or balance entries yet.</p>
+              <p className="p-4 text-[#6B7280]">No off loading or balance entries yet.</p>
             ) : (
               <>
                 {data.returns.map((ret) => (
@@ -293,8 +351,13 @@ export function PlayerFullHistoryPanel({ userId }: { userId: string }) {
                       </p>
                     </div>
                     <div className="text-right">
-                      <p className="font-mono font-bold text-emerald-800">
-                        {formatRupees(ret.countedTotalInr ?? ret.claimedTotalInr)}
+                      {showInr && (
+                        <p className="font-mono font-bold text-emerald-800">
+                          {formatRupees(chipsToCash(ret.countedTotalInr ?? ret.claimedTotalInr))}
+                        </p>
+                      )}
+                      <p className={showInr ? "font-mono text-[10px] text-[#6B7280]" : "font-mono font-bold text-emerald-800"}>
+                        {formatChips(ret.countedTotalInr ?? ret.claimedTotalInr)}
                       </p>
                       <StatusBadge label={ret.status.replaceAll("_", " ")} variant={ret.status === "CLOSED" ? "success" : "warning"} />
                     </div>
@@ -321,10 +384,11 @@ export function PlayerFullHistoryPanel({ userId }: { userId: string }) {
                       </div>
                       <div className="shrink-0 text-right">
                         <p className={`font-mono font-bold ${isDebit ? "text-red-700" : "text-emerald-800"}`}>
-                          {isDebit ? "−" : "+"}{formatRupees(tx.amountInr)}
+                          {isDebit ? "−" : "+"}
+                          {showInr ? formatRupees(tx.amountInr) : formatChips(inrToChips(tx.amountInr))}
                         </p>
                         <p className="font-mono text-[10px] text-[#6B7280]">
-                          Bal: {formatRupees(tx.balanceAfterInr)}
+                          Bal: {showInr ? formatRupees(tx.balanceAfterInr) : formatChips(inrToChips(tx.balanceAfterInr))}
                         </p>
                       </div>
                     </div>
@@ -355,7 +419,7 @@ export function PlayerFullHistoryPanel({ userId }: { userId: string }) {
                     </p>
                   </div>
                   <span className="font-mono font-bold text-blue-800">
-                    +{formatRupees(b.amountInr)}
+                    +{showInr ? formatRupees(b.amountInr) : formatChips(inrToChips(b.amountInr))}
                   </span>
                 </div>
               ))

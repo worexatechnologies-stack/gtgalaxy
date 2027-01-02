@@ -1,3 +1,28 @@
+export const CHIP_CASH_RATIO = 100;
+export const MIN_CASH_BUYIN_INR = 5_000;
+export const CASH_BUYIN_STEP_INR = 5_000;
+
+export type PnlStatus = "IN_PLAY" | "PROFIT" | "LOSS" | "EVEN";
+
+export function cashToChips(cashInr: number): number {
+  return Math.round(cashInr / CHIP_CASH_RATIO);
+}
+
+export function chipsToCash(chipPoints: number): number {
+  return Math.round(chipPoints * CHIP_CASH_RATIO);
+}
+
+export function formatPnlLabel(
+  pnlStatus: PnlStatus | undefined,
+  netPnlCashInr: number | undefined
+): string {
+  const amt = Math.abs(netPnlCashInr ?? 0).toLocaleString("en-IN");
+  if (pnlStatus === "PROFIT") return `Profit +${amt}`;
+  if (pnlStatus === "LOSS") return `Loss -${amt}`;
+  if (pnlStatus === "EVEN") return "Even 0";
+  return "In Play";
+}
+
 export type ChipPaymentMethod = "CASH" | "UPI" | "BALANCE";
 
 export type ChipRequestStatus =
@@ -29,6 +54,8 @@ export interface ChipRequestActivePlayer {
   zone: "VIP" | "NORMAL";
   chairs: string[];
   checkedInAt: string | null;
+  seatInAt?: string | null;
+  plannedMinutes?: number | null;
   balanceInr?: number;
   priorRequestCount: number;
   priorPendingCount: number;
@@ -57,12 +84,18 @@ export interface ChipRequestRecord {
   roundNumber?: number;
   isExtraRequest: boolean;
   requestedAmountInr: number;
+  cashAmountInr?: number;
   items: ChipRequestDenominationItem[];
   compactBreakdown?: string;
   totalChipValueInr: number;
+  chipPoints?: number;
   totalChipCount: number;
   paymentMethod: ChipPaymentMethod;
   paymentReference: string | null;
+  hasPaymentProof?: boolean;
+  paymentProofUrl?: string | null;
+  paymentProofFileName?: string | null;
+  paymentProofSize?: number | null;
   givenAt: string;
   checkedInAt?: string | null;
   seatInAt?: string | null;
@@ -101,6 +134,8 @@ export interface ChipRequestSummary {
   extraCount: number;
   pendingValueInr: number;
   verifiedValueInr: number;
+  pendingCashInr?: number;
+  verifiedCashInr?: number;
 }
 
 export const CHIP_REQUEST_STATUS_META: Record<

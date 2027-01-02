@@ -22,13 +22,17 @@ import {
   Card,
   CardContent,
   EmptyState,
+  ErrorBanner,
   Input,
   LoadingState,
   PageHeader,
+  Pagination,
   StatusBadge,
   SummaryCard,
 } from "@/components/ui";
 import { useAuthStore } from "@/store";
+import { useMarkSidebarViewed } from "@/hooks/useMarkSidebarViewed";
+import { usePagination } from "@/hooks/usePagination";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { cn } from "@/utils";
 import type { LiveNotificationItem } from "./LiveNotificationBell";
@@ -59,17 +63,22 @@ export function NotificationsView() {
   const [unreadCount, setUnreadCount] = React.useState(0);
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const feedRef = React.useRef<HTMLDivElement>(null);
   const [readFilter, setReadFilter] = React.useState<"ALL" | "UNREAD" | "READ">(
     "ALL"
   );
   const [categoryFilter, setCategoryFilter] = React.useState<string>("ALL");
   const [search, setSearch] = React.useState("");
+  useMarkSidebarViewed("notifications", !loading);
 
   const loadNotifications = React.useCallback(async (manual = false) => {
     if (manual) setRefreshing(true);
     try {
       const response = await fetch("/api/notifications", { cache: "no-store" });
-      if (!response.ok) return;
+      if (!response.ok) {
+        throw new Error(`Could not load notifications (${response.status}).`);
+      }
       const data = (await response.json()) as {
         notifications?: LiveNotificationItem[];
         unreadCount?: number;
@@ -80,6 +89,11 @@ export function NotificationsView() {
         typeof data.unreadCount === "number"
           ? data.unreadCount
           : next.filter((n) => n.unread).length
+      );
+      setError(null);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not load notifications."
       );
     } finally {
       setLoading(false);
@@ -193,6 +207,11 @@ export function NotificationsView() {
     });
   }, [items, readFilter, categoryFilter, search]);
 
+  const notifPg = usePagination(filtered, {
+    initialPageSize: 15,
+    resetKey: `${readFilter}|${categoryFilter}|${search}`,
+  });
+
   if (loading) {
     return (
       <LoadingState
@@ -272,6 +291,15 @@ export function NotificationsView() {
       />
 
       {/* KPI Strip */}
+      {error && (
+        <ErrorBanner
+          title="Could not refresh notifications"
+          message={error}
+          onRetry={() => void loadNotifications(true)}
+          isRetrying={refreshing}
+        />
+      )}
+
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <SummaryCard
           title="Total Alerts"
@@ -369,9 +397,10 @@ export function NotificationsView() {
           }
         />
       ) : (
+        <div ref={feedRef}>
         <Card className="overflow-hidden border-[#E5E7EB] bg-white">
           <ul className="divide-y divide-[#E5E7EB]/70">
-            {filtered.map((item) => {
+            {notifPg.pageItems.map((item) => {
               const Icon = categoryIcon(item.category);
               return (
                 <li
@@ -458,7 +487,19 @@ export function NotificationsView() {
               );
             })}
           </ul>
+          <Pagination
+            page={notifPg.page}
+            pageSize={notifPg.pageSize}
+            totalItems={notifPg.totalItems}
+            totalPages={notifPg.totalPages}
+            onPageChange={notifPg.setPage}
+            onPageSizeChange={notifPg.setPageSize}
+            pageSizeOptions={[15, 30, 50]}
+            itemLabel="notifications"
+            scrollTargetRef={feedRef}
+          />
         </Card>
+        </div>
       )}
     </div>
   );

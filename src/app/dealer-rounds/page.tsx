@@ -24,6 +24,7 @@ import {
   PageHeader,
   StatusBadge,
 } from "@/components/ui";
+import { useMarkSidebarViewed } from "@/hooks/useMarkSidebarViewed";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { useAuthStore } from "@/store";
 
@@ -127,6 +128,7 @@ export default function DealerRoundsMonitorPage() {
   const [soundAlert, setSoundAlert] = React.useState(false);
   const [data, setData] = React.useState<Payload | null>(null);
   const [loading, setLoading] = React.useState(true);
+  useMarkSidebarViewed("dealer-rounds-monitor", !loading);
   const [refreshing, setRefreshing] = React.useState(false);
   const prevCountRef = React.useRef<number | null>(null);
 

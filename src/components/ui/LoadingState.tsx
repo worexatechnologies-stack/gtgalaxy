@@ -23,14 +23,10 @@ export function Spinner({
   );
 }
 
-export function Skeleton({
-  className,
-}: {
-  className?: string;
-}) {
+export function Skeleton({ className }: { className?: string }) {
   return (
     <div
-      className={cn("animate-pulse rounded-md bg-[#E5E7EB]/65", className)}
+      className={cn("gt-skeleton rounded-md", className)}
       aria-hidden="true"
     />
   );
@@ -39,18 +35,31 @@ export function Skeleton({
 export function TableSkeleton({
   rows = 5,
   columns = 5,
+  className,
 }: {
   rows?: number;
   columns?: number;
+  className?: string;
 }) {
   return (
-    <div className="w-full overflow-hidden rounded-xl border border-[#E5E7EB] bg-white">
-      <div className="border-b border-[#E5E7EB] bg-[#FDF2F4]/60 px-4 py-3 flex gap-4">
+    <div
+      role="status"
+      aria-busy="true"
+      className={cn(
+        "w-full overflow-hidden rounded-xl border border-[#E5E7EB] bg-white",
+        className
+      )}
+    >
+      <span className="sr-only">Loading table rows...</span>
+      <div
+        className="flex gap-4 border-b border-[#E5E7EB] bg-[#FDF2F4]/60 px-4 py-3"
+        aria-hidden="true"
+      >
         {Array.from({ length: columns }).map((_, idx) => (
-          <Skeleton key={idx} className="h-3.5 flex-1 max-w-[140px]" />
+          <Skeleton key={idx} className="h-3.5 max-w-[140px] flex-1" />
         ))}
       </div>
-      <div className="divide-y divide-[#E5E7EB]/60">
+      <div className="divide-y divide-[#E5E7EB]/60" aria-hidden="true">
         {Array.from({ length: rows }).map((_, rowIdx) => (
           <div key={rowIdx} className="flex items-center gap-4 px-4 py-3.5">
             {Array.from({ length: columns }).map((_, colIdx) => (
@@ -58,7 +67,7 @@ export function TableSkeleton({
                 key={colIdx}
                 className={cn(
                   "h-4 flex-1",
-                  colIdx === 0 ? "max-w-[160px]" : "max-w-[110px]"
+                  colIdx === 0 ? "max-w-[165px]" : "max-w-[115px]"
                 )}
               />
             ))}
@@ -69,20 +78,71 @@ export function TableSkeleton({
   );
 }
 
-export function CardSkeletonGrid({ count = 4 }: { count?: number }) {
+export function CardSkeletonGrid({
+  count = 4,
+  className,
+}: {
+  count?: number;
+  className?: string;
+}) {
+  const cols =
+    count >= 6
+      ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-6"
+      : count === 5
+        ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5"
+        : count === 3
+          ? "grid-cols-1 sm:grid-cols-3"
+          : count === 2
+            ? "grid-cols-1 lg:grid-cols-2"
+            : "grid-cols-1 sm:grid-cols-2 xl:grid-cols-4";
+
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div
+      role="status"
+      aria-busy="true"
+      className={cn("grid gap-3", cols, className)}
+    >
+      <span className="sr-only">Loading summary cards...</span>
       {Array.from({ length: count }).map((_, idx) => (
         <div
           key={idx}
-          className="rounded-xl border border-[#E5E7EB] bg-white p-5 shadow-xs space-y-3"
+          aria-hidden="true"
+          className="space-y-2.5 rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-xs"
         >
-          <div className="flex items-center justify-between">
-            <Skeleton className="h-3.5 w-24" />
-            <Skeleton className="h-8 w-8 rounded-lg" />
+          <div className="flex items-center justify-between gap-2">
+            <Skeleton className="h-3 w-20" />
+            <Skeleton className="h-6 w-6 rounded-lg" />
           </div>
-          <Skeleton className="h-7 w-28" />
-          <Skeleton className="h-3 w-36" />
+          <Skeleton className="h-7 w-24" />
+          <Skeleton className="h-3 w-28" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function ListSkeleton({
+  rows = 5,
+  className,
+}: {
+  rows?: number;
+  className?: string;
+}) {
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      className={cn("divide-y divide-[#E5E7EB]/70", className)}
+    >
+      <span className="sr-only">Loading list...</span>
+      {Array.from({ length: rows }).map((_, idx) => (
+        <div key={idx} className="flex items-start gap-3 p-3.5" aria-hidden="true">
+          <Skeleton className="h-10 w-10 shrink-0 rounded-xl" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <Skeleton className="h-3.5 w-3/5 max-w-[200px]" />
+            <Skeleton className="h-3 w-4/5 max-w-[260px]" />
+            <Skeleton className="h-3 w-1/2 max-w-[140px]" />
+          </div>
         </div>
       ))}
     </div>
@@ -109,10 +169,15 @@ export function LoadingState({
         className
       )}
     >
-      <span className="sr-only">{title}. {description}</span>
-      <div className="animate-pulse space-y-4" aria-hidden="true">
+      <span className="sr-only">
+        {title}. {description}
+      </span>
+      <div className="space-y-4" aria-hidden="true">
         <div className="flex items-center justify-between gap-4">
-          <div className="space-y-2"><Skeleton className="h-5 w-44 max-w-[55vw] rounded-lg" /><Skeleton className="h-3.5 w-64 max-w-[70vw]" /></div>
+          <div className="space-y-2">
+            <Skeleton className="h-5 w-44 max-w-[55vw] rounded-lg" />
+            <Skeleton className="h-3.5 w-64 max-w-[70vw]" />
+          </div>
           <Skeleton className="h-9 w-24 rounded-xl" />
         </div>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -123,6 +188,7 @@ export function LoadingState({
         </div>
         <div className="space-y-3 rounded-xl border border-[#E5E7EB] p-4">
           <Skeleton className="h-4 w-40" />
+          <Skeleton className="h-11 w-full rounded-xl" />
           <Skeleton className="h-11 w-full rounded-xl" />
           <Skeleton className="h-11 w-full rounded-xl" />
         </div>

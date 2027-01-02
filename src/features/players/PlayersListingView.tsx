@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   CheckCircle2,
+  Edit3,
   Eye,
   FileText,
   Grid2x2,
@@ -29,6 +30,7 @@ import {
   ViewProfilePhotoButton,
 } from "@/components/ui";
 import { useAuthStore, usePlayersStore } from "@/store";
+import { useMarkSidebarViewed } from "@/hooks/useMarkSidebarViewed";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import type { Player } from "@/types";
 import { PaginationBar } from "./PaginationBar";
@@ -42,6 +44,7 @@ export function PlayersListingView() {
   const removePlayer = usePlayersStore((s) => s.removePlayer);
 
   const [loadingServer, setLoadingServer] = React.useState(true);
+  useMarkSidebarViewed("players", !loadingServer && hasHydrated);
   const [search, setSearch] = React.useState("");
   const [bookingFilter, setBookingFilter] = React.useState("ALL");
   const [page, setPage] = React.useState(1);
@@ -53,6 +56,58 @@ export function PlayersListingView() {
   const [newMemberName, setNewMemberName] = React.useState("");
   const [newMemberPhone, setNewMemberPhone] = React.useState("");
   const [newMemberEmail, setNewMemberEmail] = React.useState("");
+  const [editingMember, setEditingMember] = React.useState<Player | null>(null);
+  const [editName, setEditName] = React.useState("");
+  const [editCode, setEditCode] = React.useState("");
+  const [editPhone, setEditPhone] = React.useState("");
+  const [editEmail, setEditEmail] = React.useState("");
+  const [editKyc, setEditKyc] = React.useState<"KYC_REQUIRED" | "PENDING_REVIEW" | "APPROVED" | "REJECTED">("PENDING_REVIEW");
+  const [savingEdit, setSavingEdit] = React.useState(false);
+
+  const openEditMember = (member: Player) => {
+    setEditingMember(member);
+    setEditName(member.fullName);
+    setEditCode(member.playerId);
+    setEditPhone(member.mobileNumber.replace(/\D/g, "").slice(-10));
+    setEditEmail(member.email);
+    setEditKyc(
+      member.kycStatus === "VERIFIED"
+        ? "APPROVED"
+        : member.kycStatus === "REJECTED"
+          ? "REJECTED"
+          : "PENDING_REVIEW"
+    );
+  };
+
+  const saveMemberEdit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!editingMember || user?.role !== "SUPER_ADMIN") return;
+    setSavingEdit(true);
+    try {
+      const response = await fetch(`/api/admin/members/${editingMember.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          fullName: editName.trim(),
+          employeeId: editCode.trim(),
+          phone: editPhone.trim(),
+          email: editEmail.trim(),
+          kycStatus: editKyc,
+        }),
+      });
+      const result = (await response.json().catch(() => ({}))) as { error?: string; message?: string };
+      if (!response.ok) {
+        throw new Error(result.message || result.error || "Could not update member profile.");
+      }
+      toast.success(`Updated ${editName.trim()}'s profile.`);
+      setEditingMember(null);
+      await loadRegisteredPlayers();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not update member profile.");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
 
   const loadRegisteredPlayers = React.useCallback(async () => {
     try {
@@ -301,14 +356,11 @@ export function PlayersListingView() {
     {
       key: "actions",
       header: "Actions",
-      width: "96px",
+      width: user?.role === "SUPER_ADMIN" ? "230px" : "96px",
       align: "right",
       render: (row) => (
-        <div className="flex justify-end gap-2">
-          <Link
-            href={`/players/${row.playerId}`}
-            onClick={(e) => e.stopPropagation()}
-          >
+        <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+          <Link href={`/players/${row.playerId}`}>
             <Button
               variant="outline"
               size="sm"
@@ -317,6 +369,25 @@ export function PlayersListingView() {
               Open
             </Button>
           </Link>
+          {user?.role === "SUPER_ADMIN" && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<Edit3 className="h-3.5 w-3.5" />}
+                onClick={() => openEditMember(row)}
+              >
+                Edit
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={`Delete ${row.fullName}`}
+                leftIcon={<Trash2 className="h-3.5 w-3.5 text-[#A84D5F]" />}
+                onClick={() => setPendingDelete(row)}
+              />
+            </>
+          )}
         </div>
       ),
     },
@@ -339,7 +410,18 @@ export function PlayersListingView() {
         badge={
           <StatusBadge label={`${players.length} Members`} variant="gold" />
         }
-        actions={undefined}
+        actions={
+          user?.role === "SUPER_ADMIN" ? (
+            <Button
+              variant="primary"
+              size="sm"
+              leftIcon={<UserPlus className="h-3.5 w-3.5" />}
+              onClick={() => setAddMemberOpen(true)}
+            >
+              Add Member
+            </Button>
+          ) : undefined
+        }
       />
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -493,6 +575,68 @@ export function PlayersListingView() {
           <p className="rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] p-3 text-xs leading-relaxed text-[#4B5563]">
             Phone lets them sign in with OTP; email lets them use Google sign-in. A profile without either contact can still be managed and booked by staff, but cannot sign in yet.
           </p>
+        </form>
+      </Modal>
+      <Modal
+        open={Boolean(editingMember)}
+        onClose={() => { if (!savingEdit) setEditingMember(null); }}
+        title="Edit member profile"
+        description="Update player name, Player ID, contact info, or KYC verification status."
+        size="md"
+        closeOnBackdropClick={!savingEdit}
+        footer={
+          <>
+            <Button variant="outline" disabled={savingEdit} onClick={() => setEditingMember(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="admin-edit-member-form" variant="primary" isLoading={savingEdit}>
+              Save changes
+            </Button>
+          </>
+        }
+      >
+        <form id="admin-edit-member-form" onSubmit={(event) => void saveMemberEdit(event)} className="space-y-4">
+          <Input
+            label="Full name"
+            value={editName}
+            onChange={(event) => setEditName(event.target.value)}
+            minLength={2}
+            maxLength={100}
+            required
+          />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Input
+              label="Player ID"
+              value={editCode}
+              onChange={(event) => setEditCode(event.target.value)}
+              maxLength={32}
+            />
+            <Select
+              label="KYC Status"
+              value={editKyc}
+              onChange={(event) => setEditKyc(event.target.value as "KYC_REQUIRED" | "PENDING_REVIEW" | "APPROVED" | "REJECTED")}
+              options={[
+                { value: "KYC_REQUIRED", label: "KYC Required" },
+                { value: "PENDING_REVIEW", label: "Pending Review" },
+                { value: "APPROVED", label: "Approved" },
+                { value: "REJECTED", label: "Rejected" },
+              ]}
+            />
+          </div>
+          <Input
+            label="Mobile number"
+            type="tel"
+            value={editPhone}
+            onChange={(event) => setEditPhone(event.target.value)}
+            placeholder="10-digit mobile number"
+          />
+          <Input
+            label="Email"
+            type="email"
+            value={editEmail}
+            onChange={(event) => setEditEmail(event.target.value)}
+            placeholder="member@example.com"
+          />
         </form>
       </Modal>
       <ConfirmDialog

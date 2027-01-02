@@ -262,10 +262,23 @@ export function EmployeesView() {
       align: "right",
       render: (r) =>
         r.role === "SUPER_ADMIN" ? (
-          <span className="inline-flex items-center gap-1 rounded-full border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-medium text-[#4B5563]">
-            <ShieldCheck className="h-3.5 w-3.5 text-[#C9687A]" />
-            Protected
-          </span>
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={<Edit3 className="h-3.5 w-3.5" />}
+              onClick={() => {
+                setEditingStaff(r);
+                setFormOpen(true);
+              }}
+            >
+              Edit / Password
+            </Button>
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#E5E7EB] bg-[#F8FAFC] px-2 py-1 text-[10px] font-medium text-[#4B5563]">
+              <ShieldCheck className="h-3 w-3 text-[#C9687A]" />
+              Protected
+            </span>
+          </div>
         ) : (
           <div className="flex flex-wrap items-center justify-end gap-1.5">
             <Button

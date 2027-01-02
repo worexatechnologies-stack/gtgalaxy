@@ -38,6 +38,7 @@ import {
   StatusBadge,
 } from "@/components/ui";
 import { useAuthStore } from "@/store";
+import { useMarkSidebarViewed } from "@/hooks/useMarkSidebarViewed";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { readUrlParam, setUrlParams } from "@/hooks/useUrlQueryState";
 import { LiveNotificationBell } from "@/features/notifications/LiveNotificationBell";
@@ -218,6 +219,7 @@ export function KitchenDashboardView() {
   }, [qrModalOpen, qrTableOptions.length]);
 
   const [isLoading, setIsLoading] = React.useState(true);
+  useMarkSidebarViewed("kitchen", !isLoading);
   const [isTableLoading, setIsTableLoading] = React.useState(false);
   const [isRefreshing, setIsRefreshing] = React.useState(false);
   const [lastSyncedAt, setLastSyncedAt] = React.useState<Date | null>(null);

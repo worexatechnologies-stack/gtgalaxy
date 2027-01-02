@@ -19,6 +19,7 @@ import {
   UseInterceptors,
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
+import { ReviewStatus } from "@prisma/client";
 import { memoryStorage } from "multer";
 import { hashPassword } from "./auth.service";
 import { CacheService } from "./cache.service";
@@ -262,7 +263,8 @@ export class AdminController {
     }
   ) {
     const existing = await this.prisma.user.findUnique({ where: { id } });
-    if (!existing || !MANAGED_STAFF_ROLES.includes(existing.role as ManagedStaffRole)) {
+    const isSuperAdminRow = existing?.role === "SUPER_ADMIN";
+    if (!existing || (!isSuperAdminRow && !MANAGED_STAFF_ROLES.includes(existing.role as ManagedStaffRole))) {
       throw new NotFoundException("Staff account was not found.");
     }
 
@@ -297,7 +299,7 @@ export class AdminController {
       data.email = email;
     }
 
-    if (body.role !== undefined) {
+    if (body.role !== undefined && !isSuperAdminRow) {
       const role = body.role.trim().toUpperCase() as ManagedStaffRole;
       if (!MANAGED_STAFF_ROLES.includes(role)) {
         throw new BadRequestException("Role must be Receptionist, Kitchen Staff, Cashier, Dealer, Game Runner (GR), Bouncer, or Leaderboard.");
@@ -437,7 +439,7 @@ export class AdminController {
   }
 
   @Patch("kyc/:id")
-  @Roles("RECEPTIONIST")
+  @Roles("RECEPTIONIST", "SUPER_ADMIN")
   async reviewKyc(@Param("id") id: string, @Body() body: { status?: string }, @Req() request: AuthRequest) {
     if (!["APPROVED", "REJECTED"].includes(body.status ?? "")) throw new BadRequestException("Invalid KYC review request.");
     const nextStatus = body.status as "APPROVED" | "REJECTED";
@@ -468,6 +470,124 @@ export class AdminController {
       // Super Admin monitors KYC live on dashboard without notifications
     ]);
     return { success: true, reviewedByName: actorName };
+  }
+
+  @Patch("members/:id")
+  async updateMember(
+    @Param("id", new ParseUUIDPipe({ version: "4" })) id: string,
+    @Body()
+    body: {
+      fullName?: string;
+      phone?: string;
+      email?: string;
+      employeeId?: string;
+      kycStatus?: string;
+    }
+  ) {
+    const existing = await this.prisma.user.findUnique({
+      where: { id },
+      select: { id: true, role: true, fullName: true, phone: true, email: true, employeeId: true, kycStatus: true },
+    });
+    if (!existing || existing.role !== "PLAYER") {
+      throw new NotFoundException("Member profile was not found.");
+    }
+
+    const data: {
+      fullName?: string;
+      phone?: string | null;
+      email?: string | null;
+      employeeId?: string | null;
+      kycStatus?: ReviewStatus;
+    } = {};
+
+    if (body.fullName !== undefined) {
+      const fullName = body.fullName.replace(/\u20B9/g, "").trim();
+      if (fullName.length < 2 || fullName.length > 100) {
+        throw new BadRequestException("Full name must be between 2 and 100 characters.");
+      }
+      data.fullName = fullName;
+    }
+
+    if (body.phone !== undefined) {
+      const cleaned = body.phone.trim().replace(/\D/g, "").slice(-10) || null;
+      if (cleaned && cleaned.length !== 10) {
+        throw new BadRequestException("Enter a valid 10-digit mobile number.");
+      }
+      if (cleaned && cleaned !== existing.phone) {
+        const conflict = await this.prisma.user.findUnique({ where: { phone: cleaned } });
+        if (conflict && conflict.id !== id) {
+          throw new ConflictException("Another account already uses this mobile number.");
+        }
+      }
+      data.phone = cleaned;
+    }
+
+    if (body.email !== undefined) {
+      const email = body.email.trim().toLowerCase() || null;
+      if (email && !isValidEmail(email)) {
+        throw new BadRequestException("Enter a valid email address.");
+      }
+      if (email && email !== existing.email) {
+        const conflict = await this.prisma.user.findUnique({ where: { email } });
+        if (conflict && conflict.id !== id) {
+          throw new ConflictException("Another account already uses this email address.");
+        }
+      }
+      data.email = email;
+    }
+
+    if (body.employeeId !== undefined) {
+      const code = body.employeeId.trim().toUpperCase().slice(0, 32) || null;
+      if (code && code !== existing.employeeId) {
+        const conflict = await this.prisma.user.findFirst({ where: { employeeId: code, id: { not: id } } });
+        if (conflict) {
+          throw new ConflictException("Another account already uses this Player ID.");
+        }
+      }
+      data.employeeId = code;
+    }
+
+    if (body.kycStatus !== undefined) {
+      const rawStatus = body.kycStatus.trim().toUpperCase();
+      const mapped = rawStatus === "PENDING" ? "PENDING_REVIEW" : rawStatus;
+      if (!["KYC_REQUIRED", "PENDING_REVIEW", "APPROVED", "REJECTED"].includes(mapped)) {
+        throw new BadRequestException(
+          "KYC status must be KYC_REQUIRED, PENDING_REVIEW, APPROVED, or REJECTED."
+        );
+      }
+      data.kycStatus = mapped as ReviewStatus;
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const u = await tx.user.update({
+        where: { id },
+        data,
+        select: {
+          id: true,
+          fullName: true,
+          phone: true,
+          email: true,
+          employeeId: true,
+          kycStatus: true,
+        },
+      });
+      if (data.fullName !== undefined || data.kycStatus !== undefined) {
+        await tx.memberKycApplication.updateMany({
+          where: { userId: id },
+          data: {
+            ...(data.fullName !== undefined ? { fullName: data.fullName } : {}),
+            ...(data.kycStatus !== undefined ? { status: data.kycStatus } : {}),
+          },
+        });
+      }
+      return u;
+    });
+
+    await this.cache.del("reception:bookings", "floor:plan", "club:tables:staff", "public:overview");
+    this.realtime.publish("member.kyc.updated");
+    this.realtime.publish("booking.updated");
+    this.realtime.publish("players.updated");
+    return { success: true, member: updated };
   }
 
   @Delete("members/:id")

@@ -62,7 +62,7 @@ export class BookingsController {
   }
 
   @Get("floor-plan")
-  @Roles("PLAYER", "SUPER_ADMIN", "RECEPTIONIST")
+  @Roles("PLAYER", "SUPER_ADMIN", "RECEPTIONIST", "GAME_RUNNER")
   async getFloorPlan(@Req() request: AuthRequest) {
     await ensureFloorPlanSeeded(this.prisma);
 

@@ -3,6 +3,7 @@
 import * as React from "react";
 import Image from "next/image";
 import {
+  Bell,
   CalendarDays,
   Check,
   CheckCircle2,
@@ -37,6 +38,7 @@ import {
   StatusBadge,
   SummaryCard,
 } from "@/components/ui";
+import { useMarkSidebarViewed } from "@/hooks/useMarkSidebarViewed";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import Link from "next/link";
 import { MemberProfileDialog } from "@/features/attendance/AttendanceLeaderboard";
@@ -456,6 +458,7 @@ export function ReceptionDashboardView() {
     withFoodOrders: 0,
   });
   const [loading, setLoading] = React.useState(true);
+  useMarkSidebarViewed("reception", !loading && canView);
   const [tableLoading, setTableLoading] = React.useState(false);
   const [fetchError, setFetchError] = React.useState("");
   const [refreshing, setRefreshing] = React.useState(false);
@@ -464,6 +467,7 @@ export function ReceptionDashboardView() {
   const [debouncedSearch, setDebouncedSearch] = React.useState("");
   // First priority: Check-In Queue! Check-Out Queue is cleanly separated.
   const [filter, setFilter] = React.useState<StatusFilter>("CHECK_IN");
+  const [showNotifications, setShowNotifications] = React.useState(false);
   const [page, setPage] = React.useState(1);
   const [pageSize, setPageSize] = React.useState(10);
   const [pagination, setPagination] = React.useState<PaginationMeta>({
@@ -967,9 +971,12 @@ export function ReceptionDashboardView() {
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <button
           type="button"
-          onClick={() => setFilter("CHECK_IN")}
+          onClick={() => {
+            setShowNotifications(false);
+            setFilter("CHECK_IN");
+          }}
           className={`flex cursor-pointer items-center justify-between gap-4 rounded-2xl border-2 p-4 text-left transition ${
-            filter === "CHECK_IN"
+            !showNotifications && filter === "CHECK_IN"
               ? "border-[#C9687A] bg-[#FDF2F4] shadow-[0_8px_22px_-12px_rgba(201,104,122,0.5)]"
               : "border-[#E5E7EB] bg-white hover:border-[#F0B8C2] hover:bg-[#FDF2F4]/40"
           }`}
@@ -977,7 +984,7 @@ export function ReceptionDashboardView() {
           <div className="flex items-center gap-3.5">
             <span
               className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${
-                filter === "CHECK_IN"
+                !showNotifications && filter === "CHECK_IN"
                   ? "bg-[#C9687A] text-white"
                   : "bg-[#FDF2F4] text-[#A84D5F]"
               }`}
@@ -1005,9 +1012,12 @@ export function ReceptionDashboardView() {
 
         <button
           type="button"
-          onClick={() => setFilter("CHECK_OUT")}
+          onClick={() => {
+            setShowNotifications(false);
+            setFilter("CHECK_OUT");
+          }}
           className={`flex cursor-pointer items-center justify-between gap-4 rounded-2xl border-2 p-4 text-left transition ${
-            filter === "CHECK_OUT"
+            !showNotifications && filter === "CHECK_OUT"
               ? "border-emerald-500 bg-emerald-50/75 shadow-[0_8px_22px_-12px_rgba(5,150,105,0.4)]"
               : "border-[#E5E7EB] bg-white hover:border-emerald-300 hover:bg-emerald-50/30"
           }`}
@@ -1015,7 +1025,7 @@ export function ReceptionDashboardView() {
           <div className="flex items-center gap-3.5">
             <span
               className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${
-                filter === "CHECK_OUT"
+                !showNotifications && filter === "CHECK_OUT"
                   ? "bg-emerald-600 text-white"
                   : "bg-emerald-50 text-emerald-700"
               }`}
@@ -1054,19 +1064,23 @@ export function ReceptionDashboardView() {
         </div>
       )}
 
-      {/* Search, Secondary Tabs & Calendar Filter */}
+      {/* Search, Secondary Tabs (+ Notifications Button) & Calendar Filter */}
       <Card className="border-[#E5E7EB] bg-white shadow-xs">
-        <CardContent className="space-y-3 p-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <CardContent className="space-y-3 p-3.5 sm:p-4">
+          <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
             <Input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               leftIcon={<Search className="h-4 w-4" />}
-              placeholder="Search name, Player ID, Booking ID, mobile, or table..."
-              containerClassName="w-full sm:max-w-sm"
+              placeholder={
+                showNotifications
+                  ? "Search notifications by player, action, or staff..."
+                  : "Search name, Player ID, Booking ID, mobile, or table..."
+              }
+              containerClassName="w-full xl:max-w-sm"
             />
 
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
                   { id: "CHECK_IN", label: `Check-In (${stats.pendingCheckIn})` },
@@ -1077,25 +1091,51 @@ export function ReceptionDashboardView() {
                   { id: "EXPIRED", label: `Expired (${stats.expired ?? 0})` },
                   { id: "ALL", label: `All Active (${stats.totalBookings})` },
                 ] as const
-              ).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setFilter(item.id)}
-                  className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                    filter === item.id
-                      ? item.id === "CHECK_OUT"
-                        ? "border-emerald-600 bg-emerald-600 text-white"
-                        : "border-[#C9687A] bg-[#C9687A] text-white"
-                      : "border-[#E5E7EB] bg-[#F8FAFC] text-[#4B5563] hover:bg-[#FDF2F4] hover:text-[#111827]"
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
+              ).map((item) => {
+                const isActive = !showNotifications && filter === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setShowNotifications(false);
+                      setFilter(item.id);
+                    }}
+                    className={`min-h-9 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                      isActive
+                        ? item.id === "CHECK_OUT"
+                          ? "border-emerald-600 bg-emerald-600 text-white shadow-xs"
+                          : "border-[#C9687A] bg-[#C9687A] text-white shadow-xs"
+                        : "border-[#E5E7EB] bg-[#F8FAFC] text-[#4B5563] hover:bg-[#FDF2F4] hover:text-[#111827]"
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+
+              <span
+                aria-hidden="true"
+                className="mx-0.5 hidden h-5 w-px bg-[#E5E7EB] sm:inline-block"
+              />
+
+              <button
+                type="button"
+                aria-pressed={showNotifications}
+                onClick={() => setShowNotifications((prev) => !prev)}
+                className={`inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  showNotifications
+                    ? "border-[#111827] bg-[#111827] text-white shadow-xs"
+                    : "border-[#F0B8C2] bg-[#FDF2F4] text-[#A84D5F] hover:border-[#C9687A] hover:bg-[#C9687A] hover:text-white"
+                }`}
+              >
+                <Bell className="h-3.5 w-3.5 shrink-0" />
+                <span>Notifications ({auditLogs.length})</span>
+              </button>
             </div>
           </div>
 
+          {!showNotifications && (
           <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#F6D8DD] bg-[#FDF2F4]/45 p-2.5">
             <span className="inline-flex items-center gap-1.5 px-1 text-[11px] font-bold uppercase tracking-wider text-[#A84D5F]">
               <CalendarDays className="h-3.5 w-3.5 text-[#C9687A]" />
@@ -1183,8 +1223,121 @@ export function ReceptionDashboardView() {
               )}
             </div>
           </div>
+          )}
         </CardContent>
       </Card>
+
+      {/* Inline Notifications Panel (shown when Notifications button is clicked) */}
+      {showNotifications ? (
+        <Card className="overflow-hidden border-[#F6D8DD] bg-white shadow-[0_6px_24px_-6px_rgba(15,23,42,0.10)]">
+          <CardHeader className="flex flex-col gap-3 border-b border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Bell className="h-4 w-4 text-[#A84D5F]" />
+                Check-In &amp; Check-Out Notifications
+                <span className="rounded-full border border-[#F0B8C2] bg-[#FDF2F4] px-2 py-0.5 font-mono text-[11px] font-bold text-[#A84D5F] tabular-nums">
+                  {auditLogs.length}
+                </span>
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Latest door check-ins, check-outs, bookings, and chip events with exact IST date &amp; time.
+              </CardDescription>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowNotifications(false)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-semibold text-[#374151] transition hover:border-[#C9687A] hover:text-[#A84D5F] cursor-pointer"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+                Back to Queue
+              </button>
+              <Link
+                href="/reception/activity"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#F0B8C2] bg-white px-3 text-xs font-semibold text-[#A84D5F] transition hover:bg-[#C9687A] hover:text-white"
+              >
+                <History className="h-3.5 w-3.5" />
+                View Full Log ({auditLogs.length})
+              </Link>
+            </div>
+          </CardHeader>
+          <CardContent className="p-3 sm:p-4">
+            {(() => {
+              const q = search.trim().toLowerCase();
+              const visibleLogs = q
+                ? auditLogs.filter(
+                    (log) =>
+                      (log.details ?? "").toLowerCase().includes(q) ||
+                      log.actorName.toLowerCase().includes(q) ||
+                      log.action.toLowerCase().includes(q)
+                  )
+                : auditLogs;
+
+              if (visibleLogs.length === 0) {
+                return (
+                  <p className="py-10 text-center text-xs text-[#4B5563]">
+                    {q
+                      ? "No notifications match your search."
+                      : "Check-in and check-out notifications will appear here live."}
+                  </p>
+                );
+              }
+
+              return (
+                <ul className="space-y-2">
+                  {visibleLogs.map((log) => {
+                    const meta = activityVisualMeta(log.action);
+                    const Icon = meta.icon;
+                    return (
+                      <li
+                        key={log.id}
+                        className={`flex flex-col gap-2 rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-3 text-xs transition hover:bg-[#F8FAFC] sm:flex-row sm:items-center sm:justify-between ${meta.rowAccent}`}
+                      >
+                        <div className="flex min-w-0 items-start gap-2.5 sm:items-center">
+                          <span
+                            className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg border sm:mt-0 ${meta.iconClass}`}
+                          >
+                            <Icon className="h-3.5 w-3.5" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${meta.badgeClass}`}
+                              >
+                                {meta.label}
+                              </span>
+                              <span className="break-words font-medium text-[#111827]">
+                                {log.details}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-[11px] text-[#6B7280]">
+                              by {log.actorName}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={`inline-flex shrink-0 items-center gap-1 self-start rounded-lg border px-2.5 py-1 font-sans text-[11px] font-bold tabular-nums sm:self-center ${meta.timeClass}`}
+                        >
+                          <Clock3 className="h-3 w-3" />
+                          {new Intl.DateTimeFormat("en-IN", {
+                            timeZone: "Asia/Kolkata",
+                            day: "2-digit",
+                            month: "short",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                            hour12: true,
+                          }).format(new Date(log.createdAt))}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              );
+            })()}
+          </CardContent>
+        </Card>
+      ) : (
+      <>
 
       {/* Fetch Error Banner (never crashes UI) */}
       {fetchError && (
@@ -1785,83 +1938,8 @@ export function ReceptionDashboardView() {
           )}
         </Card>
       )}
-
-      {/* Compact Check-In & Check-Out Notifications Preview */}
-      <Card className="border-[#F6D8DD] bg-white shadow-xs">
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] bg-[#F8FAFC] py-3.5">
-          <div>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <History className="h-4 w-4 text-[#A84D5F]" />
-              Check-In &amp; Check-Out Notifications
-            </CardTitle>
-            <CardDescription>
-              Latest door check-ins and check-outs with exact IST date &amp; time.
-            </CardDescription>
-          </div>
-          <Link
-            href="/reception/activity"
-            className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-[#F0B8C2] bg-white px-3 text-xs font-semibold text-[#A84D5F] transition hover:bg-[#C9687A] hover:text-white"
-          >
-            View Full Log ({auditLogs.length})
-          </Link>
-        </CardHeader>
-        <CardContent className="p-3 sm:p-4">
-          {auditLogs.length === 0 ? (
-            <p className="py-4 text-center text-xs text-[#4B5563]">
-              Check-in and check-out notifications will appear here live.
-            </p>
-          ) : (
-            <ul className="space-y-2">
-              {auditLogs.slice(0, 6).map((log) => {
-                const meta = activityVisualMeta(log.action);
-                const Icon = meta.icon;
-                return (
-                  <li
-                    key={log.id}
-                    className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 text-xs ${meta.rowAccent}`}
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span
-                        className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg border ${meta.iconClass}`}
-                      >
-                        <Icon className="h-3.5 w-3.5" />
-                      </span>
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span
-                            className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${meta.badgeClass}`}
-                          >
-                            {meta.label}
-                          </span>
-                          <span className="truncate font-medium text-[#111827]">
-                            {log.details}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 text-[11px] text-[#6B7280]">
-                          by {log.actorName}
-                        </p>
-                      </div>
-                    </div>
-                    <span
-                      className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 font-sans text-[11px] font-bold tabular-nums ${meta.timeClass}`}
-                    >
-                      <Clock3 className="h-3 w-3" />
-                      {new Intl.DateTimeFormat("en-IN", {
-                        timeZone: "Asia/Kolkata",
-                        day: "2-digit",
-                        month: "short",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                        hour12: true,
-                      }).format(new Date(log.createdAt))}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+      </>
+      )}
 
       {/* Seat Position Map Modal */}
       {seatPreview && (

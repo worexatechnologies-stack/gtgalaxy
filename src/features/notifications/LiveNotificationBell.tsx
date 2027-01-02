@@ -137,14 +137,29 @@ export function LiveNotificationBell({
         );
         for (const n of next) seenIdsRef.current.add(n.id);
 
-        if (freshUnread.length > 0) {
-          const newest = freshUnread[0];
-          toast.info(newest.title, {
-            id: `notif-${newest.id}`,
-            description: newest.message,
-          });
-          if (soundEnabledRef.current) {
-            playGentleChime();
+        if (freshUnread.length > 0 && typeof window !== "undefined") {
+          // Suppress duplicate self-echoes & double popups when viewing /notifications
+          const onNotifPage = window.location.pathname === "/notifications";
+          const candidate = freshUnread.find(
+            (n) => n.type !== "CHIP_REQUEST_SENT"
+          );
+          if (candidate && !onNotifPage) {
+            const win = window as unknown as {
+              __gtLastNotifToast?: { key: string; at: number };
+            };
+            const dedupeKey = `${candidate.type}:${candidate.title}`;
+            const now = Date.now();
+            const prev = win.__gtLastNotifToast;
+            if (!prev || prev.key !== dedupeKey || now - prev.at > 4000) {
+              win.__gtLastNotifToast = { key: dedupeKey, at: now };
+              toast.info(candidate.title, {
+                id: `notif-${candidate.id}`,
+                description: candidate.message,
+              });
+              if (soundEnabledRef.current) {
+                playGentleChime();
+              }
+            }
           }
         }
       }
@@ -490,6 +505,16 @@ export function LiveNotificationBell({
               })}
             </ul>
           )}
+
+          <div className="border-t border-[#E5E7EB] bg-[#F8FAFC] px-4 py-2.5 text-center">
+            <Link
+              href="/notifications"
+              onClick={() => setOpen(false)}
+              className="text-xs font-semibold text-[#A84D5F] hover:text-[#C9687A] hover:underline"
+            >
+              View all notifications →
+            </Link>
+          </div>
         </div>
       )}
     </div>

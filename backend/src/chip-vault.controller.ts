@@ -6,12 +6,15 @@ import {
   ForbiddenException,
   Get,
   OnModuleInit,
+  Patch,
   Post,
   Query,
   Req,
   UseGuards,
 } from "@nestjs/common";
 import { ChipVaultTxType, Prisma } from "@prisma/client";
+import { resolveActiveDealersMap, todayIstDateKey } from "./active-dealer";
+import { chipsToCash } from "./chip-ratio";
 import { NotificationsService } from "./notifications.service";
 import { PrismaService } from "./prisma.service";
 import { RealtimeService } from "./realtime.service";
@@ -256,8 +259,312 @@ export class ChipVaultController implements OnModuleInit {
     };
   }
 
+  /** Complete per-day chip usage & return report with Player, Dealer at table, GR handover, and Cashier names. */
+  @Get("daily-report")
+  @Roles("SUPER_ADMIN", "MANAGER", "ADMIN", "CASHIER", "GAME_RUNNER")
+  async getDailyReport(@Query("date") dateParam?: string) {
+    const raw = (dateParam ?? "").trim() || todayIstDateKey();
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+    if (!m) {
+      throw new BadRequestException("Date must be formatted as YYYY-MM-DD.");
+    }
+    const startMs = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) - 330 * 60 * 1000;
+    const start = new Date(startMs);
+    const end = new Date(startMs + 24 * 60 * 60 * 1000);
+
+    const [inventory, dayVaultTxs, dayIssues, dayWithdrawals, dayLegacyReturns, dealersMap] =
+      await Promise.all([
+        this.prisma.chipInventory.findMany({ orderBy: { denomination: "asc" } }),
+        this.prisma.chipVaultTransaction.findMany({
+          where: { createdAt: { gte: start, lt: end } },
+          orderBy: { createdAt: "desc" },
+        }),
+        this.prisma.chipIssue.findMany({
+          where: { createdAt: { gte: start, lt: end } },
+          include: {
+            user: { select: { id: true, fullName: true, employeeId: true } },
+            chipRequest: {
+              select: {
+                requestCode: true,
+                requestedAmountInr: true,
+                paymentMethod: true,
+                requestedByName: true,
+                verifiedByName: true,
+              },
+            },
+          },
+          orderBy: { createdAt: "desc" },
+        }),
+        this.prisma.withdrawalSettlement.findMany({
+          where: {
+            status: { in: ["PAID_CASH", "WALLET_CREDITED", "PAID"] },
+            OR: [
+              { paidAt: { gte: start, lt: end } },
+              { paidAt: null, updatedAt: { gte: start, lt: end } },
+            ],
+          },
+          include: {
+            user: { select: { id: true, fullName: true, employeeId: true } },
+            seatBooking: { select: { tableId: true, tableLabel: true } },
+          },
+          orderBy: { updatedAt: "desc" },
+        }),
+        this.prisma.chipReturnRequest.findMany({
+          where: { status: "CLOSED", reconciledAt: { gte: start, lt: end } },
+          include: {
+            user: { select: { id: true, fullName: true, employeeId: true } },
+          },
+          orderBy: { reconciledAt: "desc" },
+        }),
+        resolveActiveDealersMap(this.prisma, raw),
+      ]);
+
+    const perCoinMap = new Map<
+      number,
+      {
+        denomination: number;
+        colorName: string;
+        label: string;
+        isBigCoin: boolean;
+        currentAvailableQty: number;
+        restockedQty: number;
+        issuedQty: number;
+        returnedQty: number;
+        damagedQty: number;
+        missingQty: number;
+        recoveredQty: number;
+      }
+    >();
+    for (const inv of inventory) {
+      perCoinMap.set(inv.denomination, {
+        denomination: inv.denomination,
+        colorName: inv.colorName,
+        label: inv.label,
+        isBigCoin: inv.isBigCoin,
+        currentAvailableQty: inv.availableQty,
+        restockedQty: 0,
+        issuedQty: 0,
+        returnedQty: 0,
+        damagedQty: 0,
+        missingQty: 0,
+        recoveredQty: 0,
+      });
+    }
+
+    for (const tx of dayVaultTxs) {
+      const bucket = perCoinMap.get(tx.denomination);
+      if (!bucket) continue;
+      if (tx.type === "RESTOCK") bucket.restockedQty += tx.quantity;
+      else if (tx.type === "ISSUE_TO_PLAYER" || tx.type === "ALLOCATE_TO_DEALER") bucket.issuedQty += tx.quantity;
+      else if (tx.type === "RETURN_FROM_PLAYER" || tx.type === "RETURN_FROM_DEALER") bucket.returnedQty += tx.quantity;
+      else if (tx.type === "MARK_DAMAGED") bucket.damagedQty += tx.quantity;
+      else if (tx.type === "MARK_MISSING") bucket.missingQty += tx.quantity;
+      else if (tx.type === "RECOVER_MISSING") bucket.recoveredQty += tx.quantity;
+    }
+
+    const perCoin = Array.from(perCoinMap.values()).sort((a, b) => a.denomination - b.denomination);
+    const totals = perCoin.reduce(
+      (acc, c) => {
+        acc.currentVaultQty += c.currentAvailableQty;
+        acc.currentVaultChips += c.currentAvailableQty * c.denomination;
+        acc.restockedQty += c.restockedQty;
+        acc.restockedChips += c.restockedQty * c.denomination;
+        acc.issuedQty += c.issuedQty;
+        acc.issuedChips += c.issuedQty * c.denomination;
+        acc.returnedQty += c.returnedQty;
+        acc.returnedChips += c.returnedQty * c.denomination;
+        acc.damagedQty += c.damagedQty;
+        acc.missingQty += c.missingQty;
+        return acc;
+      },
+      {
+        currentVaultQty: 0,
+        currentVaultChips: 0,
+        restockedQty: 0,
+        restockedChips: 0,
+        issuedQty: 0,
+        issuedChips: 0,
+        returnedQty: 0,
+        returnedChips: 0,
+        damagedQty: 0,
+        missingQty: 0,
+      }
+    );
+
+    const parseBreakdown = (rawJson: Prisma.JsonValue | null | undefined) => {
+      if (!Array.isArray(rawJson)) return [] as Array<{ denomination: number; quantity: number }>;
+      return rawJson
+        .map((e) => {
+          const obj = e as { denomination?: unknown; quantity?: unknown };
+          return { denomination: Number(obj.denomination), quantity: Math.floor(Number(obj.quantity)) };
+        })
+        .filter((i) => Number.isFinite(i.denomination) && Number.isFinite(i.quantity) && i.quantity > 0);
+    };
+
+    const formatMix = (items: Array<{ denomination: number; quantity: number }>) =>
+      items.map((i) => `${i.denomination}×${i.quantity}`).join(" · ");
+
+    const movements: Array<{
+      id: string;
+      code: string;
+      direction: "ISSUED" | "RETURNED" | "VAULT";
+      actionLabel: string;
+      timestamp: string;
+      tableLabel: string | null;
+      seatLabels: string[];
+      playerId: string | null;
+      playerCode: string | null;
+      playerName: string | null;
+      dealerName: string | null;
+      grName: string | null;
+      cashierName: string | null;
+      chips: number;
+      cashInr: number;
+      coinCount: number;
+      breakdown: string;
+      paymentMethod: string | null;
+      note: string | null;
+    }> = [];
+
+    for (const iss of dayIssues) {
+      const items = parseBreakdown(iss.items);
+      const tableDealer = dealersMap.get(iss.tableId);
+      movements.push({
+        id: `iss-${iss.id}`,
+        code: iss.issueCode,
+        direction: "ISSUED",
+        actionLabel: iss.grHandedAt ? "Issued & Handed" : "Issued to GR",
+        timestamp: iss.createdAt.toISOString(),
+        tableLabel: iss.tableLabel,
+        seatLabels: iss.seatLabels,
+        playerId: iss.user.id,
+        playerCode: iss.user.employeeId || `GT-${iss.user.id.slice(0, 4).toUpperCase()}`,
+        playerName: iss.user.fullName,
+        dealerName: iss.dealerConfirmedByName || tableDealer?.dealerName || null,
+        grName: iss.grCollectedByName || iss.chipRequest.requestedByName || null,
+        cashierName: iss.issuedByName,
+        chips: iss.totalChipValueInr,
+        cashInr: iss.chipRequest.requestedAmountInr,
+        coinCount: iss.totalChipCount,
+        breakdown: formatMix(items),
+        paymentMethod: iss.chipRequest.paymentMethod,
+        note: iss.note,
+      });
+    }
+
+    for (const wd of dayWithdrawals) {
+      const items = parseBreakdown(wd.returnedChipBreakdown);
+      const tableDealer = wd.seatBooking?.tableId ? dealersMap.get(wd.seatBooking.tableId) : null;
+      movements.push({
+        id: `wd-${wd.id}`,
+        code: wd.settlementCode,
+        direction: "RETURNED",
+        actionLabel:
+          wd.status === "WALLET_CREDITED" ? "Off Loaded (Wallet)" : "Off Loaded (Cash)",
+        timestamp: (wd.paidAt ?? wd.updatedAt).toISOString(),
+        tableLabel: wd.seatBooking?.tableLabel ?? null,
+        seatLabels: [],
+        playerId: wd.user.id,
+        playerCode: wd.user.employeeId || `GT-${wd.user.id.slice(0, 4).toUpperCase()}`,
+        playerName: wd.user.fullName,
+        dealerName: tableDealer?.dealerName || null,
+        grName: wd.grName,
+        cashierName: wd.cashierName,
+        chips: wd.tokenQty,
+        cashInr: wd.amountInr,
+        coinCount: items.reduce((s, i) => s + i.quantity, 0),
+        breakdown: formatMix(items),
+        paymentMethod: wd.paymentMethod,
+        note: wd.note,
+      });
+    }
+
+    for (const ret of dayLegacyReturns) {
+      const items = parseBreakdown(ret.countedItems ?? ret.dealerItems);
+      const tableDealer = dealersMap.get(ret.tableId);
+      const chips = ret.countedTotalInr ?? ret.dealerTotalInr;
+      movements.push({
+        id: `ret-${ret.id}`,
+        code: ret.returnCode,
+        direction: "RETURNED",
+        actionLabel: "Legacy Return Closed",
+        timestamp: (ret.reconciledAt ?? ret.createdAt).toISOString(),
+        tableLabel: ret.tableLabel,
+        seatLabels: ret.seatLabels,
+        playerId: ret.user.id,
+        playerCode: ret.user.employeeId || `GT-${ret.user.id.slice(0, 4).toUpperCase()}`,
+        playerName: ret.user.fullName,
+        dealerName: tableDealer?.dealerName || null,
+        grName: ret.dealerName,
+        cashierName: ret.reconciledByName,
+        chips,
+        cashInr: chipsToCash(chips),
+        coinCount: ret.countedTotalCount ?? ret.dealerTotalCount,
+        breakdown: formatMix(items),
+        paymentMethod: ret.settlementChoice ?? null,
+        note: ret.dealerNote,
+      });
+    }
+
+    // Add manual Vault Restock / Damaged / Missing entries for that day
+    for (const tx of dayVaultTxs) {
+      if (
+        tx.type !== "RESTOCK" &&
+        tx.type !== "MARK_DAMAGED" &&
+        tx.type !== "MARK_MISSING" &&
+        tx.type !== "RECOVER_MISSING"
+      ) {
+        continue;
+      }
+      movements.push({
+        id: `vtx-${tx.id}`,
+        code: tx.type,
+        direction: "VAULT",
+        actionLabel: tx.type.replaceAll("_", " "),
+        timestamp: tx.createdAt.toISOString(),
+        tableLabel: tx.tableLabel,
+        seatLabels: [],
+        playerId: tx.playerUserId,
+        playerCode: null,
+        playerName: tx.playerName,
+        dealerName: tx.dealerName,
+        grName: null,
+        cashierName: tx.actorName,
+        chips: tx.totalValueInr,
+        cashInr: chipsToCash(tx.totalValueInr),
+        coinCount: tx.quantity,
+        breakdown: `${tx.denomination}×${tx.quantity}`,
+        paymentMethod: null,
+        note: tx.note,
+      });
+    }
+
+    movements.sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1));
+
+    return {
+      date: raw,
+      totals: {
+        ...totals,
+        currentVaultCashInr: chipsToCash(totals.currentVaultChips),
+        issuedCashInr: chipsToCash(totals.issuedChips),
+        returnedCashInr: chipsToCash(totals.returnedChips),
+        restockedCashInr: chipsToCash(totals.restockedChips),
+        netOutChips: totals.issuedChips - totals.returnedChips,
+      },
+      activeDealers: Array.from(dealersMap.entries()).map(([tableId, d]) => ({
+        tableId,
+        dealerId: d.dealerId,
+        dealerName: d.dealerName,
+        dealerCode: d.dealerCode,
+        lastRoundAt: d.lastRoundAt.toISOString(),
+      })),
+      perCoin,
+      movements,
+    };
+  }
+
   @Post("requests")
-  @Roles("CASHIER", "DEALER", "GAME_RUNNER", "RECEPTIONIST")
+  @Roles("CASHIER", "DEALER", "GAME_RUNNER", "RECEPTIONIST", "SUPER_ADMIN")
   async logChipRequest(
     @Req() request: AuthRequest,
     @Body()
@@ -309,7 +616,7 @@ export class ChipVaultController implements OnModuleInit {
   }
 
   @Post("transactions")
-  @Roles("CASHIER")
+  @Roles("CASHIER", "SUPER_ADMIN")
   async recordVaultMovement(
     @Req() request: AuthRequest,
     @Body()
@@ -504,6 +811,67 @@ export class ChipVaultController implements OnModuleInit {
       transactionId: result.transactionId,
       inventory: result.updated,
     };
+  }
+
+  /** Super Admin compliance toggle for legally approved cash redemption & refunds. */
+  @Patch("compliance")
+  @Roles("SUPER_ADMIN")
+  async updateCompliance(
+    @Req() request: AuthRequest,
+    @Body()
+    body: {
+      cashRedemptionEnabled?: boolean;
+      refundsEnabled?: boolean;
+      legalApprovalNote?: string;
+    }
+  ) {
+    const cleanNote =
+      typeof body.legalApprovalNote === "string"
+        ? body.legalApprovalNote.replace(/\u20B9/g, "").trim().slice(0, 400) || null
+        : undefined;
+    const enablingAny =
+      body.cashRedemptionEnabled === true || body.refundsEnabled === true;
+    const existing = await this.prisma.chipVaultCompliance.findUnique({
+      where: { id: "default" },
+    });
+    const nextCash =
+      typeof body.cashRedemptionEnabled === "boolean"
+        ? body.cashRedemptionEnabled
+        : Boolean(existing?.cashRedemptionEnabled);
+    const nextRefund =
+      typeof body.refundsEnabled === "boolean"
+        ? body.refundsEnabled
+        : Boolean(existing?.refundsEnabled);
+    const nextNote = cleanNote !== undefined ? cleanNote : existing?.legalApprovalNote ?? null;
+    if (enablingAny && (!nextNote || nextNote.length < 5)) {
+      throw new BadRequestException(
+        "Enter a legal approval / authorization note (min 5 characters) before enabling cash redemption or refunds."
+      );
+    }
+    const now = new Date();
+    const updated = await this.prisma.chipVaultCompliance.upsert({
+      where: { id: "default" },
+      create: {
+        id: "default",
+        cashRedemptionEnabled: nextCash,
+        refundsEnabled: nextRefund,
+        legalApprovalNote: nextNote,
+        approvedAt: nextCash || nextRefund ? now : null,
+        updatedById: request.user.id,
+        updatedByName: request.user.fullName || "Super Admin",
+      },
+      update: {
+        cashRedemptionEnabled: nextCash,
+        refundsEnabled: nextRefund,
+        legalApprovalNote: nextNote,
+        approvedAt: nextCash || nextRefund ? now : existing?.approvedAt ?? null,
+        updatedById: request.user.id,
+        updatedByName: request.user.fullName || "Super Admin",
+      },
+    });
+    this.realtime.publish("chip-vault.updated");
+    this.realtime.publish("accounting.updated");
+    return { success: true, compliance: updated };
   }
 
   /** Cash redemption is strictly blocked unless legally approved and enabled. */

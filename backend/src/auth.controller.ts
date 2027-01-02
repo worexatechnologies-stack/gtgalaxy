@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { AuthService, hashPassword, hashReset } from "./auth.service";
 import { authUser, cleanPhone, isCookieSecure, SessionGuard, AuthRequest } from "./security";
 import { PrismaService } from "./prisma.service";
+import { nextPlayerCode } from "./player-code";
 
 function setShortCookie(response: Response, name: string, value: string, maxAge: number) {
   response.cookie(name, value, { httpOnly: true, secure: isCookieSecure(), sameSite: "lax", path: "/", maxAge });
@@ -88,7 +89,20 @@ export class AuthController {
       if (!profile.email || !profile.email_verified) throw new Error("Google account email is not verified.");
       let user = await this.prisma.user.findUnique({ where: { email: profile.email.toLowerCase() } });
       if (user && user.role !== "PLAYER") return response.redirect(`${origin}/member-login?error=staff-account`);
-      if (!user) user = await this.prisma.user.create({ data: { email: profile.email.toLowerCase(), fullName: profile.name || "Club Member", role: "PLAYER", kycStatus: "KYC_REQUIRED" } });
+      if (!user) {
+        user = await this.prisma.$transaction(async (tx) => {
+          const playerCode = await nextPlayerCode(tx);
+          return tx.user.create({
+            data: {
+              email: profile.email!.toLowerCase(),
+              fullName: profile.name || "Club Member",
+              employeeId: playerCode,
+              role: "PLAYER",
+              kycStatus: "KYC_REQUIRED",
+            },
+          });
+        });
+      }
       await this.auth.setSession(response, user);
       response.clearCookie("poker_google_state", { httpOnly: true, secure: isCookieSecure(), sameSite: "lax", path: "/" });
       return response.redirect(`${origin}/${user.kycStatus === "APPROVED" ? "member-dashboard" : "member-kyc"}`);

@@ -270,7 +270,7 @@ export function SuperAdminPageView() {
       href: "/gr",
       title: "Live GR Dashboard",
       description:
-        "New chip requests, handover queue (timer start), and leftover returns.",
+        "New chip requests, handover queue (timer start), and off loading.",
       icon: UserCheck,
     },
     {
@@ -284,7 +284,7 @@ export function SuperAdminPageView() {
       href: "/cashier",
       title: "Live Cashier Dashboard",
       description:
-        "Monitor requests, issue to GR, leftover returns, Amount, Reference Sheet, Bonus, Remark & Balance.",
+        "Monitor requests, issue to GR, off loading, Amount, Reference Sheet, Bonus, Remark & Balance.",
       icon: Coins,
     },
     {
@@ -305,7 +305,7 @@ export function SuperAdminPageView() {
       href: "/cashier/reference",
       title: "Daily Reference Sheet",
       description:
-        "Complete daily reconciliation across Check-In, Seat-In, Buy-Ins, Leftovers & Balances.",
+        "Complete daily reconciliation across Check-In, Seat-In, Buy-Ins, Off Loading & Balances.",
       icon: Grid2x2,
     },
   ];

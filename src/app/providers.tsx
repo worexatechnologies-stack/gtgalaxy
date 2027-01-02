@@ -28,7 +28,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
     () =>
       new QueryClient({
         defaultOptions: {
-          queries: { staleTime: 15_000, retry: 1, refetchOnWindowFocus: false },
+          queries: { staleTime: 5_000, retry: 1, refetchOnWindowFocus: true },
           mutations: { retry: false },
         },
       })
@@ -93,6 +93,28 @@ export function Providers({ children }: { children: React.ReactNode }) {
               new CustomEvent("pokerclub:realtime", { detail: event })
             );
             void queryClient.invalidateQueries({ queryKey: [event.type] });
+            if (
+              event.type === "accounting.updated" ||
+              event.type === "cashier.updated" ||
+              event.type === "checkin.updated" ||
+              event.type === "attendance.updated" ||
+              event.type === "booking.updated" ||
+              event.type === "seat.updated" ||
+              event.type === "tables.updated" ||
+              event.type === "club.tables.updated" ||
+              event.type === "chip-requests.updated" ||
+              event.type === "chip-custody.updated" ||
+              event.type === "chip-vault.updated" ||
+              event.type === "dealer-rounds.updated"
+            ) {
+              void queryClient.invalidateQueries({ queryKey: ["accounting"] });
+              void queryClient.invalidateQueries({ queryKey: ["active-breaks"] });
+              void queryClient.invalidateQueries({ queryKey: ["seat-map"] });
+              void queryClient.invalidateQueries({ queryKey: ["chip-custody"] });
+              void queryClient.invalidateQueries({ queryKey: ["chip-requests"] });
+              void queryClient.invalidateQueries({ queryKey: ["vault"] });
+              void queryClient.invalidateQueries({ queryKey: ["cashier"] });
+            }
           }
         } catch (error) {
           console.error("Could not read a live club update.", error);

@@ -37,9 +37,16 @@ async function bootstrap() {
   httpInstance.set?.("trust proxy", 1);
 
   const enableHsts = process.env.COOKIE_SECURE?.trim().toLowerCase() === "true";
-  app.use((_req: Request, res: Response, next: NextFunction) => {
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const isSameOriginDocument =
+      /^\/api\/(?:admin\/kyc\/[^/]+\/documents\/[^/?]+|member\/kyc\/documents\/[^/?]+|chip-requests\/[^/]+\/payment-proof)(?:\?|$)/.test(
+        req.originalUrl || req.url
+      );
     res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("X-Frame-Options", isSameOriginDocument ? "SAMEORIGIN" : "DENY");
+    if (isSameOriginDocument) {
+      res.setHeader("Content-Security-Policy", "frame-ancestors 'self'");
+    }
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     res.setHeader("Permissions-Policy", "camera=(self), microphone=(), geolocation=()");
     if (enableHsts) {

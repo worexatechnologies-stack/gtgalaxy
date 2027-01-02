@@ -10,6 +10,8 @@ import {
   ChevronRight,
   CreditCard,
   HandCoins,
+  Image as ImageIcon,
+  Lock,
   PackageCheck,
   RefreshCw,
   X,
@@ -26,8 +28,9 @@ import {
   StatusBadge,
 } from "@/components/ui";
 import { useAuthStore } from "@/store";
+import { useMarkSidebarViewed } from "@/hooks/useMarkSidebarViewed";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
-import { PokerChipIcon } from "@/features/tokens/ChipTokenVisual";
+import { CLUB_COINS, PokerChipIcon } from "@/features/tokens/ChipTokenVisual";
 import {
   formatChipCount,
   formatGrLabel,
@@ -67,6 +70,7 @@ export function CashierChipRequestsPanel({
 }) {
   const user = useAuthStore((s) => s.user);
   const isCashier = user?.role === "CASHIER" || user?.role === "SUPER_ADMIN";
+  const canEditChipMix = user?.role === "SUPER_ADMIN";
 
   const [summary, setSummary] = React.useState<ChipRequestSummary>(EMPTY_SUMMARY);
   const [requests, setRequests] = React.useState<ChipRequestRecord[]>([]);
@@ -75,6 +79,10 @@ export function CashierChipRequestsPanel({
     () => new Map()
   );
   const [loading, setLoading] = React.useState(true);
+  useMarkSidebarViewed(
+    mode === "issue" ? "cashier-issue" : mode === "requests" ? "cashier-requests" : null,
+    !loading
+  );
   const [refreshing, setRefreshing] = React.useState(false);
 
   const [decisionTarget, setDecisionTarget] = React.useState<{
@@ -86,9 +94,33 @@ export function CashierChipRequestsPanel({
   const [submitting, setSubmitting] = React.useState(false);
 
   const [issueTarget, setIssueTarget] = React.useState<ChipRequestRecord | null>(null);
+  const [issueQuantities, setIssueQuantities] = React.useState<Record<number, number>>({});
   const [physicalCountConfirmed, setPhysicalCountConfirmed] = React.useState(false);
   const [issueNote, setIssueNote] = React.useState("");
   const [issuing, setIssuing] = React.useState(false);
+  const [proofPreview, setProofPreview] = React.useState<{
+    requestCode: string;
+    url: string;
+    fileName?: string | null;
+  } | null>(null);
+
+  const openIssueModal = (req: ChipRequestRecord) => {
+    const next: Record<number, number> = {
+      50: 0,
+      100: 0,
+      500: 0,
+      1000: 0,
+      5000: 0,
+      25000: 0,
+    };
+    for (const item of req.items) {
+      next[item.denomination] = item.quantity;
+    }
+    setIssueQuantities(next);
+    setPhysicalCountConfirmed(false);
+    setIssueNote("");
+    setIssueTarget(req);
+  };
 
   const loadRequests = React.useCallback(async () => {
     const [reqRes, custodyRes] = await Promise.all([
@@ -189,9 +221,42 @@ export function CashierChipRequestsPanel({
     }
   };
 
+  const issueSelectedTokens = React.useMemo(
+    () =>
+      CLUB_COINS.reduce(
+        (sum, coin) => sum + (issueQuantities[coin.denomination] ?? 0) * coin.denomination,
+        0
+      ),
+    [issueQuantities]
+  );
+
+  const issueSelectedCount = React.useMemo(
+    () =>
+      CLUB_COINS.reduce(
+        (sum, coin) => sum + (issueQuantities[coin.denomination] ?? 0),
+        0
+      ),
+    [issueQuantities]
+  );
+
+  const issueExactMatch = Boolean(
+    issueTarget && issueSelectedTokens === issueTarget.totalChipValueInr && issueSelectedCount > 0
+  );
+
+  const issueStockShortage = issueTarget
+    ? CLUB_COINS.some((coin) => {
+        const q = issueQuantities[coin.denomination] ?? 0;
+        return q > 0 && (inventoryMap.get(coin.denomination) ?? 0) < q;
+      })
+    : false;
+
   const handleIssueChips = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!issueTarget || !isCashier || !physicalCountConfirmed) return;
+    if (!issueTarget || !isCashier || !physicalCountConfirmed || !issueExactMatch) return;
+    const selectedItems = CLUB_COINS.map((coin) => ({
+      denomination: coin.denomination,
+      quantity: issueQuantities[coin.denomination] ?? 0,
+    })).filter((i) => i.quantity > 0);
     setIssuing(true);
     try {
       const response = await fetch("/api/chip-custody/issue", {
@@ -200,6 +265,7 @@ export function CashierChipRequestsPanel({
         body: JSON.stringify({
           chipRequestId: issueTarget.id,
           physicalCountConfirmed: true,
+          items: selectedItems,
           note: issueNote.trim() || undefined,
         }),
       });
@@ -228,12 +294,6 @@ export function CashierChipRequestsPanel({
       setIssuing(false);
     }
   };
-
-  const issueStockShortage = issueTarget
-    ? issueTarget.items.some(
-        (item) => (inventoryMap.get(item.denomination) ?? 0) < item.quantity
-      )
-    : false;
 
   const displayedRequests = React.useMemo(() => {
     if (mode === "requests") {
@@ -325,7 +385,7 @@ export function CashierChipRequestsPanel({
                     : "Incoming GR Requests & Physical Chip Issue"}
               </CardTitle>
               <CardDescription className="text-xs text-[#4B5563]">
-                {summary.pending} Pending ({summary.pendingValueInr.toLocaleString("en-IN")}) ·{" "}
+                {summary.pending} Pending ({(summary.pendingCashInr ?? summary.pendingValueInr * 100).toLocaleString("en-IN")} cash / {summary.pendingValueInr.toLocaleString("en-IN")} pts) ·{" "}
                 {summary.verified} Verified · {summary.rejected} Rejected ·{" "}
                 {summary.cancelled} Cancelled
               </CardDescription>
@@ -361,7 +421,7 @@ export function CashierChipRequestsPanel({
                   <th className="px-3 py-2.5">Request ID</th>
                   <th className="px-3 py-2.5">Player / Seat</th>
                   <th className="px-3 py-2.5">Denominations</th>
-                  <th className="px-2.5 py-2.5 text-right">Total</th>
+                  <th className="px-2.5 py-2.5 text-right">Invested / Chips</th>
                   <th className="px-2.5 py-2.5">Payment</th>
                   <th className="px-2.5 py-2.5">Status / Issue</th>
                   {isCashier && (
@@ -447,10 +507,10 @@ export function CashierChipRequestsPanel({
 
                       <td className="px-2.5 py-2.5 text-right whitespace-nowrap">
                         <p className="font-mono text-[13px] font-bold text-[#111827] tabular-nums">
-                          {req.totalChipValueInr.toLocaleString("en-IN")}
+                          {req.requestedAmountInr.toLocaleString("en-IN")}
                         </p>
-                        <p className="text-[10px] text-[#6B7280]">
-                          {formatChipCount(req.totalChipCount)}
+                        <p className="font-mono text-[10px] font-semibold text-[#A84D5F] tabular-nums">
+                          {req.totalChipValueInr.toLocaleString("en-IN")} pts · {formatChipCount(req.totalChipCount)}
                         </p>
                       </td>
 
@@ -470,6 +530,22 @@ export function CashierChipRequestsPanel({
                           <p className="max-w-[100px] truncate font-mono text-[10px] text-[#4B5563]" title={req.paymentReference || ""}>
                             {req.paymentReference || "—"}
                           </p>
+                          {req.hasPaymentProof && req.paymentProofUrl && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setProofPreview({
+                                  requestCode: req.requestCode,
+                                  url: req.paymentProofUrl!,
+                                  fileName: req.paymentProofFileName,
+                                })
+                              }
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-800 hover:bg-blue-100"
+                            >
+                              <ImageIcon className="h-3 w-3" />
+                              View Proof
+                            </button>
+                          )}
                         </div>
                       </td>
 
@@ -533,11 +609,7 @@ export function CashierChipRequestsPanel({
                                 size="sm"
                                 variant="primary"
                                 leftIcon={<HandCoins className="h-3.5 w-3.5" />}
-                                onClick={() => {
-                                  setIssueTarget(req);
-                                  setPhysicalCountConfirmed(false);
-                                  setIssueNote("");
-                                }}
+                                onClick={() => openIssueModal(req)}
                               >
                                 {req.items.some(
                                   (it) => (inventoryMap.get(it.denomination) ?? 0) < it.quantity
@@ -642,7 +714,7 @@ export function CashierChipRequestsPanel({
                     : `Reject Payment · ${decisionTarget.req.requestCode}`}
                 </h3>
                 <p className="mt-0.5 text-xs text-[#4B5563]">
-                  {decisionTarget.req.playerName} ({decisionTarget.req.playerCode}) · {decisionTarget.req.totalChipValueInr.toLocaleString("en-IN")} ·{" "}
+                  {decisionTarget.req.playerName} ({decisionTarget.req.playerCode}) · Invested {decisionTarget.req.requestedAmountInr.toLocaleString("en-IN")} → {decisionTarget.req.totalChipValueInr.toLocaleString("en-IN")} pts ·{" "}
                   {decisionTarget.req.paymentMethod}
                 </p>
               </div>
@@ -656,6 +728,34 @@ export function CashierChipRequestsPanel({
             </div>
 
             <div className="mt-4 space-y-3">
+              {decisionTarget.req.hasPaymentProof && decisionTarget.req.paymentProofUrl && (
+                <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-2.5">
+                  <div className="mb-1.5 flex items-center justify-between text-[11px]">
+                    <span className="inline-flex items-center gap-1 font-bold text-blue-900">
+                      <ImageIcon className="h-3.5 w-3.5" />
+                      UPI Payment Proof
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setProofPreview({
+                          requestCode: decisionTarget.req.requestCode,
+                          url: decisionTarget.req.paymentProofUrl!,
+                          fileName: decisionTarget.req.paymentProofFileName,
+                        })
+                      }
+                      className="cursor-pointer font-semibold text-blue-800 underline"
+                    >
+                      Open Full Size
+                    </button>
+                  </div>
+                  <img
+                    src={decisionTarget.req.paymentProofUrl}
+                    alt={`UPI proof for ${decisionTarget.req.requestCode}`}
+                    className="max-h-48 w-full rounded-lg border border-blue-200 bg-white object-contain"
+                  />
+                </div>
+              )}
               <div>
                 <label className="text-xs font-semibold text-[#374151]">
                   Payment Reference
@@ -725,10 +825,10 @@ export function CashierChipRequestsPanel({
         </div>
       )}
 
-      {/* Physical Chip Count & Issue Modal */}
+      {/* Physical Chip Count & Issue Modal — Compact with Always-Visible Footer */}
       {issueTarget && (
         <div
-          className="fixed inset-0 z-[75] flex items-center justify-center p-4"
+          className="fixed inset-0 z-[75] flex items-center justify-center p-3 sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Issue physical chips from vault"
@@ -740,84 +840,167 @@ export function CashierChipRequestsPanel({
           />
           <form
             onSubmit={handleIssueChips}
-            className="relative z-10 w-full max-w-lg overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-2xl"
+            className="relative z-10 flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-2xl"
           >
-            <div className="flex items-center justify-between bg-[#C9687A] px-5 py-4 text-white">
-              <div>
-                <h3 className="text-base font-semibold">
-                  Count &amp; Issue Physical Chips
+            {/* Fixed Compact Header */}
+            <div className="flex shrink-0 items-center justify-between gap-2 bg-[#C9687A] px-4 py-3 text-white">
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold leading-tight">
+                  Count &amp; Issue Chips
                 </h3>
-                <p className="text-[11px] text-white/85">
-                  {issueTarget.requestCode} · {issueTarget.playerName} (
-                  {issueTarget.playerCode}) · {issueTarget.totalChipValueInr.toLocaleString("en-IN")}
+                <p className="truncate text-[11px] text-white/90">
+                  {issueTarget.requestCode} · {issueTarget.playerName} ({issueTarget.playerCode}) ·{" "}
+                  {issueTarget.requestedAmountInr.toLocaleString("en-IN")} cash →{" "}
+                  {issueTarget.totalChipValueInr.toLocaleString("en-IN")} chips
                 </p>
               </div>
               <button
                 type="button"
                 disabled={issuing}
                 onClick={() => setIssueTarget(null)}
-                className="rounded-lg p-1.5 text-white/80 hover:bg-white/15 cursor-pointer"
+                aria-label="Close modal"
+                className="shrink-0 cursor-pointer rounded-lg p-1.5 text-white/85 hover:bg-white/15"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="space-y-4 p-5">
-              <div className="space-y-2">
+            {/* Scrollable Compact Body */}
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-[#374151]">
-                  Physical Vault Stock Check
+                  {canEditChipMix ? "Coin Mix" : "GR Coin Mix"} (exact{" "}
+                  <span className="font-mono font-bold text-[#A84D5F]">
+                    {issueTarget.totalChipValueInr.toLocaleString("en-IN")} chips
+                  </span>
+                  )
                 </p>
-                <div className="divide-y divide-[#E5E7EB] rounded-xl border border-[#E5E7EB]">
-                  {issueTarget.items.map((item) => {
-                    const available = inventoryMap.get(item.denomination) ?? 0;
-                    const short = available < item.quantity;
-                    return (
-                      <div
-                        key={item.denomination}
-                        className="flex items-center justify-between px-3 py-2 text-xs"
-                      >
-                        <div className="flex items-center gap-2">
-                          <PokerChipIcon
-                            tone={denomToTone(item.denomination)}
-                            label=""
-                            size="sm"
-                            className="h-5 w-5"
-                          />
-                          <span className="font-semibold text-[#111827]">
-                            {item.quantity} × {item.colorName} {item.denomination.toLocaleString("en-IN")}
-                          </span>
-                        </div>
-                        <span
-                          className={`font-mono text-[11px] font-bold ${
-                            short ? "text-red-700" : "text-emerald-700"
-                          }`}
-                        >
-                          Vault: {available} {short ? "(Short!)" : "OK"}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-                {issueStockShortage && (
-                  <p className="flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
-                    <AlertTriangle className="h-4 w-4 shrink-0" />
-                    Insufficient physical vault chips. Restock in Chip Vault before issuing.
-                  </p>
+                {canEditChipMix ? (
+                  <button
+                    type="button"
+                    onClick={() => openIssueModal(issueTarget)}
+                    className="cursor-pointer text-[11px] font-semibold text-[#A84D5F] hover:underline"
+                  >
+                    Reset to GR Mix
+                  </button>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                    <Lock className="h-3 w-3" />
+                    Locked — ask GR / Super Admin to change
+                  </span>
                 )}
               </div>
 
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#F0B8C2] bg-[#FDF2F4]/60 p-3 text-xs text-[#111827]">
+              {/* Compact 2×3 Official Coins Grid */}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {CLUB_COINS.map((coin) => {
+                  const qty = issueQuantities[coin.denomination] ?? 0;
+                  const available = inventoryMap.get(coin.denomination) ?? 0;
+                  const short = qty > 0 && available < qty;
+                  return (
+                    <div
+                      key={coin.denomination}
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-xs ${
+                        short
+                          ? "border-red-300 bg-red-50/70"
+                          : qty > 0
+                            ? "border-[#F0B8C2] bg-[#FDF2F4]/60"
+                            : "border-[#E5E7EB] bg-white"
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <PokerChipIcon
+                          tone={coin.tone}
+                          label=""
+                          size="sm"
+                          className="h-5 w-5 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate font-bold leading-tight text-[#111827]">
+                            {coin.colorName} {coin.priceLabel}
+                          </p>
+                          <p
+                            className={`font-mono text-[10px] font-semibold leading-tight ${
+                              short ? "text-red-700" : "text-emerald-700"
+                            }`}
+                          >
+                            Vault: {available} {short ? "Short!" : "OK"}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {canEditChipMix ? (
+                          <input
+                            type="number"
+                            min={0}
+                            aria-label={`${coin.colorName} ${coin.priceLabel} issue qty`}
+                            value={qty}
+                            onChange={(e) => {
+                              const v = Math.max(
+                                0,
+                                Math.min(100_000, Math.floor(Number(e.target.value) || 0))
+                              );
+                              setIssueQuantities((prev) => ({ ...prev, [coin.denomination]: v }));
+                            }}
+                            className="h-7 w-12 rounded-md border border-[#E5E7EB] bg-white px-1 text-center font-mono text-xs font-bold outline-none focus:border-[#C9687A]"
+                          />
+                        ) : (
+                          <span
+                            className={`inline-flex h-7 w-11 items-center justify-center rounded-md border font-mono text-xs font-bold ${
+                              qty > 0
+                                ? "border-[#F0B8C2] bg-white text-[#A84D5F]"
+                                : "border-[#E5E7EB] bg-[#F8FAFC] text-[#9CA3AF]"
+                            }`}
+                          >
+                            {qty}
+                          </span>
+                        )}
+                        <span className="w-12 text-right font-mono text-[10px] font-semibold text-[#4B5563] tabular-nums">
+                          = {(qty * coin.denomination).toLocaleString("en-IN")}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div
+                className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                  issueExactMatch
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                    : "border-red-200 bg-red-50 text-red-900"
+                }`}
+              >
+                <span>
+                  Total: <strong className="font-mono">{issueSelectedTokens.toLocaleString("en-IN")}</strong>{" "}
+                  chips ({issueSelectedCount} {issueSelectedCount === 1 ? "coin" : "coins"})
+                </span>
+                <span>
+                  {issueExactMatch
+                    ? "Exact Match"
+                    : issueSelectedTokens > issueTarget.totalChipValueInr
+                      ? `Over by ${(issueSelectedTokens - issueTarget.totalChipValueInr).toLocaleString("en-IN")}`
+                      : `Under by ${(issueTarget.totalChipValueInr - issueSelectedTokens).toLocaleString("en-IN")}`}
+                </span>
+              </div>
+
+              {issueStockShortage && (
+                <p className="flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-[11px] font-semibold text-red-800">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                  Not enough coins in Vault. Restock first.
+                </p>
+              )}
+
+              <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-[#F0B8C2] bg-[#FDF2F4]/60 px-3 py-2 text-xs text-[#111827]">
                 <input
                   type="checkbox"
                   checked={physicalCountConfirmed}
                   onChange={(e) => setPhysicalCountConfirmed(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 accent-[#C9687A]"
+                  className="h-4 w-4 shrink-0 accent-[#C9687A]"
                 />
                 <span>
-                  I have physically counted all{" "}
-                  <strong>{issueTarget.totalChipCount} chips</strong> ({issueTarget.totalChipValueInr.toLocaleString("en-IN")}) by
-                  denomination and confirmed payment is{" "}
-                  <strong>Payment Verified</strong>.
+                  Counted <strong>{issueSelectedCount} {issueSelectedCount === 1 ? "coin" : "coins"}</strong> ({issueSelectedTokens.toLocaleString("en-IN")} chips for{" "}
+                  <strong>{issueTarget.requestedAmountInr.toLocaleString("en-IN")} cash</strong>) — payment verified.
                 </span>
               </label>
 
@@ -826,30 +1009,73 @@ export function CashierChipRequestsPanel({
                 value={issueNote}
                 onChange={(e) => setIssueNote(e.target.value)}
                 placeholder="Optional handover note..."
-                className="h-10 w-full rounded-xl border border-[#E5E7EB] px-3 text-xs outline-none focus:border-[#C9687A]"
+                className="h-9 w-full rounded-lg border border-[#E5E7EB] px-3 text-xs outline-none focus:border-[#C9687A]"
               />
+            </div>
 
-              <div className="flex justify-end gap-2 border-t border-[#E5E7EB] pt-3">
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={issuing}
-                  onClick={() => setIssueTarget(null)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  isLoading={issuing}
-                  disabled={!physicalCountConfirmed || issueStockShortage || issuing}
-                  leftIcon={<HandCoins className="h-4 w-4" />}
-                >
-                  Confirm &amp; Issue Chips
-                </Button>
-              </div>
+            {/* Always-Visible Sticky Footer */}
+            <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={issuing}
+                onClick={() => setIssueTarget(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                isLoading={issuing}
+                disabled={!physicalCountConfirmed || !issueExactMatch || issueStockShortage || issuing}
+                leftIcon={<HandCoins className="h-4 w-4" />}
+              >
+                Confirm &amp; Issue Chips
+              </Button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* UPI Proof Image Lightbox */}
+      {proofPreview && (
+        <div
+          className="fixed inset-0 z-[85] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="UPI payment proof preview"
+        >
+          <div
+            className="fixed inset-0 bg-[#111827]/70 backdrop-blur-[2px]"
+            onClick={() => setProofPreview(null)}
+            aria-hidden="true"
+          />
+          <div className="relative z-10 w-full max-w-2xl overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-[#111827]">
+                  UPI Payment Proof · {proofPreview.requestCode}
+                </h3>
+                {proofPreview.fileName && (
+                  <p className="text-[11px] text-[#6B7280]">{proofPreview.fileName}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setProofPreview(null)}
+                className="cursor-pointer rounded-lg p-1.5 text-[#6B7280] hover:bg-[#FDF2F4]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <img
+              src={proofPreview.url}
+              alt={`UPI proof for ${proofPreview.requestCode}`}
+              className="max-h-[75vh] w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] object-contain"
+            />
+          </div>
         </div>
       )}
     </Card>

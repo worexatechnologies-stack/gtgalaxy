@@ -10,6 +10,7 @@ import type { Response } from "express";
 import { Prisma } from "@prisma/client";
 import { playingSeconds } from "./attendance";
 import { OFFICIAL_CHIP_DENOMINATIONS } from "./chip-vault.controller";
+import { chipsToCash, computePnl } from "./chip-ratio";
 import { PrismaService } from "./prisma.service";
 import { Roles, RolesGuard, SessionGuard } from "./security";
 import { buildXlsxWorkbook, type ExcelSheet } from "./xlsx-builder";
@@ -286,15 +287,15 @@ export class SuperAdminSheetController {
         for (const r of pReqs) {
           if (r.status === "PAYMENT_VERIFIED") {
             verifiedRounds += 1;
-            if (r.paymentMethod === "CASH") cashPaid += r.totalChipValueInr;
-            else if (r.paymentMethod === "BALANCE") balancePaid += r.totalChipValueInr;
-            else upiPaid += r.totalChipValueInr;
+            if (r.paymentMethod === "CASH") cashPaid += r.requestedAmountInr;
+            else if (r.paymentMethod === "BALANCE") balancePaid += r.requestedAmountInr;
+            else upiPaid += r.requestedAmountInr;
           } else if (r.status === "PENDING") {
             pendingCount += 1;
-            pendingPaid += r.totalChipValueInr;
+            pendingPaid += r.requestedAmountInr;
           } else if (r.status === "CANCELLED") {
             withdrawnCount += 1;
-            withdrawnAmount += r.totalChipValueInr;
+            withdrawnAmount += r.requestedAmountInr;
           }
         }
 
@@ -317,20 +318,25 @@ export class SuperAdminSheetController {
           }
         }
 
-        let leftoverReturnedValue = 0;
+        let leftoverReturnedChips = 0;
         let keptBalanceValue = 0;
         let cashPayoutValue = 0;
+        let hasClosedReturn = false;
         for (const ret of pReturns) {
           if (ret.status === "CLOSED") {
-            const val = ret.countedTotalInr ?? ret.dealerTotalInr;
-            leftoverReturnedValue += val;
+            hasClosedReturn = true;
+            const chipVal = ret.countedTotalInr ?? ret.dealerTotalInr;
+            leftoverReturnedChips += chipVal;
             if (ret.settlementChoice === "KEEP_BALANCE" || !ret.settlementChoice) {
-              keptBalanceValue += val;
+              keptBalanceValue += chipsToCash(chipVal);
             } else if (ret.settlementChoice === "CASH_PAYOUT" && ret.payoutCompletedAt) {
               cashPayoutValue += ret.eligibleAmountInr ?? 0;
             }
           }
         }
+        const totalInvested = cashPaid + upiPaid + balancePaid;
+        const pnl = computePnl(totalInvested, leftoverReturnedChips, hasClosedReturn);
+        const leftoverReturnedValue = pnl.returnedCashInr;
 
         const currentBalance = balanceMap.get(p.id)?.balanceInr ?? 0;
         const totalBonus = pBonuses.reduce((sum, b) => sum + b.amountInr, 0);
@@ -378,6 +384,9 @@ export class SuperAdminSheetController {
           coins5000: totalDenomQty[5000],
           coins25000: totalDenomQty[25000],
           leftoverReturnedValue,
+          leftoverReturnedChips,
+          netPnlCash: pnl.netPnlCashInr,
+          pnlStatus: pnl.pnlStatus,
           keptBalanceValue,
           cashPayoutValue,
           currentBalance,
@@ -425,7 +434,8 @@ export class SuperAdminSheetController {
           status: r.status,
           paymentMethod: r.paymentMethod,
           paymentReference: r.paymentReference ?? "",
-          totalAmount: r.totalChipValueInr,
+          totalAmount: r.requestedAmountInr,
+          chipPoints: r.totalChipValueInr,
           totalChipCount: r.totalChipCount,
           coins50: dm[50],
           coins100: dm[100],
@@ -481,8 +491,10 @@ export class SuperAdminSheetController {
           settlementChoice: ret.settlementChoice ?? "",
           submittedCoins: ret.dealerTotalCount,
           submittedValue: ret.dealerTotalInr,
+          submittedCashValue: chipsToCash(ret.dealerTotalInr),
           countedCoins: ret.countedTotalCount ?? 0,
           countedValue: ret.countedTotalInr ?? 0,
+          countedCashValue: chipsToCash(ret.countedTotalInr ?? 0),
           discrepancy: ret.discrepancyInr ?? 0,
           issuedTotal: ret.issuedTotalInr,
           expectedReturn: ret.expectedReturnInr,
@@ -528,12 +540,14 @@ export class SuperAdminSheetController {
         const playSec = playingSeconds(b.seatInAt, b.checkedOutAt, b.breaks, now);
         const verifiedPaid = sReqs
           .filter((r) => r.status === "PAYMENT_VERIFIED")
-          .reduce((sum, r) => sum + r.totalChipValueInr, 0);
+          .reduce((sum, r) => sum + r.requestedAmountInr, 0);
         const chipsIssued = sIssues.reduce((sum, i) => sum + i.totalChipValueInr, 0);
-        const returnedVal = sReturns.reduce(
+        const returnedChips = sReturns.reduce(
           (sum, r) => sum + (r.countedTotalInr ?? r.dealerTotalInr),
           0
         );
+        const sPnl = computePnl(verifiedPaid, returnedChips, sReturns.length > 0);
+        const returnedVal = sPnl.returnedCashInr;
         return {
           id: b.id,
           bookingCode: bookingCodeOf(b.id),
@@ -561,6 +575,8 @@ export class SuperAdminSheetController {
           verifiedPaid,
           chipsIssued,
           leftoverReturned: returnedVal,
+          netPnlCash: sPnl.netPnlCashInr,
+          pnlStatus: sPnl.pnlStatus,
           foodOrdersCount: sOrders.length,
         };
       })
@@ -625,6 +641,12 @@ export class SuperAdminSheetController {
       totalChipsIssuedValue: playerSummaryRows.reduce((s, r) => s + r.totalChipsIssuedValue, 0),
       totalChipsIssuedQty: playerSummaryRows.reduce((s, r) => s + r.totalChipsIssuedQty, 0),
       totalLeftoverReturned: playerSummaryRows.reduce((s, r) => s + r.leftoverReturnedValue, 0),
+      totalProfit: playerSummaryRows
+        .filter((r) => r.pnlStatus === "PROFIT")
+        .reduce((s, r) => s + r.netPnlCash, 0),
+      totalLoss: playerSummaryRows
+        .filter((r) => r.pnlStatus === "LOSS")
+        .reduce((s, r) => s + Math.abs(r.netPnlCash), 0),
       totalCurrentBalance: playerSummaryRows.reduce((s, r) => s + r.currentBalance, 0),
       totalBonus: playerSummaryRows.reduce((s, r) => s + r.totalBonus, 0),
       totalFoodValue: playerSummaryRows.reduce((s, r) => s + r.foodTotal, 0),
@@ -701,7 +723,9 @@ export class SuperAdminSheetController {
         { header: "1,000 Coins", width: 12, numeric: true },
         { header: "5,000 Coins", width: 12, numeric: true },
         { header: "25,000 Coins", width: 13, numeric: true },
-        { header: "Leftover Returned", width: 16, numeric: true },
+        { header: "Off Loading (Cash)", width: 20, numeric: true },
+        { header: "Profit / Loss (Cash)", width: 18, numeric: true },
+        { header: "P&L Status", width: 12 },
         { header: "Kept in Balance", width: 15, numeric: true },
         { header: "Cash Payout", width: 14, numeric: true },
         { header: "Club Balance", width: 14, numeric: true },
@@ -744,6 +768,8 @@ export class SuperAdminSheetController {
         p.coins5000,
         p.coins25000,
         p.leftoverReturnedValue,
+        p.netPnlCash,
+        p.pnlStatus,
         p.keptBalanceValue,
         p.cashPayoutValue,
         p.currentBalance,
@@ -755,7 +781,7 @@ export class SuperAdminSheetController {
         p.lastSeatInLabel,
         p.lastCheckOutLabel,
       ]),
-      autoSumCols: [8, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35],
+      autoSumCols: [8, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 32, 33, 34, 35, 36, 37],
     };
 
     const buyInSheet: ExcelSheet = {
@@ -774,8 +800,9 @@ export class SuperAdminSheetController {
         { header: "Status", width: 18 },
         { header: "Method", width: 9 },
         { header: "Payment Ref", width: 18 },
-        { header: "Amount", width: 13, numeric: true },
-        { header: "Total Chips", width: 11, numeric: true },
+        { header: "Cash Invested", width: 14, numeric: true },
+        { header: "Chip Points", width: 12, numeric: true },
+        { header: "Total Coins", width: 11, numeric: true },
         { header: "50 Qty", width: 9, numeric: true },
         { header: "100 Qty", width: 9, numeric: true },
         { header: "500 Qty", width: 9, numeric: true },
@@ -810,6 +837,7 @@ export class SuperAdminSheetController {
         r.paymentMethod,
         r.paymentReference,
         r.totalAmount,
+        r.chipPoints,
         r.totalChipCount,
         r.coins50,
         r.coins100,
@@ -830,11 +858,11 @@ export class SuperAdminSheetController {
         r.cancelledByName,
         r.cancelledAtLabel,
       ]),
-      autoSumCols: [13, 14, 15, 16, 17, 18, 19, 20],
+      autoSumCols: [13, 14, 15, 16, 17, 18, 19, 20, 21],
     };
 
     const returnSheet: ExcelSheet = {
-      name: "Leftover Returns",
+      name: "Off Loading",
       columns: [
         { header: "Return ID", width: 17 },
         { header: "Booking ID", width: 12 },
@@ -845,13 +873,15 @@ export class SuperAdminSheetController {
         { header: "Seat(s)", width: 14 },
         { header: "Status", width: 17 },
         { header: "Preference", width: 15 },
-        { header: "Submitted Qty", width: 13, numeric: true },
-        { header: "Submitted Value", width: 15, numeric: true },
-        { header: "Counted Qty", width: 12, numeric: true },
-        { header: "Counted Value", width: 14, numeric: true },
-        { header: "Discrepancy", width: 13, numeric: true },
-        { header: "Issued Total", width: 13, numeric: true },
-        { header: "Expected Return", width: 15, numeric: true },
+        { header: "Submitted Coins", width: 14, numeric: true },
+        { header: "Submitted Chips", width: 14, numeric: true },
+        { header: "Submitted Cash (x100)", width: 19, numeric: true },
+        { header: "Counted Coins", width: 13, numeric: true },
+        { header: "Counted Chips", width: 13, numeric: true },
+        { header: "Counted Cash (x100)", width: 18, numeric: true },
+        { header: "Discrepancy (Chips)", width: 17, numeric: true },
+        { header: "Issued Chips", width: 13, numeric: true },
+        { header: "Expected Return (Chips)", width: 20, numeric: true },
         { header: "Submitted By", width: 18 },
         { header: "Submitted At (IST)", width: 22 },
         { header: "Reconciled By", width: 18 },
@@ -871,8 +901,10 @@ export class SuperAdminSheetController {
         r.settlementChoice,
         r.submittedCoins,
         r.submittedValue,
+        r.submittedCashValue,
         r.countedCoins,
         r.countedValue,
+        r.countedCashValue,
         r.discrepancy,
         r.issuedTotal,
         r.expectedReturn,
@@ -883,7 +915,7 @@ export class SuperAdminSheetController {
         r.payoutRef,
         r.note,
       ]),
-      autoSumCols: [9, 10, 11, 12, 13, 14, 15],
+      autoSumCols: [9, 10, 11, 12, 13, 14, 15, 16, 17],
     };
 
     const sessionSheet: ExcelSheet = {
@@ -905,9 +937,11 @@ export class SuperAdminSheetController {
         { header: "Play Time", width: 12 },
         { header: "Play Minutes", width: 12, numeric: true },
         { header: "Rounds", width: 9, numeric: true },
-        { header: "Verified Paid", width: 14, numeric: true },
-        { header: "Chips Issued", width: 14, numeric: true },
-        { header: "Leftover Returned", width: 16, numeric: true },
+        { header: "Verified Paid (Cash)", width: 18, numeric: true },
+        { header: "Chips Issued (Pts)", width: 17, numeric: true },
+        { header: "Off Loading (Cash)", width: 20, numeric: true },
+        { header: "Profit / Loss (Cash)", width: 18, numeric: true },
+        { header: "P&L Status", width: 12 },
         { header: "Food Orders", width: 12, numeric: true },
       ],
       rows: data.sessions.map((s) => [
@@ -930,9 +964,11 @@ export class SuperAdminSheetController {
         s.verifiedPaid,
         s.chipsIssued,
         s.leftoverReturned,
+        s.netPnlCash,
+        s.pnlStatus,
         s.foodOrdersCount,
       ]),
-      autoSumCols: [14, 15, 16, 17, 18, 19],
+      autoSumCols: [14, 15, 16, 17, 18, 19, 21],
     };
 
     const ledgerSheet: ExcelSheet = {

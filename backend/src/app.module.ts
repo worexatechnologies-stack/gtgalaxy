@@ -20,8 +20,11 @@ import { ChipCustodyController } from "./chip-custody.controller";
 import { CashierRecordsController, PlayerFullHistoryController } from "./cashier-records.controller";
 import { SuperAdminSheetController } from "./superadmin-sheet.controller";
 import { DealerRoundsController } from "./dealer-rounds.controller";
+import { FinancialAccountingController } from "./financial-accounting.controller";
+import { FinancialAccountingService } from "./financial-accounting.service";
 import { BouncerController } from "./bouncer.controller";
 import { NotificationsController } from "./notifications.controller";
+import { SidebarBadgesController } from "./sidebar-badges.controller";
 import { NotificationsService } from "./notifications.service";
 import { RolesGuard, SessionGuard } from "./security";
 import { RealtimeService } from "./realtime.service";
@@ -38,7 +41,7 @@ function sessionSecret() {
 
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true, envFilePath: [".env"] }), JwtModule.register({ global: true, secret: sessionSecret(), signOptions: { algorithm: "HS256" } })],
-  controllers: [AuthController, MemberController, AdminController, TablesController, OrdersController, HealthController, PublicController, ReceptionController, BookingsController, AttendanceController, TokensController, ChipVaultController, ChipRequestsController, ChipCustodyController, CashierRecordsController, PlayerFullHistoryController, SuperAdminSheetController, DealerRoundsController, BouncerController, NotificationsController],
-  providers: [PrismaService, AuthService, SessionGuard, RolesGuard, RealtimeService, CacheService, QueueService, SeatHoldService, NotificationsService],
+  controllers: [AuthController, MemberController, AdminController, TablesController, OrdersController, HealthController, PublicController, ReceptionController, BookingsController, AttendanceController, TokensController, ChipVaultController, ChipRequestsController, ChipCustodyController, CashierRecordsController, PlayerFullHistoryController, SuperAdminSheetController, DealerRoundsController, FinancialAccountingController, BouncerController, NotificationsController, SidebarBadgesController],
+  providers: [PrismaService, AuthService, SessionGuard, RolesGuard, RealtimeService, CacheService, QueueService, SeatHoldService, NotificationsService, FinancialAccountingService],
 })
 export class AppModule {}

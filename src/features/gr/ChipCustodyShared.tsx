@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { PokerChipIcon } from "@/features/tokens/ChipTokenVisual";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
-import { denomToTone, type ChipRequestDenominationItem } from "./chipRequestTypes";
+import { denomToTone, type ChipRequestDenominationItem, type PnlStatus } from "./chipRequestTypes";
 
 export interface CustodyInventoryRow {
   denomination: number;
@@ -46,6 +46,7 @@ export interface CustodyIssueRow {
   seatLabels: string[];
   items: ChipRequestDenominationItem[];
   compactBreakdown?: string;
+  investedCashInr?: number;
   totalChipValueInr: number;
   totalChipCount: number;
   issuedByName: string;
@@ -59,6 +60,8 @@ export interface CustodyIssueRow {
   dealerReceivedItems: ChipRequestDenominationItem[] | null;
   dealerConfirmNote: string | null;
   dealerReceiptMismatch: boolean;
+  bookingSeatInAt?: string | null;
+  bookingPlannedMinutes?: number | null;
   createdAt: string;
 }
 
@@ -79,6 +82,7 @@ export interface CustodyReturnRow {
   dealerItems: ChipRequestDenominationItem[];
   compactBreakdown?: string;
   dealerTotalInr: number;
+  dealerCashInr?: number;
   dealerTotalCount: number;
   dealerNote: string | null;
   settlementChoice?: "KEEP_BALANCE" | "CASH_PAYOUT" | null;
@@ -86,11 +90,14 @@ export interface CustodyReturnRow {
   payoutCompletedByName?: string | null;
   payoutReference?: string | null;
   issuedTotalInr: number;
+  investedCashInr?: number;
   transferredInInr: number;
   transferredOutInr: number;
   expectedReturnInr: number;
   countedItems: ChipRequestDenominationItem[] | null;
   countedTotalInr: number | null;
+  countedCashInr?: number | null;
+  cashEquivalentInr?: number;
   countedTotalCount: number | null;
   discrepancyInr: number | null;
   hasDenomMismatch: boolean;
@@ -143,6 +150,7 @@ export interface CustodyActiveSession {
   pendingRequestInr: number;
   awaitingIssueCount: number;
   awaitingIssueInr: number;
+  investedCashInr?: number;
   issuedTotalInr: number;
   confirmedReceivedInr: number;
   pendingReceiptCount: number;
@@ -150,9 +158,14 @@ export interface CustodyActiveSession {
   transferredInInr: number;
   transferredOutInr: number;
   priorReturnedInr: number;
+  priorReturnedCashInr?: number;
   pendingReturnCount: number;
   pendingReturnInr?: number;
   expectedRemainingInr: number;
+  expectedRemainingCashInr?: number;
+  netPnlCashInr?: number;
+  netPnlChips?: number;
+  pnlStatus?: PnlStatus;
   issuedByDenom: Record<string, number>;
   remainingByDenom?: Record<string, number>;
 }
@@ -160,10 +173,13 @@ export interface CustodyActiveSession {
 export interface CustodySummary {
   totalIssuedCount: number;
   totalIssuedValueInr: number;
+  totalIssuedCashInr?: number;
   pendingRequestCount: number;
   pendingRequestValueInr: number;
+  pendingRequestCashInr?: number;
   awaitingIssueCount: number;
   awaitingIssueValueInr: number;
+  awaitingIssueCashInr?: number;
   pendingGrHandovers?: number;
   pendingGrHandoverValueInr?: number;
   grHandedCount?: number;
@@ -175,6 +191,7 @@ export interface CustodySummary {
   discrepancyHolds: number;
   closedReturns: number;
   closedReturnValueInr: number;
+  closedReturnCashInr?: number;
 }
 
 export const EMPTY_CUSTODY_SUMMARY: CustodySummary = {
@@ -310,30 +327,39 @@ export function useCustodyData() {
     legalApprovalNote: string | null;
   }>({ cashRedemptionEnabled: false, refundsEnabled: false, legalApprovalNote: null });
   const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
 
   const load = React.useCallback(async () => {
-    const res = await fetch("/api/chip-custody", { cache: "no-store" });
-    if (!res.ok) return;
-    const data = (await res.json()) as {
-      summary?: CustodySummary;
-      inventory?: CustodyInventoryRow[];
-      awaitingIssueRequests?: AwaitingIssueRequestRow[];
-      issues?: CustodyIssueRow[];
-      returns?: CustodyReturnRow[];
-      activeSessions?: CustodyActiveSession[];
-      compliance?: {
-        cashRedemptionEnabled: boolean;
-        refundsEnabled: boolean;
-        legalApprovalNote: string | null;
+    try {
+      const res = await fetch("/api/chip-custody", { cache: "no-store" });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { message?: string };
+        throw new Error(body.message || `Failed to load chip custody (${res.status}).`);
+      }
+      const data = (await res.json()) as {
+        summary?: CustodySummary;
+        inventory?: CustodyInventoryRow[];
+        awaitingIssueRequests?: AwaitingIssueRequestRow[];
+        issues?: CustodyIssueRow[];
+        returns?: CustodyReturnRow[];
+        activeSessions?: CustodyActiveSession[];
+        compliance?: {
+          cashRedemptionEnabled: boolean;
+          refundsEnabled: boolean;
+          legalApprovalNote: string | null;
+        };
       };
-    };
-    if (data.summary) setSummary(data.summary);
-    setInventory(data.inventory ?? []);
-    setAwaitingIssueRequests(data.awaitingIssueRequests ?? []);
-    setIssues(data.issues ?? []);
-    setReturns(data.returns ?? []);
-    setActiveSessions(data.activeSessions ?? []);
-    if (data.compliance) setCompliance(data.compliance);
+      if (data.summary) setSummary(data.summary);
+      setInventory(data.inventory ?? []);
+      setAwaitingIssueRequests(data.awaitingIssueRequests ?? []);
+      setIssues(data.issues ?? []);
+      setReturns(data.returns ?? []);
+      setActiveSessions(data.activeSessions ?? []);
+      if (data.compliance) setCompliance(data.compliance);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load chip custody.");
+    }
   }, []);
 
   React.useEffect(() => {
@@ -361,6 +387,7 @@ export function useCustodyData() {
     activeSessions,
     compliance,
     loading,
+    error,
     reload: load,
   };
 }

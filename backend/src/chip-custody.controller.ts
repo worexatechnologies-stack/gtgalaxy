@@ -3,6 +3,7 @@ import {
   Body,
   ConflictException,
   Controller,
+  ForbiddenException,
   Get,
   NotFoundException,
   Param,
@@ -17,8 +18,13 @@ import {
 } from "@prisma/client";
 import { randomBytes } from "node:crypto";
 import { OFFICIAL_CHIP_DENOMINATIONS } from "./chip-vault.controller";
+import { resolveActiveDealerForTable } from "./active-dealer";
+import { formatCallTimeLabel, parseCallTimeInput } from "./call-time";
+import { nextChipIssueCode, nextChipReturnCode } from "./short-code";
+import { chipsToCash, computePnl } from "./chip-ratio";
 import { CacheService } from "./cache.service";
 import { NotificationsService } from "./notifications.service";
+import { FinancialAccountingService } from "./financial-accounting.service";
 import { PrismaService } from "./prisma.service";
 import { RealtimeService } from "./realtime.service";
 import { AuthRequest, Roles, RolesGuard, SessionGuard } from "./security";
@@ -162,7 +168,8 @@ export class ChipCustodyController {
     private readonly prisma: PrismaService,
     private readonly cache: CacheService,
     private readonly realtime: RealtimeService,
-    private readonly notifications: NotificationsService
+    private readonly notifications: NotificationsService,
+    private readonly accounting: FinancialAccountingService
   ) {}
 
   @Get()
@@ -172,10 +179,14 @@ export class ChipCustodyController {
       await Promise.all([
         this.prisma.chipIssue.findMany({
           include: {
+            seatBooking: {
+              select: { seatInAt: true, plannedMinutes: true },
+            },
             chipRequest: {
               select: {
                 requestCode: true,
                 roundNumber: true,
+                requestedAmountInr: true,
                 paymentMethod: true,
                 paymentReference: true,
                 requestedByName: true,
@@ -248,6 +259,7 @@ export class ChipCustodyController {
                 grHandedAt: true,
                 dealerConfirmedAt: true,
                 dealerReceivedItems: true,
+                chipRequest: { select: { requestedAmountInr: true } },
               },
             },
             chipReturns: {
@@ -308,13 +320,23 @@ export class ChipCustodyController {
     const pendingRequestsOnly = openRequests.filter((r) => r.status === "PENDING");
     const verifiedAwaitingIssue = openRequests.filter((r) => r.status === "PAYMENT_VERIFIED");
 
+    const totalIssuedChips = issues.reduce((s, r) => s + r.totalChipValueInr, 0);
+    const closedReturnChips = returns
+      .filter((r) => r.status === "CLOSED")
+      .reduce((s, r) => s + (r.countedTotalInr ?? 0), 0);
     const summary = {
       totalIssuedCount: issues.length,
-      totalIssuedValueInr: issues.reduce((s, r) => s + r.totalChipValueInr, 0),
+      totalIssuedValueInr: totalIssuedChips,
+      totalIssuedCashInr: issues.reduce(
+        (s, r) => s + (r.chipRequest.requestedAmountInr ?? chipsToCash(r.totalChipValueInr)),
+        0
+      ),
       pendingRequestCount: pendingRequestsOnly.length,
       pendingRequestValueInr: pendingRequestsOnly.reduce((s, r) => s + r.totalChipValueInr, 0),
+      pendingRequestCashInr: pendingRequestsOnly.reduce((s, r) => s + r.requestedAmountInr, 0),
       awaitingIssueCount: verifiedAwaitingIssue.length,
       awaitingIssueValueInr: verifiedAwaitingIssue.reduce((s, r) => s + r.totalChipValueInr, 0),
+      awaitingIssueCashInr: verifiedAwaitingIssue.reduce((s, r) => s + r.requestedAmountInr, 0),
       pendingGrHandovers: issues.filter((r) => !r.grHandedAt).length,
       pendingGrHandoverValueInr: issues
         .filter((r) => !r.grHandedAt)
@@ -329,9 +351,8 @@ export class ChipCustodyController {
       pendingReturns: returns.filter((r) => r.status === "PENDING_COUNT").length,
       discrepancyHolds: returns.filter((r) => r.status === "DISCREPANCY_HOLD").length,
       closedReturns: returns.filter((r) => r.status === "CLOSED").length,
-      closedReturnValueInr: returns
-        .filter((r) => r.status === "CLOSED")
-        .reduce((s, r) => s + (r.countedTotalInr ?? 0), 0),
+      closedReturnValueInr: closedReturnChips,
+      closedReturnCashInr: chipsToCash(closedReturnChips),
     };
 
     return {
@@ -364,6 +385,7 @@ export class ChipCustodyController {
           status: r.status,
           items,
           compactBreakdown: compactItems(items),
+          investedCashInr: r.requestedAmountInr,
           totalChipValueInr: r.totalChipValueInr,
           totalChipCount: r.totalChipCount,
           createdAt: r.createdAt.toISOString(),
@@ -410,6 +432,7 @@ export class ChipCustodyController {
           seatLabels: row.seatLabels,
           items,
           compactBreakdown: compactItems(items),
+          investedCashInr: row.chipRequest.requestedAmountInr,
           totalChipValueInr: row.totalChipValueInr,
           totalChipCount: row.totalChipCount,
           issuedByName: row.issuedByName,
@@ -425,6 +448,8 @@ export class ChipCustodyController {
             : null,
           dealerConfirmNote: row.dealerConfirmNote,
           dealerReceiptMismatch: row.dealerReceiptMismatch,
+          bookingSeatInAt: row.seatBooking?.seatInAt?.toISOString() ?? null,
+          bookingPlannedMinutes: row.seatBooking?.plannedMinutes ?? null,
           createdAt: row.createdAt.toISOString(),
         };
       }),
@@ -448,6 +473,7 @@ export class ChipCustodyController {
           dealerItems,
           compactBreakdown: compactItems(dealerItems),
           dealerTotalInr: row.dealerTotalInr,
+          dealerCashInr: chipsToCash(row.dealerTotalInr),
           dealerTotalCount: row.dealerTotalCount,
           dealerNote: row.dealerNote,
           settlementChoice: row.settlementChoice,
@@ -455,11 +481,15 @@ export class ChipCustodyController {
           payoutCompletedByName: row.payoutCompletedByName,
           payoutReference: row.payoutReference,
           issuedTotalInr: row.issuedTotalInr,
+          investedCashInr: chipsToCash(row.issuedTotalInr),
           transferredInInr: row.transferredInInr,
           transferredOutInr: row.transferredOutInr,
           expectedReturnInr: row.expectedReturnInr,
           countedItems: row.countedItems ? serializeItems(row.countedItems) : null,
           countedTotalInr: row.countedTotalInr,
+          countedCashInr:
+            row.countedTotalInr !== null ? chipsToCash(row.countedTotalInr) : null,
+          cashEquivalentInr: chipsToCash(row.countedTotalInr ?? row.dealerTotalInr),
           countedTotalCount: row.countedTotalCount,
           discrepancyInr: row.discrepancyInr,
           hasDenomMismatch: row.hasDenomMismatch,
@@ -478,11 +508,13 @@ export class ChipCustodyController {
       activeSessions: activeBookings.map((b) => {
         const denomTotals = new Map<number, number>();
         let issuedTotalInr = 0;
+        let investedCashInr = 0;
         let confirmedReceivedInr = 0;
         let pendingReceiptCount = 0;
         let pendingReceiptInr = 0;
         for (const iss of b.chipIssues) {
           issuedTotalInr += iss.totalChipValueInr;
+          investedCashInr += iss.chipRequest.requestedAmountInr;
           if (iss.grHandedAt) {
             confirmedReceivedInr += iss.totalChipValueInr;
           } else {
@@ -569,6 +601,8 @@ export class ChipCustodyController {
             }
           }
         }
+        const hasClosedReturn = b.chipReturns.some((r) => r.status === "CLOSED");
+        const pnl = computePnl(investedCashInr, priorReturnedInr, hasClosedReturn);
         return {
           seatBookingId: b.id,
           playerId: b.user.id,
@@ -588,6 +622,7 @@ export class ChipCustodyController {
           pendingRequestInr: openReq.pendingInr,
           awaitingIssueCount: openReq.verifiedCount,
           awaitingIssueInr: openReq.verifiedInr,
+          investedCashInr: pnl.investedCashInr,
           issuedTotalInr,
           confirmedReceivedInr,
           pendingReceiptCount,
@@ -595,9 +630,14 @@ export class ChipCustodyController {
           transferredInInr: 0,
           transferredOutInr: 0,
           priorReturnedInr,
+          priorReturnedCashInr: pnl.returnedCashInr,
           pendingReturnCount,
           pendingReturnInr,
           expectedRemainingInr,
+          expectedRemainingCashInr: chipsToCash(expectedRemainingInr),
+          netPnlCashInr: pnl.netPnlCashInr,
+          netPnlChips: pnl.netPnlChips,
+          pnlStatus: pnl.pnlStatus,
           issuedByDenom: Object.fromEntries(denomTotals),
           remainingByDenom: Object.fromEntries(remainingMap),
         };
@@ -609,7 +649,7 @@ export class ChipCustodyController {
   @Get("my")
   @Roles("PLAYER")
   async getMyPhysicalChips(@Req() request: AuthRequest) {
-    const [requests, issues, returns, balanceAcct, balanceTx, bonuses] =
+    const [requests, issues, returns, balanceAcct, balanceTx, bonuses, walletAcct, walletTx, withdrawals] =
       await Promise.all([
         this.prisma.chipRequest.findMany({
           where: { userId: request.user.id },
@@ -652,33 +692,54 @@ export class ChipCustodyController {
           orderBy: { createdAt: "desc" },
           take: 100,
         }),
+        this.prisma.playerWalletAccount.findUnique({
+          where: { userId: request.user.id },
+          select: { balanceInr: true, totalCreditedInr: true, updatedAt: true },
+        }),
+        this.prisma.playerWalletTransaction.findMany({
+          where: { userId: request.user.id },
+          orderBy: { createdAt: "desc" },
+          take: 150,
+        }),
+        this.prisma.withdrawalSettlement.findMany({
+          where: { userId: request.user.id },
+          orderBy: { createdAt: "desc" },
+          take: 100,
+        }),
       ]);
 
     const totalRequestedInr = requests
       .filter((r) => r.status !== "CANCELLED")
-      .reduce((s, r) => s + r.totalChipValueInr, 0);
+      .reduce((s, r) => s + r.requestedAmountInr, 0);
     const totalVerifiedInr = requests
       .filter((r) => r.status === "PAYMENT_VERIFIED")
-      .reduce((s, r) => s + r.totalChipValueInr, 0);
+      .reduce((s, r) => s + r.requestedAmountInr, 0);
     const totalCashBuyInInr = requests
       .filter((r) => r.status === "PAYMENT_VERIFIED" && r.paymentMethod === "CASH")
-      .reduce((s, r) => s + r.totalChipValueInr, 0);
+      .reduce((s, r) => s + r.requestedAmountInr, 0);
     const totalUpiBuyInInr = requests
       .filter((r) => r.status === "PAYMENT_VERIFIED" && r.paymentMethod === "UPI")
-      .reduce((s, r) => s + r.totalChipValueInr, 0);
+      .reduce((s, r) => s + r.requestedAmountInr, 0);
     const totalBalanceBuyInInr = requests
       .filter((r) => r.status === "PAYMENT_VERIFIED" && r.paymentMethod === "BALANCE")
-      .reduce((s, r) => s + r.totalChipValueInr, 0);
-    const totalIssuedInr = issues.reduce((s, i) => s + i.totalChipValueInr, 0);
-    const totalConfirmedInr = issues
-      .filter((i) => Boolean(i.grHandedAt))
-      .reduce((s, i) => s + i.totalChipValueInr, 0);
-    const totalReturnedInr = returns
-      .filter((r) => r.status === "CLOSED")
-      .reduce((s, r) => s + (r.countedTotalInr ?? 0), 0);
-    const totalCashPayoutInr = returns
-      .filter((r) => r.status === "CLOSED" && r.settlementChoice === "CASH_PAYOUT" && r.payoutCompletedAt)
+      .reduce((s, r) => s + r.requestedAmountInr, 0);
+    const totalIssuedChips = issues.reduce((s, i) => s + i.totalChipValueInr, 0);
+    const totalIssuedInr = chipsToCash(totalIssuedChips);
+    const totalConfirmedInr = chipsToCash(
+      issues
+        .filter((i) => Boolean(i.grHandedAt))
+        .reduce((s, i) => s + i.totalChipValueInr, 0)
+    );
+    const closedReturns = returns.filter((r) => r.status === "CLOSED");
+    const totalReturnedChips = closedReturns.reduce(
+      (s, r) => s + (r.countedTotalInr ?? 0),
+      0
+    );
+    const totalReturnedInr = chipsToCash(totalReturnedChips);
+    const totalCashPayoutInr = closedReturns
+      .filter((r) => r.settlementChoice === "CASH_PAYOUT" && r.payoutCompletedAt)
       .reduce((s, r) => s + (r.eligibleAmountInr ?? 0), 0);
+    const pnl = computePnl(totalIssuedInr, totalReturnedChips, closedReturns.length > 0);
     const totalBonusInr = bonuses.reduce((s, b) => s + b.amountInr, 0);
     const withdrawalsCount = requests.filter((r) => r.status === "CANCELLED").length;
 
@@ -741,8 +802,8 @@ export class ChipCustodyController {
         seatLabels: r.seatLabels,
         paymentMethod: r.paymentMethod,
         paymentReference: r.paymentReference,
-        compactBreakdown: compact || null,
-        amountInr: r.totalChipValueInr,
+        compactBreakdown: compact ? `${r.totalChipValueInr.toLocaleString("en-IN")} chips (${compact})` : `${r.totalChipValueInr.toLocaleString("en-IN")} chips`,
+        amountInr: r.requestedAmountInr,
         direction:
           r.status === "CANCELLED" || r.status === "PAYMENT_REJECTED"
             ? "CANCELLED"
@@ -765,7 +826,7 @@ export class ChipCustodyController {
         eventType: tx.type,
         title:
           tx.type === "LEFTOVER_CREDIT"
-            ? "Wallet Credited · Leftover Coins"
+            ? "Wallet Credited · Off Loading"
             : isDebit
               ? "Balance Used · Chip Buy-In"
               : "Balance Refunded · Reversal",
@@ -802,21 +863,75 @@ export class ChipCustodyController {
         eventType: ret.settlementChoice ?? "LEFTOVER_RETURN",
         title:
           ret.settlementChoice === "CASH_PAYOUT"
-            ? "Leftover Coins · Cash Payout"
-            : "Leftover Coins · Kept in Balance",
+            ? "Off Loading · Cash Payout"
+            : "Off Loading · Kept in Balance",
         referenceCode: ret.returnCode,
         tableLabel: ret.tableLabel,
         seatLabels: ret.seatLabels,
         paymentMethod: ret.settlementChoice === "CASH_PAYOUT" ? "CASH" : "BALANCE",
         paymentReference: ret.payoutReference ?? null,
-        compactBreakdown: compactItems(items) || null,
-        amountInr: ret.countedTotalInr ?? ret.dealerTotalInr,
+        compactBreakdown: compactItems(items)
+          ? `${(ret.countedTotalInr ?? ret.dealerTotalInr).toLocaleString("en-IN")} chips (${compactItems(items)})`
+          : `${(ret.countedTotalInr ?? ret.dealerTotalInr).toLocaleString("en-IN")} chips`,
+        amountInr: chipsToCash(ret.countedTotalInr ?? ret.dealerTotalInr),
         direction: ret.status === "CLOSED" ? "CREDIT" : "NEUTRAL",
         balanceAfterInr: null,
         status: ret.status,
         note: ret.discrepancyNote ?? ret.dealerNote ?? null,
         timestamp: (ret.payoutCompletedAt ?? ret.reconciledAt ?? ret.createdAt).toISOString(),
         timings,
+      });
+    }
+
+    for (const wt of walletTx) {
+      timeline.push({
+        id: `wlt-${wt.id}`,
+        category: "BALANCE",
+        eventType: wt.type,
+        title: wt.type === "WALLET_CREDIT" ? "Wallet Credited" : "Wallet Updated",
+        referenceCode: wt.txCode,
+        tableLabel: null,
+        seatLabels: [],
+        paymentMethod: "WALLET",
+        paymentReference: null,
+        compactBreakdown: null,
+        amountInr: wt.amountInr,
+        direction: "CREDIT",
+        balanceAfterInr: wt.balanceAfterInr,
+        status: "CREDITED",
+        note: wt.note,
+        timestamp: wt.createdAt.toISOString(),
+        timings: [{ label: "Credited", at: wt.createdAt.toISOString() }],
+      });
+    }
+
+    for (const wd of withdrawals) {
+      timeline.push({
+        id: `wd-${wd.id}`,
+        category: "RETURN",
+        eventType: wd.category,
+        title:
+          wd.category === "PROFIT_ONLY"
+            ? "Off Loading · Winning"
+            : wd.category === "FULL_BALANCE"
+              ? "Off Loading · Full"
+              : "Off Loading",
+        referenceCode: wd.settlementCode,
+        tableLabel: null,
+        seatLabels: [],
+        paymentMethod: wd.paymentMethod,
+        paymentReference: wd.paymentReference ?? null,
+        compactBreakdown: `${wd.tokenQty.toLocaleString("en-IN")} chips`,
+        amountInr: wd.amountInr,
+        direction: wd.status === "FAILED" || wd.status === "REJECTED" ? "CANCELLED" : "CREDIT",
+        balanceAfterInr: null,
+        status: wd.status,
+        note: wd.note ?? wd.failureReason ?? null,
+        timestamp: (wd.paidAt ?? wd.createdAt).toISOString(),
+        timings: [
+          { label: "Requested", at: wd.createdAt.toISOString() },
+          ...(wd.paidAt ? [{ label: "Settled", at: wd.paidAt.toISOString() }] : []),
+        ],
       });
     }
 
@@ -854,13 +969,21 @@ export class ChipCustodyController {
         totalUpiBuyInInr,
         totalBalanceBuyInInr,
         totalIssuedInr,
+        totalIssuedChips,
         totalConfirmedInr,
         totalReturnedInr,
+        totalReturnedChips,
         totalCashPayoutInr,
         expectedInPlayInr: Math.max(0, totalIssuedInr - totalReturnedInr),
-        balanceInr: balanceAcct?.balanceInr ?? 0,
-        totalBalanceCreditedInr: balanceAcct?.totalCreditedInr ?? 0,
-        balanceUpdatedAt: balanceAcct?.updatedAt?.toISOString() ?? null,
+        expectedInPlayChips: Math.max(0, totalIssuedChips - totalReturnedChips),
+        netPnlCashInr: pnl.netPnlCashInr,
+        netPnlChips: pnl.netPnlChips,
+        pnlStatus: pnl.pnlStatus,
+        balanceInr: (balanceAcct?.balanceInr ?? 0) + (walletAcct?.balanceInr ?? 0),
+        savedBalanceInr: balanceAcct?.balanceInr ?? 0,
+        walletBalanceInr: walletAcct?.balanceInr ?? 0,
+        totalBalanceCreditedInr: (balanceAcct?.totalCreditedInr ?? 0) + (walletAcct?.totalCreditedInr ?? 0),
+        balanceUpdatedAt: (walletAcct?.updatedAt ?? balanceAcct?.updatedAt)?.toISOString() ?? null,
         totalBonusInr,
         withdrawalsCount,
         pendingRequests: requests.filter((r) => r.status === "PENDING").length,
@@ -947,6 +1070,7 @@ export class ChipCustodyController {
     body: {
       chipRequestId?: string;
       physicalCountConfirmed?: boolean;
+      items?: Array<{ denomination?: number | string; quantity?: number | string }>;
       note?: string;
     }
   ) {
@@ -977,9 +1101,9 @@ export class ChipCustodyController {
     } | null = null;
 
     for (let attempt = 0; attempt < 5; attempt += 1) {
-      const issueCode = generateCode("CI");
       try {
         outcome = await this.prisma.$transaction(async (tx) => {
+          const issueCode = await nextChipIssueCode(tx);
           const lockedReq = await tx.$queryRaw<
             Array<{
               id: string;
@@ -995,8 +1119,9 @@ export class ChipCustodyController {
               status: string;
               paymentMethod: string;
               paymentReference: string | null;
+              requestedByName: string;
             }>
-          >`SELECT "id", "requestCode", "seatBookingId", "userId", "tableId", "tableLabel", "seatLabels", "items", "totalChipValueInr", "totalChipCount", "status", "paymentMethod", "paymentReference" FROM "ChipRequest" WHERE "id" = ${chipRequestId}::uuid FOR UPDATE`;
+          >`SELECT "id", "requestCode", "seatBookingId", "userId", "tableId", "tableLabel", "seatLabels", "items", "totalChipValueInr", "totalChipCount", "status", "paymentMethod", "paymentReference", "requestedByName" FROM "ChipRequest" WHERE "id" = ${chipRequestId}::uuid FOR UPDATE`;
 
           const chipReq = lockedReq[0];
           if (!chipReq) {
@@ -1028,9 +1153,35 @@ export class ChipCustodyController {
             );
           }
 
-          const items = serializeItems(chipReq.items);
+          // Only SUPER_ADMIN can override the GR-requested coin mix; CASHIER must issue exact GR denominations.
+          const grItems = serializeItems(chipReq.items);
+          const customSupplied = Array.isArray(body.items) && body.items.length > 0;
+          const items = customSupplied
+            ? parseCoinItems(body.items).items
+            : grItems;
           if (!items.length) {
             throw new BadRequestException("Chip request has no denomination breakdown.");
+          }
+          const mixSignature = (list: CustodyCoinItem[]) =>
+            [...list]
+              .filter((i) => i.quantity > 0)
+              .sort((a, b) => a.denomination - b.denomination)
+              .map((i) => `${i.denomination}x${i.quantity}`)
+              .join(",");
+          if (
+            request.user.role !== "SUPER_ADMIN" &&
+            mixSignature(items) !== mixSignature(grItems)
+          ) {
+            throw new ForbiddenException(
+              "Cashier cannot change the GR-requested coin mix. Ask GR or Super Admin for approval first."
+            );
+          }
+          const issuedTotalTokens = items.reduce((s, i) => s + i.subtotalInr, 0);
+          const issuedTotalCount = items.reduce((s, i) => s + i.quantity, 0);
+          if (issuedTotalTokens !== chipReq.totalChipValueInr) {
+            throw new BadRequestException(
+              `Selected physical denominations (${issuedTotalTokens.toLocaleString("en-IN")} tokens) must exactly equal GR requested tokens (${chipReq.totalChipValueInr.toLocaleString("en-IN")}). Over-allocation and under-allocation are blocked.`
+            );
           }
 
           // Lock all needed ChipInventory rows in ascending denomination order (prevents deadlocks & negative stock)
@@ -1048,10 +1199,13 @@ export class ChipCustodyController {
             }
           }
 
-          const player = await tx.user.findUnique({
-            where: { id: chipReq.userId },
-            select: { fullName: true, employeeId: true },
-          });
+          const [player, tableDealer] = await Promise.all([
+            tx.user.findUnique({
+              where: { id: chipReq.userId },
+              select: { fullName: true, employeeId: true },
+            }),
+            resolveActiveDealerForTable(tx, chipReq.tableId),
+          ]);
           const playerName = player?.fullName ?? "Club Member";
           const playerCode =
             player?.employeeId || `PK-${chipReq.userId.slice(0, 6).toUpperCase()}`;
@@ -1079,9 +1233,11 @@ export class ChipCustodyController {
                 actorRole: request.user.role,
                 playerUserId: chipReq.userId,
                 playerName,
+                dealerUserId: tableDealer?.dealerId ?? null,
+                dealerName: tableDealer?.dealerName ?? null,
                 tableId: chipReq.tableId,
                 tableLabel: chipReq.tableLabel,
-                note: `Issued ${issueCode} for ${chipReq.requestCode} (${chipReq.paymentMethod}${chipReq.paymentReference ? ` Ref: ${chipReq.paymentReference}` : ""})`,
+                note: `Issued ${issueCode} for ${chipReq.requestCode} (GR: ${chipReq.requestedByName}${tableDealer ? ` · Dealer: ${tableDealer.dealerName}` : ""} · ${chipReq.paymentMethod}${chipReq.paymentReference ? ` Ref: ${chipReq.paymentReference}` : ""})`,
               },
             });
           }
@@ -1096,8 +1252,8 @@ export class ChipCustodyController {
               tableLabel: chipReq.tableLabel,
               seatLabels: chipReq.seatLabels,
               items: items as unknown as Prisma.InputJsonValue,
-              totalChipValueInr: chipReq.totalChipValueInr,
-              totalChipCount: chipReq.totalChipCount,
+              totalChipValueInr: issuedTotalTokens,
+              totalChipCount: issuedTotalCount,
               physicalCountConfirmed: true,
               issuedById: request.user.id,
               issuedByName: cashierName,
@@ -1113,8 +1269,27 @@ export class ChipCustodyController {
               actorId: request.user.id,
               actorName: cashierName,
               action: "CHIP_ISSUED",
-              details: `${issueCode} (from ${chipReq.requestCode}) · ${playerName} (${playerCode}) · ${chipReq.totalChipValueInr.toLocaleString("en-IN")} (${summarizeItems(items)}) · Physical count confirmed · Vault updated`,
+              details: `${issueCode} (from ${chipReq.requestCode}) · ${playerName} (${playerCode}) · ${issuedTotalTokens.toLocaleString("en-IN")} (${summarizeItems(items)}) · Physical count confirmed · Vault updated`,
             },
+          });
+
+          await this.accounting.recordEntry(tx, {
+            idempotencyKey: `ci-issued-${issue.id}`,
+            playerId: chipReq.userId,
+            cashierId: request.user.id,
+            cashierName,
+            seatBookingId: chipReq.seatBookingId,
+            referenceType: "CHIP_ISSUE",
+            referenceId: issue.id,
+            referenceCode: issue.issueCode,
+            type: "CHIP_ISSUED",
+            amountInr: chipsToCash(issuedTotalTokens),
+            tokenQty: issuedTotalTokens,
+            denominationBreakdown: items,
+            paymentMethod: chipReq.paymentMethod,
+            paymentReference: chipReq.paymentReference,
+            status: "ISSUED",
+            note: `Issued ${issuedTotalTokens} tokens (${compactItems(items)}) for ${chipReq.requestCode}`,
           });
 
           return {
@@ -1173,12 +1348,23 @@ export class ChipCustodyController {
   async confirmGrHandover(
     @Param("id") id: string,
     @Req() request: AuthRequest,
-    @Body() body?: { note?: string }
+    @Body()
+    body?: {
+      note?: string;
+      callTimeMinutes?: number | string | null;
+      plannedMinutes?: number | string | null;
+      plannedHours?: number | string | null;
+    }
   ) {
     assertUuid(id, "issue ID");
     const grName = request.user.fullName || "Game Runner (GR)";
     const note =
       typeof body?.note === "string" ? body.note.trim().slice(0, 280) || null : null;
+    const parsedCallTime = parseCallTimeInput(body);
+    if (parsedCallTime.error) {
+      throw new BadRequestException(parsedCallTime.error);
+    }
+    const plannedMinutes = parsedCallTime.value;
     const now = new Date();
 
     const outcome = await this.prisma.$transaction(async (tx) => {
@@ -1203,6 +1389,20 @@ export class ChipCustodyController {
         );
       }
 
+      const booking = await tx.seatBooking.findUnique({
+        where: { id: iss.seatBookingId },
+        select: { id: true, seatInAt: true, plannedMinutes: true, user: { select: { fullName: true } } },
+      });
+      const startedTimerNow = Boolean(booking && !booking.seatInAt);
+      const nextPlannedMinutes =
+        plannedMinutes !== undefined ? plannedMinutes : (booking?.plannedMinutes ?? null);
+
+      if (startedTimerNow && (!nextPlannedMinutes || nextPlannedMinutes <= 0)) {
+        throw new BadRequestException(
+          "Set the player's Call Time (e.g. 10m, 1h–10h, or custom minutes) before starting the game and handing chips."
+        );
+      }
+
       await tx.chipIssue.update({
         where: { id: iss.id },
         data: {
@@ -1213,20 +1413,34 @@ export class ChipCustodyController {
         },
       });
 
-      const booking = await tx.seatBooking.findUnique({
-        where: { id: iss.seatBookingId },
-        select: { id: true, seatInAt: true, user: { select: { fullName: true } } },
-      });
-      const startedTimerNow = Boolean(booking && !booking.seatInAt);
-      if (booking && !booking.seatInAt) {
+      if (booking && (!booking.seatInAt || plannedMinutes !== undefined)) {
         await tx.seatBooking.update({
           where: { id: booking.id },
-          data: { seatInAt: now },
+          data: {
+            ...(!booking.seatInAt ? { seatInAt: now } : {}),
+            ...(plannedMinutes !== undefined ? { plannedMinutes: nextPlannedMinutes } : {}),
+          },
         });
       }
 
       const playerName = booking?.user.fullName ?? "Club Member";
       const items = serializeItems(iss.items);
+      const plannedLabel =
+        nextPlannedMinutes && nextPlannedMinutes > 0
+          ? ` · Call Time: ${formatCallTimeLabel(nextPlannedMinutes)}`
+          : "";
+
+      // If the player was paused (e.g., auto-paused at 0 chips), handing new re-buy chips resumes play!
+      const endedBreaks = await tx.attendanceBreak.updateMany({
+        where: { seatBookingId: iss.seatBookingId, endedAt: null },
+        data: {
+          endedAt: now,
+          endedById: request.user.id,
+          endedByName: `${grName} (Auto · Re-Buy)`,
+        },
+      });
+      const resumedFromBreak = endedBreaks.count > 0;
+
       await tx.checkInAuditLog.create({
         data: {
           tableRequestId: iss.seatBookingId,
@@ -1234,8 +1448,26 @@ export class ChipCustodyController {
           actorId: request.user.id,
           actorName: grName,
           action: startedTimerNow ? "SEAT_IN_TIMER_STARTED" : "CHIP_GR_HANDED_TO_MEMBER",
-          details: `${iss.issueCode} · ${playerName} at ${iss.tableLabel} · GR handed ${iss.totalChipValueInr.toLocaleString("en-IN")} (${compactItems(items)}) to member${startedTimerNow ? " · SEAT-IN & PLAY TIMER STARTED" : ""}${note ? ` · ${note}` : ""}`,
+          details: `${iss.issueCode} · ${playerName} at ${iss.tableLabel} · GR handed ${iss.totalChipValueInr.toLocaleString("en-IN")} (${compactItems(items)}) to member${startedTimerNow ? " · SEAT-IN & PLAY TIMER STARTED" : ""}${resumedFromBreak ? " · TIMER RESUMED FROM PAUSE (RE-BUY)" : ""}${plannedLabel}${note ? ` · ${note}` : ""}`,
         },
+      });
+
+      await this.accounting.recordEntry(tx, {
+        idempotencyKey: `ci-handed-${iss.id}`,
+        playerId: iss.userId,
+        grId: request.user.id,
+        grName,
+        seatBookingId: iss.seatBookingId,
+        referenceType: "CHIP_ISSUE",
+        referenceId: iss.id,
+        referenceCode: iss.issueCode,
+        type: "CHIP_HANDED_TO_PLAYER",
+        amountInr: chipsToCash(iss.totalChipValueInr),
+        tokenQty: iss.totalChipValueInr,
+        denominationBreakdown: items,
+        status: "COMPLETED",
+        note: `Handed to member${startedTimerNow ? " (Seat-In timer started)" : resumedFromBreak ? " (Timer resumed on re-buy)" : ""}${note ? ` · ${note}` : ""}`,
+        createdAt: now,
       });
 
       return {
@@ -1245,6 +1477,8 @@ export class ChipCustodyController {
         tableLabel: iss.tableLabel,
         totalChipValueInr: iss.totalChipValueInr,
         startedTimerNow,
+        resumedFromBreak,
+        plannedMinutes: nextPlannedMinutes,
       };
     });
 
@@ -1254,15 +1488,19 @@ export class ChipCustodyController {
         category: "TOKENS",
         type: "CHIP_GR_HANDED_TO_MEMBER",
         title: `Handed to Member · ${outcome.issueCode}`,
-        message: `${grName} handed ${outcome.totalChipValueInr.toLocaleString("en-IN")} to ${outcome.playerName} (${outcome.tableLabel})${outcome.startedTimerNow ? " · Play timer started." : "."}`,
+        message: `${grName} handed ${outcome.totalChipValueInr.toLocaleString("en-IN")} to ${outcome.playerName} (${outcome.tableLabel})${outcome.startedTimerNow ? " · Play timer started." : outcome.resumedFromBreak ? " · Timer resumed on re-buy." : "."}`,
         href: "/cashier/amount",
       },
       {
         recipientUserId: outcome.playerId,
         category: "TOKENS",
         type: "SEAT_IN_TIMER_STARTED",
-        title: outcome.startedTimerNow ? "Chips Received · Timer Started" : "Additional Chips Received",
-        message: `GR (${grName}) handed you ${outcome.totalChipValueInr.toLocaleString("en-IN")} chips at ${outcome.tableLabel}.${outcome.startedTimerNow ? " Your play timer is now live." : ""}`,
+        title: outcome.startedTimerNow
+          ? "Chips Received · Timer Started"
+          : outcome.resumedFromBreak
+            ? "Re-Buy Chips Received · Play Resumed"
+            : "Additional Chips Received",
+        message: `GR (${grName}) handed you ${outcome.totalChipValueInr.toLocaleString("en-IN")} chips at ${outcome.tableLabel}.${outcome.startedTimerNow ? " Your play timer is now live." : outcome.resumedFromBreak ? " Your play timer has resumed." : ""}`,
         href: "/member-dashboard",
       },
     ]);
@@ -1271,6 +1509,8 @@ export class ChipCustodyController {
     this.realtime.publish("chip-requests.updated");
     this.realtime.publish("checkin.updated");
     this.realtime.publish("attendance.updated");
+    this.realtime.publish("booking.updated");
+    this.realtime.publish("accounting.updated");
     this.realtime.publish("cashier.updated");
     this.realtime.publish("tokens.updated");
 
@@ -1279,6 +1519,7 @@ export class ChipCustodyController {
       issueCode: outcome.issueCode,
       grHandedAt: now.toISOString(),
       seatInStarted: outcome.startedTimerNow,
+      resumedFromBreak: outcome.resumedFromBreak,
     };
   }
 
@@ -1433,14 +1674,14 @@ export class ChipCustodyController {
   ) {
     const seatBookingId = (body.seatBookingId ?? "").trim();
     if (!seatBookingId) {
-      throw new BadRequestException("Select a player session to return leftover chips for.");
+      throw new BadRequestException("Select a player session for off loading.");
     }
     assertUuid(seatBookingId, "booking ID");
     const parsed = parseCoinItems(body.items);
     const choiceRaw = (body.settlementChoice ?? "").trim().toUpperCase();
     if (choiceRaw !== "KEEP_BALANCE" && choiceRaw !== "CASH_PAYOUT") {
       throw new BadRequestException(
-        "Choose what the player wants for leftover coins: KEEP_BALANCE or CASH_PAYOUT."
+        "Choose what the player wants for off loading: KEEP_BALANCE or CASH_PAYOUT."
       );
     }
     const settlementChoice = choiceRaw as ChipReturnSettlement;
@@ -1450,9 +1691,9 @@ export class ChipCustodyController {
 
     let created: { row: { id: string; returnCode: string; status: ChipReturnStatus; cashRedemptionAuthorized: boolean }; playerName: string } | null = null;
     for (let attempt = 0; attempt < 5; attempt += 1) {
-      const returnCode = generateCode("RET");
       try {
         created = await this.prisma.$transaction(async (tx) => {
+          const returnCode = await nextChipReturnCode(tx);
           const booking = await tx.seatBooking.findUnique({
             where: { id: seatBookingId },
             include: {
@@ -1490,15 +1731,15 @@ export class ChipCustodyController {
             issuedTotalInr - priorClosedReturnsInr - pendingReturnsInr
           );
 
-          // Prevent accidental over-return (e.g. clicking Fill Issued Coins after partial return).
-          // Allow legitimate poker winnings ONLY with a clear note (min 5 chars) for Cashier audit.
+          const returnCashInr = chipsToCash(parsed.totalInr);
+          const expectedCashInr = chipsToCash(expectedReturnInr);
+          // Prevent accidental over-return (e.g. clicking Fill Remaining twice).
+          // Allow legitimate poker PROFIT / winnings with a clear remark (min 5 chars) for Cashier audit.
           if (parsed.totalInr > expectedReturnInr && (!dealerNote || dealerNote.length < 5)) {
+            const extraChips = parsed.totalInr - expectedReturnInr;
             throw new ConflictException(
-              `Leftover total (${parsed.totalInr.toLocaleString("en-IN")}) exceeds expected remaining (${expectedReturnInr.toLocaleString("en-IN")})` +
-                (pendingReturnsInr > 0
-                  ? ` (already ${pendingReturnsInr.toLocaleString("en-IN")} pending Cashier count). `
-                  : ". ") +
-                `Lower the coin count, or add a remark (min 5 chars) explaining table winnings.`
+              `Profit / Over-return detected: ${parsed.totalInr.toLocaleString("en-IN")} chips (${returnCashInr.toLocaleString("en-IN")} cash) exceeds remaining ${expectedReturnInr.toLocaleString("en-IN")} chips (${expectedCashInr.toLocaleString("en-IN")} cash) by +${extraChips.toLocaleString("en-IN")} chips (+${chipsToCash(extraChips).toLocaleString("en-IN")} cash). ` +
+                `Add a remark (min 5 chars) confirming player Profit / table winnings.`
             );
           }
           const seatLabels = booking.chairs.map((c) => c.chairLabel);
@@ -1532,6 +1773,10 @@ export class ChipCustodyController {
             },
           });
 
+          const overTag =
+            parsed.totalInr > expectedReturnInr
+              ? ` [PROFIT +${(parsed.totalInr - expectedReturnInr).toLocaleString("en-IN")} chips / +${chipsToCash(parsed.totalInr - expectedReturnInr).toLocaleString("en-IN")} cash]`
+              : "";
           await tx.checkInAuditLog.create({
             data: {
               tableRequestId: booking.id,
@@ -1539,8 +1784,25 @@ export class ChipCustodyController {
               actorId: request.user.id,
               actorName,
               action: "CHIP_RETURN_REQUESTED",
-              details: `${returnCode} · ${booking.user.fullName} · GR reported leftover ${parsed.totalInr.toLocaleString("en-IN")} (${compactItems(parsed.items)}) · Player chose: ${settlementChoice === "KEEP_BALANCE" ? "Keep in Balance" : "Cash Payout"} · Awaiting Cashier physical count`,
+              details: `${returnCode}${overTag} · ${booking.user.fullName} · GR reported ${parsed.totalInr.toLocaleString("en-IN")} chips → ${returnCashInr.toLocaleString("en-IN")} cash (${compactItems(parsed.items)}) · Player chose: ${settlementChoice === "KEEP_BALANCE" ? "Keep in Balance" : "Cash Payout"} · Awaiting Cashier physical count`,
             },
+          });
+
+          await this.accounting.recordEntry(tx, {
+            idempotencyKey: `ret-req-${row.id}`,
+            playerId: booking.user.id,
+            grId: request.user.id,
+            grName: actorName,
+            seatBookingId: booking.id,
+            referenceType: "CHIP_RETURN",
+            referenceId: row.id,
+            referenceCode: row.returnCode,
+            type: "CHIP_RETURN_REQUESTED",
+            amountInr: returnCashInr,
+            tokenQty: parsed.totalInr,
+            denominationBreakdown: parsed.items,
+            status: "PENDING",
+            note: `Return requested (${parsed.totalInr} tokens × 100 = ${returnCashInr.toLocaleString("en-IN")}) · ${settlementChoice === "KEEP_BALANCE" ? "Keep in Balance" : "Cash Payout"}${overTag}`,
           });
 
           return { row, playerName: booking.user.fullName };
@@ -1566,8 +1828,8 @@ export class ChipCustodyController {
         recipientRole: "CASHIER",
         category: "TOKENS",
         type: "CHIP_RETURN_REQUESTED",
-        title: `Leftover Coins · ${created.row.returnCode}`,
-        message: `GR (${actorName}) sent ${parsed.totalInr.toLocaleString("en-IN")} leftover (${compactItems(parsed.items)}) for ${created.playerName} · Choice: ${settlementChoice === "KEEP_BALANCE" ? "Keep in Balance" : "Cash Payout"}.`,
+        title: `Off Loading · ${created.row.returnCode}`,
+        message: `GR (${actorName}) sent ${parsed.totalInr.toLocaleString("en-IN")} chips → ${chipsToCash(parsed.totalInr).toLocaleString("en-IN")} cash (${compactItems(parsed.items)}) for ${created.playerName} · Choice: ${settlementChoice === "KEEP_BALANCE" ? "Keep in Balance" : "Cash Payout"}.`,
         href: "/cashier/returns",
       },
       // Super Admin monitors live /cashier/returns directly — zero notifications sent
@@ -1657,8 +1919,9 @@ export class ChipCustodyController {
         overrideToBalance ||
         !ret.settlementChoice ||
         ret.settlementChoice === "KEEP_BALANCE";
+      const countedCashInr = chipsToCash(counted.totalInr);
       const eligibleAmountInr =
-        isCashChoice && cashRedemptionAuthorized ? counted.totalInr : 0;
+        isCashChoice && cashRedemptionAuthorized ? countedCashInr : 0;
 
       // Never silently swallow a player's leftover coins as 0 when cash redemption is disabled
       if (exactMatch && isCashChoice && !cashRedemptionAuthorized) {
@@ -1683,7 +1946,7 @@ export class ChipCustodyController {
             discrepancyInr,
             hasDenomMismatch: true,
             discrepancyNote:
-              note ?? "Physical count does not match GR leftover return request.",
+              note ?? "Physical count does not match GR off loading request.",
             eligibleAmountInr: 0,
             cashRedemptionAuthorized,
             status: "DISCREPANCY_HOLD",
@@ -1704,6 +1967,24 @@ export class ChipCustodyController {
           },
         });
 
+        await this.accounting.recordEntry(tx, {
+          idempotencyKey: `ret-hold-${ret.id}`,
+          playerId: ret.userId,
+          cashierId: request.user.id,
+          cashierName,
+          seatBookingId: ret.seatBookingId,
+          referenceType: "CHIP_RETURN",
+          referenceId: ret.id,
+          referenceCode: ret.returnCode,
+          type: "CHIP_RETURN_DISCREPANCY",
+          amountInr: countedCashInr,
+          tokenQty: counted.totalInr,
+          denominationBreakdown: counted.items,
+          status: "HOLD",
+          note: `Discrepancy hold: claimed ${ret.dealerTotalInr} vs counted ${counted.totalInr} tokens`,
+          createdAt: now,
+        });
+
         return {
           status: saved.status,
           returnCode: ret.returnCode,
@@ -1717,24 +1998,23 @@ export class ChipCustodyController {
         };
       }
 
-      // Exact match: safely return chips into ChipInventory (atomic lock, never negative)
+      // Exact match: return physical coins into ChipInventory.
+      // Clamp issuedToPlayersQty at 0 so legitimate poker winnings / color-ups NEVER get blocked per coin color.
       for (const item of counted.items) {
         const invRows = await tx.$queryRaw<
           Array<{ denomination: number; issuedToPlayersQty: number }>
         >`SELECT "denomination", "issuedToPlayersQty" FROM "ChipInventory" WHERE "denomination" = ${item.denomination} FOR UPDATE`;
         const inv = invRows[0];
-        if (!inv || inv.issuedToPlayersQty < item.quantity) {
-          throw new ConflictException(
-            `Only ${inv?.issuedToPlayersQty ?? 0} coin(s) of ${item.denomination.toLocaleString("en-IN")} are tracked as issued across all tables (trying to return ${item.quantity}). Verify vault/floor stock before closing.`
+        if (!inv) {
+          throw new NotFoundException(
+            `Vault denomination ${item.denomination.toLocaleString("en-IN")} not found.`
           );
         }
-      }
-
-      for (const item of counted.items) {
+        const issuedDecrement = Math.min(Math.max(0, inv.issuedToPlayersQty), item.quantity);
         await tx.chipInventory.update({
           where: { denomination: item.denomination },
           data: {
-            issuedToPlayersQty: { decrement: item.quantity },
+            issuedToPlayersQty: { decrement: issuedDecrement },
             availableQty: { increment: item.quantity },
             returnedQty: { increment: item.quantity },
             updatedById: request.user.id,
@@ -1760,42 +2040,42 @@ export class ChipCustodyController {
             playerName,
             tableId: ret.tableId,
             tableLabel: ret.tableLabel,
-            note: `Reconciled ${ret.returnCode} exact match (${compactItems(counted.items)}) · ${isKeepBalance ? "Kept in Balance" : cashRedemptionAuthorized ? `Cash Payout${payoutReference ? ` Ref: ${payoutReference}` : ""}` : "Cash redemption disabled"}`,
+            note: `Reconciled ${ret.returnCode} (${compactItems(counted.items)} = ${countedCashInr.toLocaleString("en-IN")} cash)${issuedDecrement < item.quantity ? ` [color-up/win: floor pool adjusted]` : ""} · ${isKeepBalance ? "Kept in Balance" : cashRedemptionAuthorized ? `Cash Payout${payoutReference ? ` Ref: ${payoutReference}` : ""}` : "Cash redemption disabled"}`,
           },
         });
       }
 
-      // If player chose KEEP_BALANCE, credit PlayerBalanceAccount atomically & write immutable ledger row
+      // If player chose KEEP_BALANCE, credit PlayerBalanceAccount in CASH (chips * 100) atomically
       let creditedBalanceInr = 0;
       if (isKeepBalance) {
         const acct = await tx.playerBalanceAccount.upsert({
           where: { userId: ret.userId },
           create: {
             userId: ret.userId,
-            balanceInr: counted.totalInr,
-            totalCreditedInr: counted.totalInr,
+            balanceInr: countedCashInr,
+            totalCreditedInr: countedCashInr,
             totalDebitedInr: 0,
           },
           update: {
-            balanceInr: { increment: counted.totalInr },
-            totalCreditedInr: { increment: counted.totalInr },
+            balanceInr: { increment: countedCashInr },
+            totalCreditedInr: { increment: countedCashInr },
           },
         });
         await tx.playerBalanceTransaction.create({
           data: {
             userId: ret.userId,
             type: "LEFTOVER_CREDIT",
-            amountInr: counted.totalInr,
+            amountInr: countedCashInr,
             balanceAfterInr: acct.balanceInr,
             chipReturnId: ret.id,
             seatBookingId: ret.seatBookingId,
-            note: `Leftover coins kept in balance (${ret.returnCode}: ${compactItems(counted.items)})`,
+            note: `Off loading credit (${ret.returnCode}): ${counted.totalInr.toLocaleString("en-IN")} chips × 100 = ${countedCashInr.toLocaleString("en-IN")} cash (${compactItems(counted.items)})`,
             actorId: request.user.id,
             actorName: cashierName,
             actorRole: request.user.role,
           },
         });
-        creditedBalanceInr = counted.totalInr;
+        creditedBalanceInr = countedCashInr;
       }
 
       const payoutDone = isCashChoice && cashRedemptionAuthorized;
@@ -1829,9 +2109,70 @@ export class ChipCustodyController {
           actorId: request.user.id,
           actorName: cashierName,
           action: "CHIP_RETURN_CLOSED",
-          details: `${ret.returnCode} CLOSED · Counted ${counted.totalInr.toLocaleString("en-IN")} (${compactItems(counted.items)}) · ${isKeepBalance ? `Credited ${creditedBalanceInr.toLocaleString("en-IN")} to Player Balance` : cashRedemptionAuthorized ? `Cash Payout ${eligibleAmountInr.toLocaleString("en-IN")}${payoutReference ? ` Ref: ${payoutReference}` : ""}` : "Cash Payout requested (redemption disabled in compliance settings)"}`,
+          details: `${ret.returnCode} CLOSED · Counted ${counted.totalInr.toLocaleString("en-IN")} chips → ${countedCashInr.toLocaleString("en-IN")} cash (${compactItems(counted.items)}) · ${isKeepBalance ? `Credited ${creditedBalanceInr.toLocaleString("en-IN")} cash to Player Balance` : cashRedemptionAuthorized ? `Cash Payout ${eligibleAmountInr.toLocaleString("en-IN")}${payoutReference ? ` Ref: ${payoutReference}` : ""}` : "Cash Payout requested (redemption disabled in compliance settings)"}`,
         },
       });
+
+      await this.accounting.recordEntry(tx, {
+        idempotencyKey: `ret-verified-${ret.id}`,
+        playerId: ret.userId,
+        cashierId: request.user.id,
+        cashierName,
+        seatBookingId: ret.seatBookingId,
+        referenceType: "CHIP_RETURN",
+        referenceId: ret.id,
+        referenceCode: ret.returnCode,
+        type: "CHIP_RETURN_VERIFIED",
+        amountInr: countedCashInr,
+        tokenQty: counted.totalInr,
+        denominationBreakdown: counted.items,
+        paymentMethod: isKeepBalance ? "BALANCE" : "CASH",
+        paymentReference: payoutDone ? payoutReference : null,
+        status: "COMPLETED",
+        note: `Verified ${counted.totalInr} tokens × 100 = ${countedCashInr.toLocaleString("en-IN")} (${isKeepBalance ? "credited to balance" : "cash payout"})`,
+        createdAt: now,
+      });
+
+      if (payoutDone) {
+        const wd = await tx.withdrawalSettlement.create({
+          data: {
+            settlementCode: `WD-${ret.returnCode.replace(/^RET-/, "")}`,
+            idempotencyKey: `wd-from-ret-${ret.id}`,
+            userId: ret.userId,
+            seatBookingId: ret.seatBookingId,
+            chipReturnId: ret.id,
+            cashierId: request.user.id,
+            cashierName,
+            category: "REMAINING_BALANCE",
+            paymentMethod: "CASH",
+            tokenQty: counted.totalInr,
+            amountInr: countedCashInr,
+            balanceDeducted: true,
+            status: "PAID",
+            paymentReference: payoutReference || ret.returnCode,
+            paidAt: now,
+            note: `Settled directly at chip return ${ret.returnCode}`,
+          },
+        });
+        await this.accounting.recordEntry(tx, {
+          idempotencyKey: `wd-paid-${wd.id}`,
+          playerId: ret.userId,
+          cashierId: request.user.id,
+          cashierName,
+          seatBookingId: ret.seatBookingId,
+          referenceType: "WITHDRAWAL",
+          referenceId: wd.id,
+          referenceCode: wd.settlementCode,
+          type: "WITHDRAWAL_PAID",
+          amountInr: countedCashInr,
+          tokenQty: counted.totalInr,
+          paymentMethod: "CASH",
+          paymentReference: payoutReference || ret.returnCode,
+          status: "COMPLETED",
+          note: `Settled directly at chip return ${ret.returnCode}`,
+          createdAt: now,
+        });
+      }
 
       return {
         status: saved.status,
@@ -1863,7 +2204,7 @@ export class ChipCustodyController {
               recipientRole: "GAME_RUNNER",
               category: "TOKENS",
               type: "CHIP_RETURN_CLOSED",
-              title: `Leftover Closed · ${outcome.returnCode}`,
+              title: `Off Loading Closed · ${outcome.returnCode}`,
               message: `Cashier counted & closed return for ${outcome.playerName}${outcome.creditedBalanceInr > 0 ? ` · ${outcome.creditedBalanceInr.toLocaleString("en-IN")} added to balance.` : "."}`,
               href: "/gr/returns",
             },
@@ -1878,9 +2219,9 @@ export class ChipCustodyController {
     return { success: true, ...outcome };
   }
 
-  /** Step 6C-3: Supervisor (MANAGER / ADMIN — NOT SUPER_ADMIN view-only) approves discrepancy mismatch to close. */
+  /** Step 6C-3: Supervisor (MANAGER / ADMIN / SUPER_ADMIN) approves discrepancy mismatch to close. */
   @Post("returns/:id/approve-discrepancy")
-  @Roles("MANAGER", "ADMIN")
+  @Roles("MANAGER", "ADMIN", "SUPER_ADMIN")
   async approveDiscrepancy(
     @Param("id") id: string,
     @Req() request: AuthRequest,
@@ -1929,23 +2270,22 @@ export class ChipCustodyController {
       });
       const playerName = player?.fullName ?? "Club Member";
 
+      // Clamp issuedToPlayersQty at 0 so legitimate poker winnings / color-ups NEVER get blocked
       for (const item of countedItems) {
         const invRows = await tx.$queryRaw<
           Array<{ denomination: number; issuedToPlayersQty: number }>
         >`SELECT "denomination", "issuedToPlayersQty" FROM "ChipInventory" WHERE "denomination" = ${item.denomination} FOR UPDATE`;
         const inv = invRows[0];
-        if (!inv || inv.issuedToPlayersQty < item.quantity) {
-          throw new ConflictException(
-            `Counted return exceeds issued count for ${item.denomination.toLocaleString("en-IN")}. Reconcile vault stock first.`
+        if (!inv) {
+          throw new NotFoundException(
+            `Vault denomination ${item.denomination.toLocaleString("en-IN")} not found.`
           );
         }
-      }
-
-      for (const item of countedItems) {
+        const issuedDecrement = Math.min(Math.max(0, inv.issuedToPlayersQty), item.quantity);
         await tx.chipInventory.update({
           where: { denomination: item.denomination },
           data: {
-            issuedToPlayersQty: { decrement: item.quantity },
+            issuedToPlayersQty: { decrement: issuedDecrement },
             availableQty: { increment: item.quantity },
             returnedQty: { increment: item.quantity },
             updatedById: request.user.id,
@@ -1967,7 +2307,7 @@ export class ChipCustodyController {
             playerName,
             tableId: ret.tableId,
             tableLabel: ret.tableLabel,
-            note: `Supervisor-approved return ${ret.returnCode}: ${supervisorNote}`,
+            note: `Supervisor-approved return ${ret.returnCode}${issuedDecrement < item.quantity ? " [color-up/win: floor pool adjusted]" : ""}: ${supervisorNote}`,
           },
         });
       }
@@ -1980,6 +2320,7 @@ export class ChipCustodyController {
         !ret.settlementChoice ||
         ret.settlementChoice === "KEEP_BALANCE" ||
         !cashRedemptionAuthorized;
+      const countedCashAmount = chipsToCash(ret.countedTotalInr ?? 0);
 
       const saved = await tx.chipReturnRequest.update({
         where: { id: ret.id },
@@ -1988,7 +2329,7 @@ export class ChipCustodyController {
           settlementChoice: shouldCreditBalance ? "KEEP_BALANCE" : "CASH_PAYOUT",
           eligibleAmountInr:
             !shouldCreditBalance && cashRedemptionAuthorized
-              ? ret.countedTotalInr ?? 0
+              ? countedCashAmount
               : 0,
           cashRedemptionAuthorized,
           supervisorApprovedById: request.user.id,
@@ -1998,7 +2339,7 @@ export class ChipCustodyController {
         },
       });
 
-      const creditAmount = ret.countedTotalInr ?? 0;
+      const creditAmount = countedCashAmount;
       if (creditAmount > 0 && shouldCreditBalance) {
         const acct = await tx.playerBalanceAccount.upsert({
           where: { userId: ret.userId },
@@ -2021,7 +2362,7 @@ export class ChipCustodyController {
             balanceAfterInr: acct.balanceInr,
             chipReturnId: ret.id,
             seatBookingId: ret.seatBookingId,
-            note: `Supervisor-approved leftover balance (${ret.returnCode}): ${supervisorNote}`,
+            note: `Supervisor-approved off loading (${ret.returnCode}): ${(ret.countedTotalInr ?? 0).toLocaleString("en-IN")} chips × 100 = ${creditAmount.toLocaleString("en-IN")} cash — ${supervisorNote}`,
             actorId: request.user.id,
             actorName: supervisorName,
             actorRole: request.user.role,
@@ -2038,6 +2379,23 @@ export class ChipCustodyController {
           action: "CHIP_RETURN_SUPERVISOR_APPROVED",
           details: `${ret.returnCode} discrepancy (${(ret.discrepancyInr ?? 0).toLocaleString("en-IN")}) approved and closed: ${supervisorNote}`,
         },
+      });
+
+      await this.accounting.recordEntry(tx, {
+        idempotencyKey: `ret-verified-${ret.id}`,
+        playerId: ret.userId,
+        cashierId: request.user.id,
+        cashierName: supervisorName,
+        seatBookingId: ret.seatBookingId,
+        referenceType: "CHIP_RETURN",
+        referenceId: ret.id,
+        referenceCode: ret.returnCode,
+        type: "CHIP_RETURN_VERIFIED",
+        amountInr: creditAmount,
+        tokenQty: ret.countedTotalInr ?? 0,
+        status: "COMPLETED",
+        note: `Supervisor-approved discrepancy close: ${supervisorNote}`,
+        createdAt: now,
       });
 
       return { returnCode: saved.returnCode, status: saved.status };
@@ -2078,7 +2436,7 @@ export class ChipCustodyController {
       >`SELECT "id", "returnCode", "seatBookingId", "userId", "dealerTotalInr", "status" FROM "ChipReturnRequest" WHERE "id" = ${id}::uuid FOR UPDATE`;
 
       const ret = locked[0];
-      if (!ret) throw new NotFoundException("Leftover return request not found.");
+      if (!ret) throw new NotFoundException("Off loading request not found.");
       if (ret.status !== "PENDING_COUNT") {
         throw new ConflictException(
           `Only PENDING_COUNT returns can be cancelled (currently ${ret.status.replaceAll("_", " ")}).`
@@ -2117,9 +2475,219 @@ export class ChipCustodyController {
     return { success: true, returnCode: cancelled.returnCode, status: cancelled.status };
   }
 
-  /** GR releases a seated player's chair when they quit or finish playing (checks blockers & auto-promotes Queue #1). */
+  private async evaluateQuitClearance(
+    db: Prisma.TransactionClient | PrismaService,
+    booking: {
+      id: string;
+      userId: string;
+      createdAt: Date;
+    }
+  ) {
+    const [
+      verifiedReqs,
+      allIssues,
+      closedReturns,
+      rounds,
+      withdrawals,
+      openFoodCount,
+      openPhysReqs,
+      openPhysIssues,
+      openPhysReturns,
+      openWithdrawalsCount,
+    ] = await Promise.all([
+      db.chipRequest.findMany({
+        where: { seatBookingId: booking.id, status: "PAYMENT_VERIFIED" },
+        select: { requestedAmountInr: true, totalChipValueInr: true },
+      }),
+      db.chipIssue.findMany({
+        where: { seatBookingId: booking.id },
+        select: { totalChipValueInr: true, grHandedAt: true },
+      }),
+      db.chipReturnRequest.findMany({
+        where: { seatBookingId: booking.id, status: "CLOSED" },
+        select: { countedTotalInr: true },
+      }),
+      db.playerGameRound.findMany({
+        where: { seatBookingId: booking.id, status: "VERIFIED" },
+        select: { winAmountInr: true, lossAmountInr: true },
+      }),
+      db.withdrawalSettlement.findMany({
+        where: { seatBookingId: booking.id },
+        select: { status: true, amountInr: true },
+      }),
+      db.memberOrder.count({
+        where: {
+          userId: booking.userId,
+          status: { in: ["NEW", "ACCEPTED", "PREPARING", "READY"] },
+          createdAt: { gte: new Date(booking.createdAt.getTime() - 60_000) },
+        },
+      }),
+      db.chipRequest.count({
+        where: {
+          seatBookingId: booking.id,
+          status: { in: ["PENDING", "PAYMENT_VERIFIED"] },
+          chipIssue: null,
+        },
+      }),
+      db.chipIssue.count({
+        where: { seatBookingId: booking.id, grHandedAt: null },
+      }),
+      db.chipReturnRequest.count({
+        where: {
+          seatBookingId: booking.id,
+          status: { in: ["PENDING_COUNT", "DISCREPANCY_HOLD"] },
+        },
+      }),
+      db.withdrawalSettlement.count({
+        where: {
+          seatBookingId: booking.id,
+          status: { in: ["PENDING", "APPROVED"] },
+        },
+      }),
+    ]);
+
+    const sessionBuyInInr = verifiedReqs.reduce((s, r) => s + r.requestedAmountInr, 0);
+    const issuedTokens = allIssues.reduce((s, i) => s + i.totalChipValueInr, 0);
+    const returnedTokens = closedReturns.reduce((s, r) => s + (r.countedTotalInr ?? 0), 0);
+    const winInr = rounds.reduce((s, r) => s + r.winAmountInr, 0);
+    const lossInr = rounds.reduce((s, r) => s + r.lossAmountInr, 0);
+    const paidWdInr = withdrawals
+      .filter(
+        (w) =>
+          w.status === "PAID_CASH" ||
+          w.status === "WALLET_CREDITED" ||
+          w.status === "PAID"
+      )
+      .reduce((s, w) => s + w.amountInr, 0);
+    const openWdInr = withdrawals
+      .filter((w) => w.status === "PENDING" || w.status === "APPROVED")
+      .reduce((s, w) => s + w.amountInr, 0);
+
+    const sessionBalanceInr = Math.max(
+      0,
+      sessionBuyInInr + winInr - lossInr - paidWdInr - openWdInr
+    );
+    const sessionBalanceTokens = Math.floor(sessionBalanceInr / 100);
+    const chipsEverGiven = issuedTokens > 0 || verifiedReqs.length > 0;
+
+    const blockers: Array<{
+      key: string;
+      label: string;
+      count: number;
+      detail: string;
+      href: string;
+      isChipBlocker: boolean;
+    }> = [];
+
+    if (sessionBalanceTokens > 0) {
+      blockers.push({
+        key: "balance",
+        label: "Remaining playable chips not cleared",
+        count: sessionBalanceTokens,
+        detail: `${sessionBalanceTokens.toLocaleString("en-IN")} chips still active. Complete Off Loading first.`,
+        href: "/gr/returns",
+        isChipBlocker: true,
+      });
+    }
+    if (openPhysReqs > 0) {
+      blockers.push({
+        key: "requests",
+        label: "Open unissued chip requests",
+        count: openPhysReqs,
+        detail: `${openPhysReqs} request(s) waiting for Cashier or cancellation.`,
+        href: "/gr/history",
+        isChipBlocker: true,
+      });
+    }
+    if (openPhysIssues > 0) {
+      blockers.push({
+        key: "handovers",
+        label: "Pending GR chip handovers",
+        count: openPhysIssues,
+        detail: `${openPhysIssues} issued chip pack(s) not handed over yet.`,
+        href: "/gr/handover",
+        isChipBlocker: true,
+      });
+    }
+    if (openPhysReturns > 0) {
+      blockers.push({
+        key: "returns",
+        label: "Physical chip returns awaiting Cashier",
+        count: openPhysReturns,
+        detail: `${openPhysReturns} return(s) waiting for Cashier verification.`,
+        href: "/gr/returns",
+        isChipBlocker: true,
+      });
+    }
+    if (openWithdrawalsCount > 0) {
+      blockers.push({
+        key: "withdrawals",
+        label: "Off Loading settlements pending payout",
+        count: openWithdrawalsCount,
+        detail: `${openWithdrawalsCount} settlement(s) waiting for Cashier cash/wallet payout.`,
+        href: "/gr/returns",
+        isChipBlocker: true,
+      });
+    }
+    if (openFoodCount > 0) {
+      blockers.push({
+        key: "food",
+        label: "Open food orders",
+        count: openFoodCount,
+        detail: `${openFoodCount} active food/drink order(s) not served yet.`,
+        href: "/orders",
+        isChipBlocker: false,
+      });
+    }
+
+    const hasChipBlocker = blockers.some((b) => b.isChipBlocker);
+    return {
+      chipsEverGiven,
+      verifiedBuyInCount: verifiedReqs.length,
+      sessionBuyInInr,
+      issuedTokens,
+      returnedTokens,
+      sessionBalanceInr,
+      sessionBalanceTokens,
+      unissuedRequestsCount: openPhysReqs,
+      pendingHandoversCount: openPhysIssues,
+      pendingReturnsCount: openPhysReturns,
+      pendingWithdrawalsCount: openWithdrawalsCount,
+      openFoodCount,
+      hasChipBlocker,
+      canQuit: blockers.length === 0,
+      blockers,
+    };
+  }
+
+  /** Pre-check whether chips, balance, requests, off loading, and orders are clear before GR quits a player. */
+  @Get("bookings/:id/quit-check")
+  @Roles("GAME_RUNNER", "SUPER_ADMIN", "RECEPTIONIST", "ADMIN", "MANAGER")
+  async quitCheck(@Param("id") id: string) {
+    assertUuid(id, "booking ID");
+    const booking = await this.prisma.seatBooking.findUnique({
+      where: { id },
+      include: {
+        user: { select: { id: true, fullName: true, employeeId: true } },
+        chairs: { orderBy: { chairLabel: "asc" } },
+      },
+    });
+    if (!booking) throw new NotFoundException("Seat booking not found.");
+    const clearance = await this.evaluateQuitClearance(this.prisma, booking);
+    return {
+      seatBookingId: booking.id,
+      playerName: booking.user.fullName || "Club Member",
+      playerCode: booking.user.employeeId || `PK-${booking.user.id.slice(0, 6).toUpperCase()}`,
+      tableLabel: booking.tableLabel,
+      chairs: booking.chairs.map((c) => c.chairLabel),
+      checkedOut: Boolean(booking.checkedOutAt),
+      ...clearance,
+    };
+  }
+
+  /** GR releases a seated player's chair when they quit or finish playing (strictly checks chip clearance & auto-promotes Queue #1). */
   @Post("bookings/:id/release-seat")
-  @Roles("GAME_RUNNER")
+  @Roles("GAME_RUNNER", "SUPER_ADMIN")
   async releaseSeat(
     @Param("id") id: string,
     @Req() request: AuthRequest,
@@ -2156,51 +2724,28 @@ export class ChipCustodyController {
         );
       }
 
-      const [openFoodCount, openPhysReqs, openPhysIssues, openPhysReturns] =
-        await Promise.all([
-          tx.memberOrder.count({
-            where: {
-              userId: booking.userId,
-              status: { in: ["NEW", "ACCEPTED", "PREPARING", "READY"] },
-              createdAt: { gte: new Date(booking.createdAt.getTime() - 60_000) },
-            },
-          }),
-          tx.chipRequest.count({
-            where: {
-              seatBookingId: booking.id,
-              status: { in: ["PENDING", "PAYMENT_VERIFIED"] },
-              chipIssue: null,
-            },
-          }),
-          tx.chipIssue.count({
-            where: {
-              seatBookingId: booking.id,
-              grHandedAt: null,
-            },
-          }),
-          tx.chipReturnRequest.count({
-            where: {
-              seatBookingId: booking.id,
-              status: { in: ["PENDING_COUNT", "DISCREPANCY_HOLD"] },
-            },
-          }),
-        ]);
+      const clearance = await this.evaluateQuitClearance(tx, booking);
+      if (clearance.hasChipBlocker) {
+        const msg = clearance.blockers
+          .filter((b) => b.isChipBlocker)
+          .map((b) => `${b.label} (${b.count})`)
+          .join(", ");
+        throw new ConflictException({
+          message: `Cannot quit player yet — clear chips first: ${msg}.`,
+          canQuit: false,
+          hasChipBlocker: true,
+          blockers: clearance.blockers,
+        });
+      }
 
-      const hasBlockers =
-        openFoodCount > 0 ||
-        openPhysReqs > 0 ||
-        openPhysIssues > 0 ||
-        openPhysReturns > 0;
-
-      if (hasBlockers && overrideReason.length < 5) {
-        const blockers: string[] = [];
-        if (openPhysReqs > 0) blockers.push(`${openPhysReqs} unissued chip request(s)`);
-        if (openPhysIssues > 0) blockers.push(`${openPhysIssues} pending GR handover(s)`);
-        if (openPhysReturns > 0) blockers.push(`${openPhysReturns} leftover return(s) waiting Cashier count`);
-        if (openFoodCount > 0) blockers.push(`${openFoodCount} open food order(s)`);
-        throw new ConflictException(
-          `Cannot release seat yet: ${blockers.join(", ")}. Finish them first or enter an override reason (min 5 chars).`
-        );
+      if (clearance.openFoodCount > 0 && overrideReason.length < 5) {
+        throw new ConflictException({
+          message: `Cannot release seat yet: ${clearance.openFoodCount} open food order(s). Serve them first or enter an override reason (min 5 chars).`,
+          canQuit: false,
+          hasChipBlocker: false,
+          requiresOverride: true,
+          blockers: clearance.blockers,
+        });
       }
 
       const updated = await tx.seatBooking.updateMany({
