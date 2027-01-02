@@ -7,12 +7,14 @@ import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { PokerChipIcon } from "./ChipTokenVisual";
 import {
   CHIP_REQUEST_STATUS_META,
+  chipsToCash,
   denomToTone,
   formatIstDateTime,
   type ChipRequestDenominationItem,
   type ChipRequestStatus,
 } from "@/features/gr/chipRequestTypes";
-import { formatRupees, RETURN_STATUS_META } from "@/features/gr/ChipCustodyShared";
+import { formatChips, inrToChips } from "@/lib/currencyDisplay";
+import { RETURN_STATUS_META } from "@/features/gr/ChipCustodyShared";
 
 interface MyPhysicalChipSummary {
   totalRequestedInr: number;
@@ -112,7 +114,7 @@ export function MemberPhysicalChipsCard() {
               My Physical Chip Requests &amp; Custody
             </h2>
             <p className="text-[11px] text-white/75">
-              Live 6-coin status from GR ↔ Cashier (Saved Balance: {formatRupees(summary.balanceInr ?? 0)} · Bonus: {formatRupees(summary.totalBonusInr ?? 0)})
+              Live 6-coin status from GR ↔ Cashier (Saved Balance: {formatChips(inrToChips(summary.balanceInr ?? 0))} · Bonus: {formatChips(inrToChips(summary.totalBonusInr ?? 0))})
             </p>
           </div>
         </div>
@@ -136,25 +138,25 @@ export function MemberPhysicalChipsCard() {
           <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3">
             <p className="text-[10px] font-semibold uppercase text-[#6B7280]">Requested</p>
             <p className="mt-1 font-mono text-base font-extrabold text-[#111827] tabular-nums">
-              {formatRupees(summary.totalRequestedInr)}
+              {formatChips(inrToChips(summary.totalRequestedInr))}
             </p>
           </div>
           <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
             <p className="text-[10px] font-semibold uppercase text-emerald-900">Verified</p>
             <p className="mt-1 font-mono text-base font-extrabold text-emerald-950 tabular-nums">
-              {formatRupees(summary.totalVerifiedInr)}
+              {formatChips(inrToChips(summary.totalVerifiedInr))}
             </p>
           </div>
           <div className="rounded-xl border border-[#F0B8C2] bg-[#FDF2F4]/70 p-3">
             <p className="text-[10px] font-semibold uppercase text-[#A84D5F]">Issued</p>
             <p className="mt-1 font-mono text-base font-extrabold text-[#111827] tabular-nums">
-              {formatRupees(summary.totalIssuedInr)}
+              {formatChips(inrToChips(summary.totalIssuedInr))}
             </p>
           </div>
           <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3">
             <p className="text-[10px] font-semibold uppercase text-amber-900">In Play (Est.)</p>
             <p className="mt-1 font-mono text-base font-extrabold text-amber-950 tabular-nums">
-              {formatRupees(summary.expectedInPlayInr)}
+              {formatChips(inrToChips(summary.expectedInPlayInr))}
             </p>
           </div>
         </div>
@@ -196,7 +198,7 @@ export function MemberPhysicalChipsCard() {
                       )}
                     </div>
                     <span className="font-mono font-extrabold text-[#111827]">
-                      {formatRupees(req.totalChipValueInr)}
+                      {formatChips(req.totalChipValueInr)}
                     </span>
                   </div>
                   <div className="flex flex-wrap gap-1">
@@ -234,7 +236,7 @@ export function MemberPhysicalChipsCard() {
                     </p>
                   </div>
                   <span className="font-mono font-bold text-[#111827]">
-                    {formatRupees(ret.countedTotalInr ?? ret.dealerTotalInr)}
+                    {formatChips(ret.countedTotalInr ?? ret.dealerTotalInr)}
                   </span>
                 </div>
               );

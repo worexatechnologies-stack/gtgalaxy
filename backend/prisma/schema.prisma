@@ -135,6 +135,21 @@ model User {
   playerBonuses           PlayerBonus[]          @relation("PlayerBonuses")
   issuedBonuses           PlayerBonus[]          @relation("IssuedPlayerBonuses")
   dealerGameRounds        DealerGameRound[]      @relation("DealerGameRounds")
+  playerGameSessions      GameSessionResult[]    @relation("PlayerGameSessions")
+  grGameSessions          GameSessionResult[]    @relation("GrGameSessions")
+  dealerGameSessions      GameSessionResult[]    @relation("DealerGameSessions")
+  playerWithdrawals       WithdrawalSettlement[] @relation("PlayerWithdrawals")
+  grWithdrawals           WithdrawalSettlement[] @relation("GrWithdrawals")
+  cashierWithdrawals      WithdrawalSettlement[] @relation("CashierWithdrawals")
+  playerLedgerEntries     FinancialLedgerEntry[] @relation("PlayerLedgerEntries")
+  grLedgerEntries         FinancialLedgerEntry[] @relation("GrLedgerEntries")
+  cashierLedgerEntries    FinancialLedgerEntry[] @relation("CashierLedgerEntries")
+  playerGameRoundResults  PlayerGameRound[]      @relation("PlayerGameRoundResults")
+  grGameRoundResults      PlayerGameRound[]      @relation("GrGameRoundResults")
+  dealerGameRoundResults  PlayerGameRound[]      @relation("DealerGameRoundResults")
+  walletAccount           PlayerWalletAccount?
+  walletTransactions      PlayerWalletTransaction[] @relation("PlayerWalletTx")
+  sidebarBadgeStates      SidebarBadgeState[]
 }
 
 model OtpCode {
@@ -219,6 +234,8 @@ model ClubTable {
   chipIssues        ChipIssue[]
   chipReturns       ChipReturnRequest[]
   dealerGameRounds  DealerGameRound[]
+  gameSessionResults GameSessionResult[]
+  playerGameRounds   PlayerGameRound[]
 }
 
 model TableChair {
@@ -246,6 +263,7 @@ model SeatBooking {
   checkedInAt     DateTime?
   checkedInBy     String?            @db.Uuid
   seatInAt        DateTime?
+  plannedMinutes  Int?
   checkedOutAt    DateTime?
   checkedOutBy    String?            @db.Uuid
   user            User               @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -262,6 +280,10 @@ model SeatBooking {
   chipReturns       ChipReturnRequest[]
   balanceTx         PlayerBalanceTransaction[]
   bonuses           PlayerBonus[]
+  gameSessionResults GameSessionResult[]
+  withdrawals        WithdrawalSettlement[]
+  ledgerEntries      FinancialLedgerEntry[]
+  playerGameRounds   PlayerGameRound[]
 
   @@index([userId, createdAt])
   @@index([tableId, status])
@@ -654,6 +676,10 @@ model ChipRequest {
   totalChipCount     Int
   paymentMethod      ChipPaymentMethod
   paymentReference   String?
+  paymentProofData     Bytes?            @db.ByteA
+  paymentProofMimeType String?
+  paymentProofFileName String?
+  paymentProofSize     Int?
   givenAt            DateTime?
   note               String?
   status             ChipRequestStatus @default(PENDING)
@@ -702,6 +728,7 @@ enum ChipReturnSettlement {
 enum PlayerBalanceTxType {
   LEFTOVER_CREDIT
   BUYIN_DEBIT
+  WITHDRAWAL_DEBIT
   REVERSAL
 }
 
@@ -804,6 +831,7 @@ model ChipReturnRequest {
   reconciledBy             User?                 @relation("CashierChipReturns", fields: [reconciledById], references: [id], onDelete: SetNull)
   supervisorApprovedBy     User?                 @relation("SupervisorChipReturns", fields: [supervisorApprovedById], references: [id], onDelete: SetNull)
   balanceTransactions      PlayerBalanceTransaction[]
+  withdrawals              WithdrawalSettlement[]
 
   @@index([seatBookingId, createdAt])
   @@index([userId, createdAt])
@@ -884,4 +912,296 @@ model DealerGameRound {
   @@index([dealerId, dateKey, playedAt])
   @@index([dateKey, playedAt])
   @@index([playedAt])
+}
+
+enum FinancialLedgerType {
+  DEPOSIT_PENDING
+  DEPOSIT_VERIFIED
+  DEPOSIT_REJECTED
+  DEPOSIT_CANCELLED
+  BALANCE_BUYIN_DEBIT
+  BALANCE_BUYIN_REVERSAL
+  CHIP_ISSUED
+  CHIP_HANDED_TO_PLAYER
+  CHIP_RETURN_REQUESTED
+  CHIP_RETURN_VERIFIED
+  CHIP_RETURN_DISCREPANCY
+  GAME_RESULT_VERIFIED
+  GAME_RESULT_SUPERSEDED
+  WITHDRAWAL_REQUESTED
+  WITHDRAWAL_APPROVED
+  WITHDRAWAL_PAID
+  WITHDRAWAL_FAILED
+  WITHDRAWAL_REJECTED
+  BONUS_CREDITED
+  PLAYER_DEPOSIT
+  TOKEN_ISSUE
+  TOKEN_RETURN
+  GAME_WIN
+  GAME_LOSS
+  APPROVED_ADJUSTMENT
+  PROFIT_WITHDRAWAL
+  FULL_BALANCE_WITHDRAWAL
+  CASH_PAYOUT
+  WALLET_PAYOUT
+  WALLET_CREDIT
+  REVERSAL
+}
+
+enum FinancialLedgerStatus {
+  PENDING
+  VERIFIED
+  ISSUED
+  COMPLETED
+  FAILED
+  REJECTED
+  CANCELLED
+  HOLD
+  SUPERSEDED
+}
+
+enum GameSessionResultType {
+  PROFIT
+  LOSS
+  NO_PROFIT_NO_LOSS
+}
+
+enum GameSessionResultStatus {
+  VERIFIED
+  SUPERSEDED
+}
+
+enum WithdrawalCategory {
+  REMAINING_BALANCE
+  VERIFIED_WINNINGS
+  PROFIT_ONLY
+  FULL_BALANCE
+}
+
+enum WithdrawalStatus {
+  PENDING
+  APPROVED
+  PAID
+  PAID_CASH
+  WALLET_CREDITED
+  FAILED
+  REJECTED
+  CANCELLED
+}
+
+enum WithdrawalMethod {
+  CASH
+  WALLET
+  UPI
+  BANK_TRANSFER
+}
+
+enum PlayerRoundOutcome {
+  WIN
+  LOSS
+  DRAW
+}
+
+enum PlayerRoundStatus {
+  VERIFIED
+  ADJUSTED
+  VOIDED
+}
+
+enum WalletTxType {
+  WALLET_CREDIT
+  WALLET_DEBIT
+  REVERSAL
+}
+
+model GameSessionResult {
+  id             String                  @id @default(uuid()) @db.Uuid
+  sessionCode    String                  @unique
+  seatBookingId  String                  @db.Uuid
+  playerId       String                  @db.Uuid
+  tableId        String
+  tableLabel     String
+  grId           String                  @db.Uuid
+  grName         String
+  dealerId       String?                 @db.Uuid
+  dealerName     String?
+  openingTokens  Int
+  closingTokens  Int
+  netTokens      Int
+  netResultInr   Int
+  resultType     GameSessionResultType
+  status         GameSessionResultStatus @default(VERIFIED)
+  supersededById String?                 @db.Uuid
+  note           String?
+  verifiedAt     DateTime                @default(now())
+  createdAt      DateTime                @default(now())
+  seatBooking    SeatBooking             @relation(fields: [seatBookingId], references: [id], onDelete: Restrict)
+  player         User                    @relation("PlayerGameSessions", fields: [playerId], references: [id], onDelete: Cascade)
+  table          ClubTable               @relation(fields: [tableId], references: [id], onDelete: Restrict)
+  gr             User                    @relation("GrGameSessions", fields: [grId], references: [id], onDelete: Restrict)
+  dealer         User?                   @relation("DealerGameSessions", fields: [dealerId], references: [id], onDelete: SetNull)
+
+  @@index([playerId, verifiedAt])
+  @@index([seatBookingId, status])
+  @@index([grId, verifiedAt])
+  @@index([status, verifiedAt])
+}
+
+model WithdrawalSettlement {
+  id               String             @id @default(uuid()) @db.Uuid
+  settlementCode   String             @unique
+  idempotencyKey   String             @unique
+  userId           String             @db.Uuid
+  seatBookingId    String?            @db.Uuid
+  chipReturnId     String?            @db.Uuid
+  grId             String?            @db.Uuid
+  grName           String?
+  cashierId        String?            @db.Uuid
+  cashierName      String?
+  category         WithdrawalCategory
+  paymentMethod    WithdrawalMethod
+  tokenQty         Int
+  amountInr        Int
+  balanceDeducted  Boolean            @default(false)
+  cashReceivedFromGrInr Int?
+  cashPaidToPlayerInr   Int?
+  walletCreditedInr     Int?
+  walletTxId            String?
+  remainingBalanceAfterInr Int?
+  returnedChipBreakdown Json?
+  sessionClosedAt       DateTime?
+  status           WithdrawalStatus   @default(PENDING)
+  paymentReference String?
+  failureReason    String?
+  note             String?
+  approvedAt       DateTime?
+  approvedById     String?            @db.Uuid
+  approvedByName   String?
+  paidAt           DateTime?
+  failedAt         DateTime?
+  rejectedAt       DateTime?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  user             User               @relation("PlayerWithdrawals", fields: [userId], references: [id], onDelete: Cascade)
+  seatBooking      SeatBooking?       @relation(fields: [seatBookingId], references: [id], onDelete: SetNull)
+  chipReturn       ChipReturnRequest? @relation(fields: [chipReturnId], references: [id], onDelete: SetNull)
+  gr               User?              @relation("GrWithdrawals", fields: [grId], references: [id], onDelete: SetNull)
+  cashier          User?              @relation("CashierWithdrawals", fields: [cashierId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status, createdAt])
+  @@index([status, createdAt])
+  @@index([category, createdAt])
+}
+
+model FinancialLedgerEntry {
+  id                    String                @id @default(uuid()) @db.Uuid
+  transactionCode       String                @unique
+  idempotencyKey        String                @unique
+  playerId              String                @db.Uuid
+  grId                  String?               @db.Uuid
+  grName                String?
+  dealerId              String?               @db.Uuid
+  dealerName            String?
+  cashierId             String?               @db.Uuid
+  cashierName           String?
+  seatBookingId         String?               @db.Uuid
+  referenceType         String
+  referenceId           String?
+  referenceCode         String?
+  type                  FinancialLedgerType
+  amountInr             Int
+  tokenQty              Int                   @default(0)
+  denominationBreakdown Json?
+  paymentMethod         String?
+  paymentReference      String?
+  status                FinancialLedgerStatus
+  note                  String?
+  createdAt             DateTime              @default(now())
+  player                User                  @relation("PlayerLedgerEntries", fields: [playerId], references: [id], onDelete: Cascade)
+  gr                    User?                 @relation("GrLedgerEntries", fields: [grId], references: [id], onDelete: SetNull)
+  cashier               User?                 @relation("CashierLedgerEntries", fields: [cashierId], references: [id], onDelete: SetNull)
+  seatBooking           SeatBooking?          @relation(fields: [seatBookingId], references: [id], onDelete: SetNull)
+
+  @@index([playerId, createdAt])
+  @@index([grId, createdAt])
+  @@index([cashierId, createdAt])
+  @@index([type, createdAt])
+  @@index([status, createdAt])
+  @@index([createdAt])
+}
+
+model PlayerGameRound {
+  id             String             @id @default(uuid()) @db.Uuid
+  roundCode      String             @unique
+  seatBookingId  String             @db.Uuid
+  playerId       String             @db.Uuid
+  tableId        String
+  tableLabel     String
+  grId           String             @db.Uuid
+  grName         String
+  dealerId       String?            @db.Uuid
+  dealerName     String?
+  roundNumber    Int
+  outcome        PlayerRoundOutcome
+  winTokens      Int                @default(0)
+  lossTokens     Int                @default(0)
+  winAmountInr   Int                @default(0)
+  lossAmountInr  Int                @default(0)
+  netTokens      Int
+  netAmountInr   Int
+  status         PlayerRoundStatus  @default(VERIFIED)
+  adjustmentOfId String?            @db.Uuid
+  reason         String?
+  note           String?
+  createdAt      DateTime           @default(now())
+  seatBooking    SeatBooking        @relation(fields: [seatBookingId], references: [id], onDelete: Restrict)
+  player         User               @relation("PlayerGameRoundResults", fields: [playerId], references: [id], onDelete: Cascade)
+  table          ClubTable          @relation(fields: [tableId], references: [id], onDelete: Restrict)
+  gr             User               @relation("GrGameRoundResults", fields: [grId], references: [id], onDelete: Restrict)
+  dealer         User?              @relation("DealerGameRoundResults", fields: [dealerId], references: [id], onDelete: SetNull)
+
+  @@index([playerId, createdAt])
+  @@index([seatBookingId, roundNumber])
+  @@index([grId, createdAt])
+  @@index([status, createdAt])
+}
+
+model PlayerWalletAccount {
+  id               String   @id @default(uuid()) @db.Uuid
+  userId           String   @unique @db.Uuid
+  balanceInr       Int      @default(0)
+  totalCreditedInr Int      @default(0)
+  totalDebitedInr  Int      @default(0)
+  updatedAt        DateTime @updatedAt
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model PlayerWalletTransaction {
+  id              String       @id @default(uuid()) @db.Uuid
+  txCode          String       @unique
+  idempotencyKey  String       @unique
+  userId          String       @db.Uuid
+  settlementId    String?      @unique @db.Uuid
+  type            WalletTxType
+  amountInr       Int
+  balanceAfterInr Int
+  note            String?
+  actorId         String?      @db.Uuid
+  actorName       String
+  createdAt       DateTime     @default(now())
+  user            User         @relation("PlayerWalletTx", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+}
+
+model SidebarBadgeState {
+  userId     String   @db.Uuid
+  menuKey    String
+  lastSeenAt DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, menuKey])
+  @@index([userId])
 }

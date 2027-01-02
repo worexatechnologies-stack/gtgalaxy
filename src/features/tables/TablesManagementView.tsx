@@ -89,7 +89,9 @@ export function TablesManagementView() {
   const hydrated = useAuthStore((s) => s.hasHydrated);
   const isSuperAdmin = user?.role === "SUPER_ADMIN";
   const isReceptionist = user?.role === "RECEPTIONIST";
-  const canManage = isSuperAdmin || isReceptionist;
+  const isGameRunner = user?.role === "GAME_RUNNER";
+  const canManage = isSuperAdmin || isReceptionist || isGameRunner;
+  const canEditSeats = isSuperAdmin || isGameRunner;
   const canEditTables = isSuperAdmin;
 
   const [tables, setTables] = React.useState<ClubTableRow[]>([]);
@@ -150,11 +152,14 @@ export function TablesManagementView() {
   const [deletingTable, setDeletingTable] = React.useState(false);
 
   const load = React.useCallback(async () => {
-    const [tablesRes, floorRes, bookingsRes] = await Promise.all([
+    const requests: Promise<Response>[] = [
       fetch("/api/club-tables", { cache: "no-store" }),
       fetch("/api/bookings/floor-plan", { cache: "no-store" }),
-      fetch("/api/reception/bookings", { cache: "no-store" }),
-    ]);
+    ];
+    if (isSuperAdmin || isReceptionist) {
+      requests.push(fetch("/api/reception/bookings", { cache: "no-store" }));
+    }
+    const [tablesRes, floorRes, bookingsRes] = await Promise.all(requests);
 
     const tablesData = (await tablesRes.json()) as {
       tables?: ClubTableRow[];
@@ -185,7 +190,7 @@ export function TablesManagementView() {
       setFloorMap(nextMap);
     }
 
-    if (bookingsRes.ok) {
+    if (bookingsRes && bookingsRes.ok) {
       const bookingsData = (await bookingsRes.json()) as {
         bookings?: ReceptionBookingSummary[];
       };
@@ -208,7 +213,7 @@ export function TablesManagementView() {
       }
       setOccupantsByChair(nextOccupants);
     }
-  }, []);
+  }, [isReceptionist, isSuperAdmin]);
 
   useRealtimeRefresh(
     [
@@ -296,21 +301,31 @@ export function TablesManagementView() {
 
   const saveTable = async () => {
     const editor = tableEditor;
-    if (!isSuperAdmin || !editor) return;
+    if (!canEditSeats || !editor) return;
+    if (!isSuperAdmin && editor.mode !== "edit") return;
     setSavingTable(true);
     try {
       const isCreate = editor.mode === "create";
       const url = isCreate ? "/api/club-tables" : `/api/club-tables/${editor.table.id}`;
+      const payload = isSuperAdmin
+        ? { ...tableForm, seats: Math.floor(Number(tableForm.seats)) }
+        : { seats: Math.floor(Number(tableForm.seats)) };
       const response = await fetch(url, {
         method: isCreate ? "POST" : "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(tableForm),
+        body: JSON.stringify(payload),
       });
       const result = await response.json() as { error?: string; table?: { number: string } };
       if (!response.ok) throw new Error(result.error || "Could not save table settings.");
       setTableEditor(null);
       await load();
-      toast.success(isCreate ? `Added ${result.table?.number ?? "table"}.` : "Table settings saved.");
+      toast.success(
+        isCreate
+          ? `Added ${result.table?.number ?? "table"}.`
+          : !isSuperAdmin
+            ? `Updated seat count to ${payload.seats}. Players now see ${payload.seats} seats.`
+            : "Table settings saved."
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not save table settings.");
     } finally {
@@ -504,6 +519,16 @@ export function TablesManagementView() {
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {canEditTables && (
+              <Button
+                variant="primary"
+                size="sm"
+                leftIcon={<Plus className="h-3.5 w-3.5" />}
+                onClick={openCreateTable}
+              >
+                Add Table
+              </Button>
+            )}
             <Button
               variant="outline"
               size="sm"
@@ -746,6 +771,17 @@ export function TablesManagementView() {
                     >
                       View Seats
                     </Button>
+                    {canEditSeats && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={Boolean(togglingId || savingTable || deletingTable)}
+                        leftIcon={<Pencil className="h-3.5 w-3.5" />}
+                        onClick={() => openEditTable(table)}
+                      >
+                        {canEditTables ? "Edit" : "Edit Seats"}
+                      </Button>
+                    )}
                     {canEditTables && (
                       <Button
                         variant="outline"
@@ -1033,26 +1069,93 @@ export function TablesManagementView() {
       <Modal
         open={Boolean(tableEditor)}
         onClose={() => { if (!savingTable) setTableEditor(null); }}
-        title={tableEditor?.mode === "create" ? "Add table" : "Edit table settings"}
-        description="Set the table details and seat capacity. Each table supports 2–12 seats."
+        title={
+          tableEditor?.mode === "create"
+            ? "Add table"
+            : canEditTables
+              ? "Edit table settings"
+              : "Edit table seat count"
+        }
+        description={
+          canEditTables
+            ? "Set the table details and seat capacity (2–12 seats). Changes show live to players."
+            : "Set how many seats (2–12) are active on this table. The exact same seat count shows immediately to players."
+        }
         closeOnBackdropClick={!savingTable}
         footer={
           <>
+            {canEditTables && tableEditor?.mode === "edit" && (
+              <Button
+                variant="ghost"
+                disabled={savingTable}
+                leftIcon={<Trash2 className="h-3.5 w-3.5 text-[#A84D5F]" />}
+                onClick={() => {
+                  const target = tableEditor.table;
+                  setTableEditor(null);
+                  setDeleteTable(target);
+                }}
+              >
+                Delete
+              </Button>
+            )}
             <Button variant="outline" disabled={savingTable} onClick={() => setTableEditor(null)}>Cancel</Button>
-            <Button variant="primary" isLoading={savingTable} disabled={!tableForm.name.trim() || !tableForm.game.trim() || !tableForm.stakes.trim() || tableForm.seats < 2 || tableForm.seats > 12} onClick={() => void saveTable()}>{tableEditor?.mode === "create" ? "Add table" : "Save changes"}</Button>
+            <Button
+              variant="primary"
+              isLoading={savingTable}
+              disabled={
+                !Number.isInteger(Number(tableForm.seats)) ||
+                tableForm.seats < 2 ||
+                tableForm.seats > 12 ||
+                (canEditTables && (!tableForm.name.trim() || !tableForm.game.trim() || !tableForm.stakes.trim()))
+              }
+              onClick={() => void saveTable()}
+            >
+              {tableEditor?.mode === "create" ? "Add table" : canEditTables ? "Save changes" : "Save seats"}
+            </Button>
           </>
         }
       >
         <div className="space-y-4">
-          {tableEditor?.mode === "edit" && <div className="rounded-lg border border-[#E5E7EB] bg-[#FDF2F4]/60 px-3 py-2 text-xs"><span className="text-[#4B5563]">Table code: </span><span className="font-mono font-semibold text-[#111827]">{tableEditor.table.number}</span></div>}
-          <Input label="Table name" required maxLength={60} value={tableForm.name} onChange={(event) => setTableForm((form) => ({ ...form, name: event.target.value }))} placeholder="Example: VIP Table 2" />
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Select label="Zone" value={tableForm.zone} onChange={(event) => setTableForm((form) => ({ ...form, zone: event.target.value as "VIP" | "NORMAL" }))} options={[{ value: "NORMAL", label: "Normal" }, { value: "VIP", label: "VIP" }]} />
-            <Input label="Seats" required type="number" min={2} max={12} value={String(tableForm.seats)} helperText="Between 2 and 12" onChange={(event) => setTableForm((form) => ({ ...form, seats: Number(event.target.value) }))} />
-          </div>
-          <Input label="Game" required maxLength={80} value={tableForm.game} onChange={(event) => setTableForm((form) => ({ ...form, game: event.target.value }))} placeholder="Example: Texas Hold’em" />
-          <Input label="Stakes" required maxLength={50} value={tableForm.stakes} onChange={(event) => setTableForm((form) => ({ ...form, stakes: event.target.value }))} placeholder="Example: 1/2" />
-          {tableEditor?.mode === "edit" && <p className="rounded-lg bg-[#F8FAFC] p-3 text-xs leading-relaxed text-[#4B5563]">Table name, zone, game, and stakes can be changed after current bookings are checked out. Reducing seats also requires the removed seats to be empty.</p>}
+          {tableEditor?.mode === "edit" && (
+            <div className="flex items-center justify-between rounded-lg border border-[#E5E7EB] bg-[#FDF2F4]/60 px-3 py-2 text-xs">
+              <div>
+                <span className="text-[#4B5563]">Table code: </span>
+                <span className="font-mono font-semibold text-[#111827]">{tableEditor.table.number}</span>
+              </div>
+              {!canEditTables && (
+                <span className="font-semibold text-[#A84D5F]">{tableEditor.table.name}</span>
+              )}
+            </div>
+          )}
+          {canEditTables ? (
+            <>
+              <Input label="Table name" required maxLength={60} value={tableForm.name} onChange={(event) => setTableForm((form) => ({ ...form, name: event.target.value }))} placeholder="Example: VIP Table 2" />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Select label="Zone" value={tableForm.zone} onChange={(event) => setTableForm((form) => ({ ...form, zone: event.target.value as "VIP" | "NORMAL" }))} options={[{ value: "NORMAL", label: "Normal" }, { value: "VIP", label: "VIP" }]} />
+                <Input label="Seats" required type="number" min={2} max={12} value={String(tableForm.seats)} helperText="Between 2 and 12 · synced live to users" onChange={(event) => setTableForm((form) => ({ ...form, seats: Number(event.target.value) }))} />
+              </div>
+              <Input label="Game" required maxLength={80} value={tableForm.game} onChange={(event) => setTableForm((form) => ({ ...form, game: event.target.value }))} placeholder="Example: Texas Hold’em" />
+              <Input label="Stakes" required maxLength={50} value={tableForm.stakes} onChange={(event) => setTableForm((form) => ({ ...form, stakes: event.target.value }))} placeholder="Example: 1/2" />
+            </>
+          ) : (
+            <Input
+              label="Number of Seats"
+              required
+              type="number"
+              min={2}
+              max={12}
+              value={String(tableForm.seats)}
+              helperText="Between 2 and 12 seats · updates live for all players immediately"
+              onChange={(event) => setTableForm((form) => ({ ...form, seats: Number(event.target.value) }))}
+            />
+          )}
+          {tableEditor?.mode === "edit" && (
+            <p className="rounded-lg bg-[#F8FAFC] p-3 text-xs leading-relaxed text-[#4B5563]">
+              {canEditTables
+                ? "Table name, zone, game, and stakes can be changed after current bookings are checked out. Reducing seats requires the removed seats to be empty. The updated seat count reflects live on every player’s booking screen."
+                : "Reducing seats requires the removed seats to be empty. Once saved, the exact same number of seats shows live on every player’s booking screen."}
+            </p>
+          )}
         </div>
       </Modal>
       <ConfirmDialog

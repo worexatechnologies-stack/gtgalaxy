@@ -10,9 +10,14 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  CardSkeletonGrid,
+  ErrorBanner,
   PageHeader,
+  Pagination,
   StatusBadge,
+  TableSkeleton,
 } from "@/components/ui";
+import { usePagination } from "@/hooks/usePagination";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { CashierNavPills } from "@/features/cashier/CashierDashboardView";
 import { formatRupees } from "@/features/gr/ChipCustodyShared";
@@ -54,19 +59,33 @@ export default function CashierBalancePage() {
   });
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const accountsRef = React.useRef<HTMLDivElement>(null);
+  const ledgerRef = React.useRef<HTMLDivElement>(null);
 
   const load = React.useCallback(async () => {
-    const res = await fetch("/api/cashier/balances", { cache: "no-store" });
-    if (!res.ok) return;
-    const data = (await res.json()) as {
-      summary?: typeof summary;
-      accounts?: BalanceAccount[];
-      transactions?: BalanceTx[];
-    };
-    if (data.summary) setSummary(data.summary);
-    setAccounts(data.accounts ?? []);
-    setTransactions(data.transactions ?? []);
+    try {
+      const res = await fetch("/api/cashier/balances", { cache: "no-store" });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { message?: string };
+        throw new Error(body.message || `Failed to load balances (${res.status}).`);
+      }
+      const data = (await res.json()) as {
+        summary?: typeof summary;
+        accounts?: BalanceAccount[];
+        transactions?: BalanceTx[];
+      };
+      if (data.summary) setSummary(data.summary);
+      setAccounts(data.accounts ?? []);
+      setTransactions(data.transactions ?? []);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load balances.");
+    }
   }, []);
+
+  const accountsPg = usePagination(accounts, { initialPageSize: 10 });
+  const txPg = usePagination(transactions, { initialPageSize: 10 });
 
   React.useEffect(() => {
     void load().finally(() => setLoading(false));
@@ -77,8 +96,8 @@ export default function CashierBalancePage() {
   return (
     <div className="mx-auto w-full max-w-[1440px] space-y-5 pb-8">
       <PageHeader
-        title="Player Balances (Leftover Coins)"
-        description="Live ledger of player balances credited from leftover coins marked 'Keep in Balance' and debited when players buy in with Club Balance via GR → Cashier."
+        title="Player Balances (Off Loading)"
+        description="Live ledger of player balances credited from off loading coins marked 'Keep in Balance' and debited when players buy in with Club Balance via GR → Cashier."
         breadcrumbs={[
           { label: "Cashier", href: "/cashier" },
           { label: "Balance" },
@@ -101,6 +120,21 @@ export default function CashierBalancePage() {
 
       <CashierNavPills />
 
+      {error && (
+        <ErrorBanner
+          title="Could not load player balances"
+          message={error}
+          onRetry={() => {
+            setRefreshing(true);
+            void load().finally(() => setRefreshing(false));
+          }}
+          isRetrying={refreshing}
+        />
+      )}
+
+      {loading ? (
+        <CardSkeletonGrid count={3} />
+      ) : (
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="rounded-2xl border border-amber-200 bg-amber-50/75 p-4">
           <p className="text-[11px] font-semibold uppercase text-amber-900">Players With Balance</p>
@@ -120,8 +154,10 @@ export default function CashierBalancePage() {
           )}
         </div>
       </div>
+      )}
 
-      <Card className="border-[#E5E7EB] bg-white">
+      <div ref={accountsRef}>
+      <Card className="overflow-hidden border-[#E5E7EB] bg-white">
         <CardHeader className="border-b border-[#E5E7EB] py-3">
           <CardTitle className="flex items-center gap-2 text-sm text-[#111827]">
             <Wallet className="h-4 w-4 text-[#A84D5F]" />
@@ -130,10 +166,12 @@ export default function CashierBalancePage() {
         </CardHeader>
         <CardContent className="p-0">
           {loading ? (
-            <div className="m-4 h-24 animate-pulse rounded-xl bg-[#FDF2F4]" />
+            <div className="p-3">
+              <TableSkeleton rows={5} columns={6} />
+            </div>
           ) : accounts.length === 0 ? (
             <p className="px-4 py-10 text-center text-xs text-[#6B7280]">
-              No leftover coin balances credited yet.
+              No off loading balances credited yet.
             </p>
           ) : (
             <div className="overflow-x-auto">
@@ -149,7 +187,7 @@ export default function CashierBalancePage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E5E7EB]">
-                  {accounts.map((a) => (
+                  {accountsPg.pageItems.map((a) => (
                     <tr key={a.userId} className="hover:bg-[#F8FAFC]">
                       <td className="px-4 py-3">
                         <Link href={`/players/${a.userId}`} className="flex items-center gap-2.5 hover:text-[#A84D5F]">
@@ -179,17 +217,36 @@ export default function CashierBalancePage() {
               </table>
             </div>
           )}
+          {!loading && (
+            <Pagination
+              page={accountsPg.page}
+              pageSize={accountsPg.pageSize}
+              totalItems={accountsPg.totalItems}
+              totalPages={accountsPg.totalPages}
+              onPageChange={accountsPg.setPage}
+              onPageSizeChange={accountsPg.setPageSize}
+              pageSizeOptions={[10, 25, 50]}
+              itemLabel="accounts"
+              scrollTargetRef={accountsRef}
+            />
+          )}
         </CardContent>
       </Card>
+      </div>
 
-      <Card className="border-[#E5E7EB] bg-white">
+      <div ref={ledgerRef}>
+      <Card className="overflow-hidden border-[#E5E7EB] bg-white">
         <CardHeader className="border-b border-[#E5E7EB] py-3">
           <CardTitle className="text-sm text-[#111827]">
             Immutable Balance Ledger ({transactions.length})
           </CardTitle>
         </CardHeader>
         <CardContent className="p-0">
-          {transactions.length === 0 ? (
+          {loading ? (
+            <div className="p-3">
+              <TableSkeleton rows={5} columns={6} />
+            </div>
+          ) : transactions.length === 0 ? (
             <p className="px-4 py-8 text-center text-xs text-[#6B7280]">No balance transactions yet.</p>
           ) : (
             <div className="overflow-x-auto">
@@ -205,7 +262,7 @@ export default function CashierBalancePage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E5E7EB]">
-                  {transactions.map((t) => {
+                  {txPg.pageItems.map((t) => {
                     const isDebit = t.type === "BUYIN_DEBIT";
                     return (
                       <tr key={t.id} className="hover:bg-[#F8FAFC]">
@@ -232,8 +289,22 @@ export default function CashierBalancePage() {
               </table>
             </div>
           )}
+          {!loading && (
+            <Pagination
+              page={txPg.page}
+              pageSize={txPg.pageSize}
+              totalItems={txPg.totalItems}
+              totalPages={txPg.totalPages}
+              onPageChange={txPg.setPage}
+              onPageSizeChange={txPg.setPageSize}
+              pageSizeOptions={[10, 25, 50]}
+              itemLabel="entries"
+              scrollTargetRef={ledgerRef}
+            />
+          )}
         </CardContent>
       </Card>
+      </div>
     </div>
   );
 }

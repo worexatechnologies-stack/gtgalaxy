@@ -68,6 +68,7 @@ function StaffAccountFormBody({
   onSaved: () => void;
 }) {
   const isEditing = Boolean(editingEmployee);
+  const isEditingSuperAdmin = editingEmployee?.role === "SUPER_ADMIN";
   const initialRole: ManagedRole =
     editingEmployee?.role === "KITCHEN_STAFF"
       ? "KITCHEN_STAFF"
@@ -134,10 +135,12 @@ function StaffAccountFormBody({
       const payload: Record<string, string> = {
         fullName: cleanName,
         email: cleanEmail,
-        role,
         phone: phone.trim(),
         shift: shift.trim(),
       };
+      if (!isEditingSuperAdmin) {
+        payload.role = role;
+      }
       if (password.length > 0) {
         payload.password = password;
       }
@@ -183,22 +186,31 @@ function StaffAccountFormBody({
       )}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Select
-          label="Role"
-          required
-          value={role}
-          onChange={(e) => handleRoleChange(e.target.value as ManagedRole)}
-          options={[
-            { value: "RECEPTIONIST", label: "Reception" },
-            { value: "KITCHEN_STAFF", label: "Kitchen Staff" },
-            { value: "CASHIER", label: "Cashier" },
-            { value: "DEALER", label: "Dealer" },
-            { value: "GAME_RUNNER", label: "Game Runner (GR)" },
-            { value: "MANAGER", label: "Manager (Supervisor)" },
-            { value: "BOUNCER", label: "Bouncer (Door Security)" },
-            { value: "LEADERBOARD", label: "Leaderboard" },
-          ]}
-        />
+        {isEditingSuperAdmin ? (
+          <Input
+            label="Role"
+            value="Super Admin (Protected)"
+            disabled
+            onChange={() => {}}
+          />
+        ) : (
+          <Select
+            label="Role"
+            required
+            value={role}
+            onChange={(e) => handleRoleChange(e.target.value as ManagedRole)}
+            options={[
+              { value: "RECEPTIONIST", label: "Reception" },
+              { value: "KITCHEN_STAFF", label: "Kitchen Staff" },
+              { value: "CASHIER", label: "Cashier" },
+              { value: "DEALER", label: "Dealer" },
+              { value: "GAME_RUNNER", label: "Game Runner (GR)" },
+              { value: "MANAGER", label: "Manager (Supervisor)" },
+              { value: "BOUNCER", label: "Bouncer (Door Security)" },
+              { value: "LEADERBOARD", label: "Leaderboard" },
+            ]}
+          />
+        )}
         <Input
           label="Full Name"
           required

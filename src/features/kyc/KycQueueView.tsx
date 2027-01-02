@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CheckCircle2, Clock3, FileSearch, RefreshCw, Search, ShieldX } from "lucide-react";
 import { toast } from "sonner";
 import { Button, Input, PageHeader, StatusBadge, SummaryCard, ViewProfilePhotoButton } from "@/components/ui";
+import { useMarkSidebarViewed } from "@/hooks/useMarkSidebarViewed";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { useAuthStore } from "@/store";
 import type { KycDocumentField, MemberKycApplication } from "@/types";
@@ -27,6 +28,8 @@ export function KycQueueView() {
   const canReview = user?.role === "RECEPTIONIST" || user?.role === "SUPER_ADMIN";
   const [applications, setApplications] = React.useState<MemberKycApplication[]>([]);
   const [loading, setLoading] = React.useState(true);
+  useMarkSidebarViewed("kyc", !loading);
+  useMarkSidebarViewed("superadmin", !loading);
   const [refreshing, setRefreshing] = React.useState(false);
   const [filter, setFilter] = React.useState<Filter>("ALL");
   const [search, setSearch] = React.useState("");

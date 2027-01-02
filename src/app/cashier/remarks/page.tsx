@@ -10,14 +10,20 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  CardSkeletonGrid,
+  ErrorBanner,
   Input,
   PageHeader,
+  Pagination,
+  Skeleton,
   StatusBadge,
 } from "@/components/ui";
+import { useMarkSidebarViewed } from "@/hooks/useMarkSidebarViewed";
+import { usePagination } from "@/hooks/usePagination";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { CashierNavPills } from "@/features/cashier/CashierDashboardView";
 import { formatRupees } from "@/features/gr/ChipCustodyShared";
-import { formatIstDateTime } from "@/features/gr/chipRequestTypes";
+import { cashToChips, formatIstDateTime } from "@/features/gr/chipRequestTypes";
 
 interface RemarkRow {
   id: string;
@@ -60,19 +66,35 @@ export default function CashierRemarksPage() {
     totalCancelledValueInr: 0,
   });
   const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
+  const listRef = React.useRef<HTMLDivElement>(null);
+  useMarkSidebarViewed("cashier-remarks", !loading);
   const [refreshing, setRefreshing] = React.useState(false);
 
   const load = React.useCallback(async () => {
-    const q = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : "";
-    const res = await fetch(`/api/cashier/remarks${q}`, { cache: "no-store" });
-    if (!res.ok) return;
-    const data = (await res.json()) as {
-      summary?: typeof summary;
-      remarks?: RemarkRow[];
-    };
-    if (data.summary) setSummary(data.summary);
-    setRemarks(data.remarks ?? []);
+    try {
+      const q = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : "";
+      const res = await fetch(`/api/cashier/remarks${q}`, { cache: "no-store" });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { message?: string };
+        throw new Error(body.message || `Failed to load remarks (${res.status}).`);
+      }
+      const data = (await res.json()) as {
+        summary?: typeof summary;
+        remarks?: RemarkRow[];
+      };
+      if (data.summary) setSummary(data.summary);
+      setRemarks(data.remarks ?? []);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load remarks.");
+    }
   }, [search]);
+
+  const remarksPg = usePagination(remarks, {
+    initialPageSize: 6,
+    resetKey: search,
+  });
 
   React.useEffect(() => {
     void load().finally(() => setLoading(false));
@@ -107,6 +129,21 @@ export default function CashierRemarksPage() {
 
       <CashierNavPills />
 
+      {error && (
+        <ErrorBanner
+          title="Could not load remarks"
+          message={error}
+          onRetry={() => {
+            setRefreshing(true);
+            void load().finally(() => setRefreshing(false));
+          }}
+          isRetrying={refreshing}
+        />
+      )}
+
+      {loading ? (
+        <CardSkeletonGrid count={3} />
+      ) : (
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="rounded-2xl border border-red-200 bg-red-50/70 p-4">
           <p className="text-[11px] font-semibold uppercase text-red-900">Mid-Session Withdrawals</p>
@@ -121,6 +158,7 @@ export default function CashierRemarksPage() {
           <p className="mt-1 font-mono text-2xl font-extrabold text-[#111827]">{formatRupees(summary.totalCancelledValueInr)}</p>
         </div>
       </div>
+      )}
 
       <Input
         value={search}
@@ -131,7 +169,25 @@ export default function CashierRemarksPage() {
       />
 
       {loading ? (
-        <div className="h-32 animate-pulse rounded-2xl bg-[#FDF2F4]" />
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="space-y-3 rounded-2xl border border-[#E5E7EB] bg-white p-4">
+              <div className="flex items-center justify-between gap-2">
+                <Skeleton className="h-5 w-44" />
+                <Skeleton className="h-5 w-20" />
+              </div>
+              <div className="flex items-center gap-3">
+                <Skeleton className="h-16 w-16 shrink-0 rounded-xl" />
+                <div className="flex-1 space-y-2">
+                  <Skeleton className="h-4 w-36" />
+                  <Skeleton className="h-3 w-48" />
+                  <Skeleton className="h-3 w-40" />
+                </div>
+              </div>
+              <Skeleton className="h-14 w-full rounded-xl" />
+            </div>
+          ))}
+        </div>
       ) : remarks.length === 0 ? (
         <Card className="border-[#E5E7EB] bg-white">
           <CardContent className="py-12 text-center text-xs text-[#6B7280]">
@@ -139,8 +195,9 @@ export default function CashierRemarksPage() {
           </CardContent>
         </Card>
       ) : (
+        <div ref={listRef} className="space-y-4">
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {remarks.map((r) => (
+          {remarksPg.pageItems.map((r) => (
             <Card key={r.id} className="border-red-200 bg-white">
               <CardHeader className="border-b border-red-100 bg-red-50/45 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -154,9 +211,14 @@ export default function CashierRemarksPage() {
                       variant="danger"
                     />
                   </div>
-                  <span className="font-mono text-sm font-extrabold text-red-800">
-                    {formatRupees(r.requestedAmountInr)}
-                  </span>
+                  <div className="text-right">
+                    <span className="font-mono text-sm font-extrabold text-red-800">
+                      {formatRupees(r.requestedAmountInr)}
+                    </span>
+                    <p className="font-mono text-[10px] text-[#A84D5F]">
+                      {formatRupees(cashToChips(r.requestedAmountInr))} pts
+                    </p>
+                  </div>
                 </div>
               </CardHeader>
               <CardContent className="space-y-3 p-4">
@@ -216,6 +278,21 @@ export default function CashierRemarksPage() {
               </CardContent>
             </Card>
           ))}
+        </div>
+        <div className="overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white">
+          <Pagination
+            page={remarksPg.page}
+            pageSize={remarksPg.pageSize}
+            totalItems={remarksPg.totalItems}
+            totalPages={remarksPg.totalPages}
+            onPageChange={remarksPg.setPage}
+            onPageSizeChange={remarksPg.setPageSize}
+            pageSizeOptions={[6, 12, 24]}
+            itemLabel="remarks"
+            scrollTargetRef={listRef}
+            className="border-t-0"
+          />
+        </div>
         </div>
       )}
     </div>

@@ -9,12 +9,30 @@ import {
   Post,
   Query,
   Req,
+  Res,
+  StreamableFile,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
+import type { Response } from "express";
+import { memoryStorage } from "multer";
 import { ChipPaymentMethod, ChipRequestStatus, Prisma } from "@prisma/client";
 import { randomBytes } from "node:crypto";
 import { OFFICIAL_CHIP_DENOMINATIONS } from "./chip-vault.controller";
+import {
+  CASH_BUYIN_STEP_INR,
+  CHIP_CASH_RATIO,
+  MAX_CASH_BUYIN_INR,
+  MIN_CASH_BUYIN_INR,
+  cashToChips,
+  chipsToCash,
+} from "./chip-ratio";
+import { formatCallTimeLabel, parseCallTimeInput } from "./call-time";
 import { NotificationsService } from "./notifications.service";
+import { nextChipRequestCode } from "./short-code";
+import { FinancialAccountingService } from "./financial-accounting.service";
 import { PrismaService } from "./prisma.service";
 import { RealtimeService } from "./realtime.service";
 import { AuthRequest, Roles, RolesGuard, SessionGuard } from "./security";
@@ -28,6 +46,52 @@ const DENOM_MAP = new Map<
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const MAX_AMOUNT_INR = 10_000_000;
 const MAX_COIN_QTY = 100_000;
+const MAX_PAYMENT_PROOF_BYTES = 5 * 1024 * 1024;
+const ALLOWED_PROOF_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+type UploadedProofFile = {
+  originalname: string;
+  mimetype: string;
+  size: number;
+  buffer: Buffer;
+};
+
+function detectImageMime(buffer: Buffer): "image/jpeg" | "image/png" | "image/webp" | null {
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return "image/jpeg";
+  }
+  if (
+    buffer.length >= 8 &&
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47 &&
+    buffer[4] === 0x0d &&
+    buffer[5] === 0x0a &&
+    buffer[6] === 0x1a &&
+    buffer[7] === 0x0a
+  ) {
+    return "image/png";
+  }
+  if (
+    buffer.length >= 12 &&
+    buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
+    buffer.subarray(8, 12).toString("ascii") === "WEBP"
+  ) {
+    return "image/webp";
+  }
+  return null;
+}
+
+function safeProofFileName(original: string, mime: string): string {
+  const ext = mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : "jpg";
+  const base = original
+    .replace(/\.[^.]+$/, "")
+    .replace(/[^a-zA-Z0-9._-]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 60);
+  return `${base || "upi-proof"}.${ext}`;
+}
 
 export interface ChipRequestItemPayload {
   denomination: number;
@@ -116,7 +180,8 @@ export class ChipRequestsController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeService,
-    private readonly notifications: NotificationsService
+    private readonly notifications: NotificationsService,
+    private readonly accounting: FinancialAccountingService
   ) {}
 
   @Get()
@@ -141,13 +206,14 @@ export class ChipRequestsController {
       this.prisma.chipRequest.groupBy({
         by: ["status"],
         _count: { _all: true },
-        _sum: { totalChipValueInr: true },
+        _sum: { totalChipValueInr: true, requestedAmountInr: true },
       }),
       this.prisma.chipRequest.count({
         where: { isExtraRequest: true },
       }),
       this.prisma.chipRequest.findMany({
         where,
+        omit: { paymentProofData: true },
         include: {
           user: {
             select: {
@@ -215,7 +281,7 @@ export class ChipRequestsController {
               status: { not: "CANCELLED" },
             },
             _count: { _all: true },
-            _sum: { totalChipValueInr: true },
+            _sum: { totalChipValueInr: true, requestedAmountInr: true },
           })
         : [];
 
@@ -230,17 +296,22 @@ export class ChipRequestsController {
     let cancelled = 0;
     let pendingValueInr = 0;
     let verifiedValueInr = 0;
+    let pendingCashInr = 0;
+    let verifiedCashInr = 0;
 
     for (const g of statusGroups) {
       const cnt = g._count._all;
-      const sum = g._sum.totalChipValueInr ?? 0;
+      const sumChips = g._sum.totalChipValueInr ?? 0;
+      const sumCash = g._sum.requestedAmountInr ?? chipsToCash(sumChips);
       totalRequests += cnt;
       if (g.status === "PENDING") {
         pending = cnt;
-        pendingValueInr = sum;
+        pendingValueInr = sumChips;
+        pendingCashInr = sumCash;
       } else if (g.status === "PAYMENT_VERIFIED") {
         verified = cnt;
-        verifiedValueInr = sum;
+        verifiedValueInr = sumChips;
+        verifiedCashInr = sumCash;
       } else if (g.status === "PAYMENT_REJECTED") {
         rejected = cnt;
       } else if (g.status === "CANCELLED") {
@@ -257,7 +328,7 @@ export class ChipRequestsController {
       cur.activeCount += row._count._all;
       if (row.status === "PENDING") cur.pendingCount += row._count._all;
       if (row.status === "PAYMENT_VERIFIED") {
-        cur.verifiedInr += row._sum.totalChipValueInr ?? 0;
+        cur.verifiedInr += row._sum.requestedAmountInr ?? 0;
       }
       perBookingStats.set(row.seatBookingId, cur);
     }
@@ -290,12 +361,20 @@ export class ChipRequestsController {
           roundNumber: r.roundNumber,
           isExtraRequest: r.isExtraRequest,
           requestedAmountInr: r.requestedAmountInr,
+          cashAmountInr: r.requestedAmountInr,
           items,
           compactBreakdown: compactItems(items),
           totalChipValueInr: r.totalChipValueInr,
+          chipPoints: r.totalChipValueInr,
           totalChipCount: r.totalChipCount,
           paymentMethod: r.paymentMethod,
           paymentReference: r.paymentReference,
+          hasPaymentProof: Boolean(r.paymentProofMimeType),
+          paymentProofUrl: r.paymentProofMimeType
+            ? `/api/chip-requests/${r.id}/payment-proof`
+            : null,
+          paymentProofFileName: r.paymentProofFileName ?? null,
+          paymentProofSize: r.paymentProofSize ?? null,
           givenAt: (r.givenAt ?? r.createdAt).toISOString(),
           checkedInAt: r.seatBooking?.checkedInAt?.toISOString() ?? null,
           seatInAt: r.seatBooking?.seatInAt?.toISOString() ?? null,
@@ -351,6 +430,8 @@ export class ChipRequestsController {
         extraCount,
         pendingValueInr,
         verifiedValueInr,
+        pendingCashInr,
+        verifiedCashInr,
       },
       activePlayers: activeBookings.map((b) => {
         const st = perBookingStats.get(b.id);
@@ -373,6 +454,7 @@ export class ChipRequestsController {
           chairs: b.chairs.map((c) => c.chairLabel),
           checkedInAt: b.checkedInAt?.toISOString() ?? null,
           seatInAt: b.seatInAt?.toISOString() ?? null,
+          plannedMinutes: b.plannedMinutes ?? null,
           priorRequestCount: st?.activeCount ?? 0,
           priorPendingCount: st?.pendingCount ?? 0,
           priorVerifiedInr: st?.verifiedInr ?? 0,
@@ -395,6 +477,9 @@ export class ChipRequestsController {
       paymentReference?: string;
       givenAt?: string;
       note?: string;
+      callTimeMinutes?: number | string | null;
+      plannedMinutes?: number | string | null;
+      plannedHours?: number | string | null;
     }
   ) {
     const seatBookingId = (body.seatBookingId ?? "").trim();
@@ -402,6 +487,12 @@ export class ChipRequestsController {
       throw new BadRequestException("Select a checked-in player first.");
     }
     assertUuid(seatBookingId, "booking ID");
+
+    const parsedCallTime = parseCallTimeInput(body);
+    if (parsedCallTime.error) {
+      throw new BadRequestException(parsedCallTime.error);
+    }
+    const callTimeInput = parsedCallTime.value;
 
     const requestedAmountInr =
       typeof body.requestedAmountInr === "number"
@@ -411,19 +502,35 @@ export class ChipRequestsController {
           : NaN;
     if (
       !Number.isInteger(requestedAmountInr) ||
-      requestedAmountInr < 50 ||
-      requestedAmountInr > MAX_AMOUNT_INR ||
-      requestedAmountInr % 50 !== 0
+      requestedAmountInr < MIN_CASH_BUYIN_INR ||
+      requestedAmountInr > MAX_CASH_BUYIN_INR ||
+      requestedAmountInr % CASH_BUYIN_STEP_INR !== 0
     ) {
       throw new BadRequestException(
-        "Enter a valid requested amount (whole multiple of 50, between 50 and 1,00,00,000)."
+        `Enter cash invested in multiples of ${CASH_BUYIN_STEP_INR.toLocaleString("en-IN")} (e.g. 5,000 = 50 chips, 15,000 = 150 chips).`
       );
     }
+    const expectedChipPoints = cashToChips(requestedAmountInr);
 
-    if (!Array.isArray(body.items) || body.items.length === 0) {
-      throw new BadRequestException(
-        "Select at least one chip denomination and quantity."
-      );
+    // Allow optional GR coin mix; if omitted, auto-split starting from Black 50 / White 100 upward.
+    let rawItemsInput = body.items;
+    if (!Array.isArray(rawItemsInput) || rawItemsInput.length === 0) {
+      let rem = expectedChipPoints;
+      const autoMap = new Map<number, number>();
+      const add = (denom: number, qty: number) => {
+        const take = Math.max(0, Math.min(qty, Math.floor(rem / denom)));
+        if (take > 0) {
+          autoMap.set(denom, (autoMap.get(denom) ?? 0) + take);
+          rem -= take * denom;
+        }
+      };
+      for (const denom of [25000, 5000, 1000, 500, 100, 50]) {
+        if (rem >= denom) add(denom, Math.floor(rem / denom));
+      }
+      rawItemsInput = Array.from(autoMap.entries()).map(([denomination, quantity]) => ({
+        denomination,
+        quantity,
+      }));
     }
 
     const seenDenoms = new Set<number>();
@@ -431,7 +538,7 @@ export class ChipRequestsController {
     let totalChipValueInr = 0;
     let totalChipCount = 0;
 
-    for (const rawItem of body.items) {
+    for (const rawItem of rawItemsInput) {
       const denom = Number(rawItem?.denomination);
       const qty = Number(rawItem?.quantity);
       const spec = DENOM_MAP.get(denom);
@@ -465,9 +572,9 @@ export class ChipRequestsController {
     }
     normalizedItems.sort((a, b) => a.denomination - b.denomination);
 
-    if (totalChipValueInr !== requestedAmountInr) {
+    if (totalChipValueInr !== expectedChipPoints) {
       throw new BadRequestException(
-        `Selected chip total (${totalChipValueInr.toLocaleString("en-IN")}) must match the requested amount (${requestedAmountInr.toLocaleString("en-IN")}).`
+        `Selected chips (${totalChipValueInr.toLocaleString("en-IN")}) must equal cash minus 2 zeros (${requestedAmountInr.toLocaleString("en-IN")} ÷ ${CHIP_CASH_RATIO} = ${expectedChipPoints.toLocaleString("en-IN")} chips).`
       );
     }
 
@@ -509,9 +616,9 @@ export class ChipRequestsController {
     } | null = null;
 
     for (let attempt = 0; attempt < 5; attempt += 1) {
-      const requestCode = generateRequestCode();
       try {
         created = await this.prisma.$transaction(async (tx) => {
+          const requestCode = await nextChipRequestCode(tx);
           const lockedBookings = await tx.$queryRaw<
             Array<{
               id: string;
@@ -520,8 +627,9 @@ export class ChipRequestsController {
               tableLabel: string;
               checkedInAt: Date | null;
               checkedOutAt: Date | null;
+              plannedMinutes: number | null;
             }>
-          >`SELECT "id", "userId", "tableId", "tableLabel", "checkedInAt", "checkedOutAt" FROM "SeatBooking" WHERE "id" = ${seatBookingId}::uuid FOR UPDATE`;
+          >`SELECT "id", "userId", "tableId", "tableLabel", "checkedInAt", "checkedOutAt", "plannedMinutes" FROM "SeatBooking" WHERE "id" = ${seatBookingId}::uuid FOR UPDATE`;
 
           const booking = lockedBookings[0];
           if (!booking) {
@@ -551,16 +659,16 @@ export class ChipRequestsController {
                 paymentMethod: "BALANCE",
                 status: "PENDING",
               },
-              _sum: { totalChipValueInr: true },
+              _sum: { requestedAmountInr: true },
             });
-            const reservedInr = openReserved._sum.totalChipValueInr ?? 0;
+            const reservedInr = openReserved._sum.requestedAmountInr ?? 0;
             const availableBalance = Math.max(0, currentBalance - reservedInr);
             if (availableBalance < requestedAmountInr) {
               throw new ConflictException(
                 `Insufficient Club Balance. Available: ${availableBalance.toLocaleString("en-IN")}` +
                   (reservedInr > 0
                     ? ` (Balance: ${currentBalance.toLocaleString("en-IN")}, ${reservedInr.toLocaleString("en-IN")} pending in another request).`
-                    : `. Requested: ${requestedAmountInr.toLocaleString("en-IN")}.`)
+                    : `. Requested cash: ${requestedAmountInr.toLocaleString("en-IN")}.`)
               );
             }
           }
@@ -588,6 +696,23 @@ export class ChipRequestsController {
           const seatLabels = chairs.map((c) => c.chairLabel);
           const roundNumber = priorAllCount + 1;
           const isExtraRequest = priorActiveCount > 0;
+          const nextPlannedMinutes =
+            callTimeInput !== undefined ? callTimeInput : booking.plannedMinutes;
+          if (!isExtraRequest && (!nextPlannedMinutes || nextPlannedMinutes <= 0)) {
+            throw new BadRequestException(
+              "Set the player's Call Time (e.g. 10m, 1h–10h, or custom minutes) before starting their first buy-in."
+            );
+          }
+          if (callTimeInput !== undefined && callTimeInput !== booking.plannedMinutes) {
+            await tx.seatBooking.update({
+              where: { id: booking.id },
+              data: { plannedMinutes: nextPlannedMinutes },
+            });
+          }
+          const callTimeLabel =
+            nextPlannedMinutes && nextPlannedMinutes > 0
+              ? ` · Call Time: ${formatCallTimeLabel(nextPlannedMinutes)}`
+              : "";
           const playerName = player?.fullName ?? "Club Member";
           const playerCode =
             player?.employeeId || `PK-${booking.userId.slice(0, 6).toUpperCase()}`;
@@ -625,8 +750,28 @@ export class ChipRequestsController {
               actorId: request.user.id,
               actorName: grName,
               action: isExtraRequest ? "CHIP_REQUEST_EXTRA" : "CHIP_REQUEST_CREATED",
-              details: `${requestCode}${isExtraRequest ? " [EXTRA]" : ""} · ${playerName} (${playerCode}) · ${totalChipValueInr.toLocaleString("en-IN")} (${breakdown}) · ${paymentMethod}${paymentReference ? ` Ref: ${paymentReference}` : ""} · Time: ${givenAtLabel} · Forwarded to Cashier (Pending)`,
+              details: `${requestCode}${isExtraRequest ? " [EXTRA]" : ""} · ${playerName} (${playerCode}) · Invested ${requestedAmountInr.toLocaleString("en-IN")} → ${totalChipValueInr.toLocaleString("en-IN")} chips (${breakdown}) · ${paymentMethod}${paymentReference ? ` Ref: ${paymentReference}` : ""}${callTimeLabel} · Time: ${givenAtLabel} · Forwarded to Cashier (Pending)`,
             },
+          });
+
+          await this.accounting.recordEntry(tx, {
+            idempotencyKey: `cr-pending-${row.id}`,
+            playerId: booking.userId,
+            grId: request.user.id,
+            grName,
+            seatBookingId: booking.id,
+            referenceType: "CHIP_REQUEST",
+            referenceId: row.id,
+            referenceCode: row.requestCode,
+            type: "DEPOSIT_PENDING",
+            amountInr: requestedAmountInr,
+            tokenQty: totalChipValueInr,
+            denominationBreakdown: normalizedItems,
+            paymentMethod,
+            paymentReference,
+            status: "PENDING",
+            note: `${isExtraRequest ? "Extra " : ""}Deposit request (${requestedAmountInr.toLocaleString("en-IN")} / 100 = ${totalChipValueInr} tokens)`,
+            createdAt: givenAt,
           });
 
           return {
@@ -665,18 +810,11 @@ export class ChipRequestsController {
         recipientRole: "CASHIER",
         category: "TOKENS",
         type: created.isExtraRequest ? "CHIP_REQUEST_EXTRA" : "CHIP_REQUEST_CREATED",
-        title: `${extraPrefix}Chip Request ${created.requestCode} · ${created.totalChipValueInr.toLocaleString("en-IN")}`,
-        message: `${created.playerName} (${created.playerCode}) at ${created.tableLabel}${created.seatLabels.length ? ` (${created.seatLabels.join(", ")})` : ""} · ${compactItems(normalizedItems)} · ${paymentMethod}${paymentReference ? ` (${paymentReference})` : ""} · Submitted by ${grName} at ${givenAtLabel}.`,
+        title: `${extraPrefix}Chip Request ${created.requestCode} · ${requestedAmountInr.toLocaleString("en-IN")} → ${created.totalChipValueInr.toLocaleString("en-IN")} chips`,
+        message: `${created.playerName} (${created.playerCode}) at ${created.tableLabel}${created.seatLabels.length ? ` (${created.seatLabels.join(", ")})` : ""} · Cash ${requestedAmountInr.toLocaleString("en-IN")} (${compactItems(normalizedItems)}) · ${paymentMethod}${paymentReference ? ` (${paymentReference})` : ""} · by ${grName} at ${givenAtLabel}.`,
         href: "/cashier/requests",
       },
-      {
-        recipientRole: "GAME_RUNNER",
-        category: "TOKENS",
-        type: "CHIP_REQUEST_SENT",
-        title: `Sent to Cashier · ${created.requestCode}`,
-        message: `${extraPrefix}${created.totalChipValueInr.toLocaleString("en-IN")} (${compactItems(normalizedItems)}) for ${created.playerName} forwarded to Cashier.`,
-        href: "/gr/history",
-      },
+      // Removed self-echo CHIP_REQUEST_SENT back to GR (GR already sees submit confirmation)
       // Super Admin monitors live dashboards directly — zero notifications sent
     ]);
 
@@ -738,11 +876,12 @@ export class ChipRequestsController {
           userId: string;
           tableLabel: string;
           status: ChipRequestStatus;
+          requestedAmountInr: number;
           totalChipValueInr: number;
           paymentMethod: ChipPaymentMethod;
           paymentReference: string | null;
         }>
-      >`SELECT "id", "requestCode", "seatBookingId", "userId", "tableLabel", "status", "totalChipValueInr", "paymentMethod", "paymentReference" FROM "ChipRequest" WHERE "id" = ${id}::uuid FOR UPDATE`;
+      >`SELECT "id", "requestCode", "seatBookingId", "userId", "tableLabel", "status", "requestedAmountInr", "totalChipValueInr", "paymentMethod", "paymentReference" FROM "ChipRequest" WHERE "id" = ${id}::uuid FOR UPDATE`;
 
       const row = locked[0];
       if (!row) {
@@ -757,7 +896,7 @@ export class ChipRequestsController {
       const finalRef = incomingRef ?? row.paymentReference;
       let debitedBalanceAfter: number | null = null;
 
-      // Atomically debit PlayerBalanceAccount when Cashier verifies a BALANCE buy-in
+      // Atomically debit PlayerBalanceAccount in CASH (requestedAmountInr) when verifying a BALANCE buy-in
       if (decision === "PAYMENT_VERIFIED" && row.paymentMethod === "BALANCE") {
         const balRows = await tx.$queryRaw<
           Array<{ balanceInr: number; totalDebitedInr: number }>
@@ -768,16 +907,16 @@ export class ChipRequestsController {
           FOR UPDATE
         `;
         const acct = balRows[0];
-        if (!acct || acct.balanceInr < row.totalChipValueInr) {
+        if (!acct || acct.balanceInr < row.requestedAmountInr) {
           throw new ConflictException(
-            `Insufficient Club Balance to verify ${row.requestCode}. Available: ${(acct?.balanceInr ?? 0).toLocaleString("en-IN")}, Needed: ${row.totalChipValueInr.toLocaleString("en-IN")}.`
+            `Insufficient Club Balance to verify ${row.requestCode}. Available: ${(acct?.balanceInr ?? 0).toLocaleString("en-IN")}, Needed: ${row.requestedAmountInr.toLocaleString("en-IN")} cash.`
           );
         }
         const updatedAcct = await tx.playerBalanceAccount.update({
           where: { userId: row.userId },
           data: {
-            balanceInr: { decrement: row.totalChipValueInr },
-            totalDebitedInr: { increment: row.totalChipValueInr },
+            balanceInr: { decrement: row.requestedAmountInr },
+            totalDebitedInr: { increment: row.requestedAmountInr },
           },
         });
         debitedBalanceAfter = updatedAcct.balanceInr;
@@ -785,10 +924,10 @@ export class ChipRequestsController {
           data: {
             userId: row.userId,
             type: "BUYIN_DEBIT",
-            amountInr: row.totalChipValueInr,
+            amountInr: row.requestedAmountInr,
             balanceAfterInr: updatedAcct.balanceInr,
             seatBookingId: row.seatBookingId,
-            note: `Used Club Balance for ${row.requestCode} buy-in`,
+            note: `Used Club Balance ${row.requestedAmountInr.toLocaleString("en-IN")} cash → ${row.totalChipValueInr.toLocaleString("en-IN")} chips (${row.requestCode})`,
             actorId: request.user.id,
             actorName: cashierName,
             actorRole: request.user.role,
@@ -824,8 +963,32 @@ export class ChipRequestsController {
             decision === "PAYMENT_VERIFIED"
               ? "CHIP_REQUEST_VERIFIED"
               : "CHIP_REQUEST_REJECTED",
-          details: `${row.requestCode} · ${player?.fullName ?? "Guest"} · ${row.totalChipValueInr.toLocaleString("en-IN")} (${row.paymentMethod}${finalRef ? ` Ref: ${finalRef}` : ""}) marked ${decision === "PAYMENT_VERIFIED" ? "Payment Verified" : "Payment Rejected"}${debitedBalanceAfter !== null ? ` · Balance after: ${debitedBalanceAfter.toLocaleString("en-IN")}` : ""}${note ? ` · ${note}` : ""}`,
+          details: `${row.requestCode} · ${player?.fullName ?? "Guest"} · Invested ${row.requestedAmountInr.toLocaleString("en-IN")} → ${row.totalChipValueInr.toLocaleString("en-IN")} chips (${row.paymentMethod}${finalRef ? ` Ref: ${finalRef}` : ""}) marked ${decision === "PAYMENT_VERIFIED" ? "Payment Verified" : "Payment Rejected"}${debitedBalanceAfter !== null ? ` · Balance after: ${debitedBalanceAfter.toLocaleString("en-IN")}` : ""}${note ? ` · ${note}` : ""}`,
         },
+      });
+
+      await this.accounting.recordEntry(tx, {
+        idempotencyKey: `cr-decision-${row.id}`,
+        playerId: row.userId,
+        cashierId: request.user.id,
+        cashierName,
+        seatBookingId: row.seatBookingId,
+        referenceType: "CHIP_REQUEST",
+        referenceId: row.id,
+        referenceCode: row.requestCode,
+        type:
+          decision === "PAYMENT_VERIFIED"
+            ? row.paymentMethod === "BALANCE"
+              ? "BALANCE_BUYIN_DEBIT"
+              : "DEPOSIT_VERIFIED"
+            : "DEPOSIT_REJECTED",
+        amountInr: row.requestedAmountInr,
+        tokenQty: row.totalChipValueInr,
+        paymentMethod: row.paymentMethod,
+        paymentReference: finalRef,
+        status: decision === "PAYMENT_VERIFIED" ? "VERIFIED" : "REJECTED",
+        note: note ?? `${row.paymentMethod} ${decision === "PAYMENT_VERIFIED" ? "verified" : "rejected"} by ${cashierName}`,
+        createdAt: now,
       });
 
       return {
@@ -833,6 +996,7 @@ export class ChipRequestsController {
         requestCode: saved.requestCode,
         userId: saved.userId,
         playerName: player?.fullName ?? "Guest",
+        requestedAmountInr: saved.requestedAmountInr,
         totalChipValueInr: saved.totalChipValueInr,
         status: saved.status,
       };
@@ -845,7 +1009,7 @@ export class ChipRequestsController {
         category: "TOKENS",
         type: updated.status,
         title: `${updated.requestCode} · ${isVerified ? "Payment Verified" : "Payment Rejected"}`,
-        message: `Cashier (${cashierName}) marked ${updated.totalChipValueInr.toLocaleString("en-IN")} for ${updated.playerName} as ${isVerified ? "Payment Verified — Cashier will issue coins to you" : "Payment Rejected"}${note ? ` — ${note}` : ""}.`,
+        message: `Cashier (${cashierName}) marked ${updated.requestedAmountInr.toLocaleString("en-IN")} cash → ${updated.totalChipValueInr.toLocaleString("en-IN")} chips for ${updated.playerName} as ${isVerified ? "Payment Verified — Cashier will issue coins to you" : "Payment Rejected"}${note ? ` — ${note}` : ""}.`,
         href: "/gr/history",
       },
       // Dealer paused & Super Admin monitors live dashboards without notifications
@@ -854,7 +1018,7 @@ export class ChipRequestsController {
         category: "TOKENS",
         type: updated.status,
         title: isVerified ? "Chip Payment Verified" : "Chip Payment Rejected",
-        message: `Request ${updated.requestCode} (${updated.totalChipValueInr.toLocaleString("en-IN")}) was ${isVerified ? "verified by Cashier" : `rejected by Cashier${note ? `: ${note}` : ""}`}.`,
+        message: `Request ${updated.requestCode} (${updated.requestedAmountInr.toLocaleString("en-IN")} cash → ${updated.totalChipValueInr.toLocaleString("en-IN")} chips) was ${isVerified ? "verified by Cashier" : `rejected by Cashier${note ? `: ${note}` : ""}`}.`,
         href: "/member-dashboard",
       },
     ]);
@@ -899,10 +1063,11 @@ export class ChipRequestsController {
           seatBookingId: string;
           userId: string;
           status: ChipRequestStatus;
+          requestedAmountInr: number;
           totalChipValueInr: number;
           paymentMethod: ChipPaymentMethod;
         }>
-      >`SELECT "id", "requestCode", "seatBookingId", "userId", "status", "totalChipValueInr", "paymentMethod" FROM "ChipRequest" WHERE "id" = ${id}::uuid FOR UPDATE`;
+      >`SELECT "id", "requestCode", "seatBookingId", "userId", "status", "requestedAmountInr", "totalChipValueInr", "paymentMethod" FROM "ChipRequest" WHERE "id" = ${id}::uuid FOR UPDATE`;
 
       const row = locked[0];
       if (!row) {
@@ -920,7 +1085,7 @@ export class ChipRequestsController {
       });
       if (existingIssue) {
         throw new ConflictException(
-          `Physical coins were already issued (${existingIssue.issueCode}). Submit a Leftover Return instead so Vault stock balances.`
+          `Physical coins were already issued (${existingIssue.issueCode}). Submit an Off Loading request instead so Vault stock balances.`
         );
       }
 
@@ -941,12 +1106,12 @@ export class ChipRequestsController {
         if (acct) {
           const refundDebitReduction = Math.min(
             acct.totalDebitedInr,
-            row.totalChipValueInr
+            row.requestedAmountInr
           );
           const refundedAcct = await tx.playerBalanceAccount.update({
             where: { userId: row.userId },
             data: {
-              balanceInr: { increment: row.totalChipValueInr },
+              balanceInr: { increment: row.requestedAmountInr },
               totalDebitedInr: { decrement: refundDebitReduction },
             },
           });
@@ -954,10 +1119,10 @@ export class ChipRequestsController {
             data: {
               userId: row.userId,
               type: "REVERSAL",
-              amountInr: row.totalChipValueInr,
+              amountInr: row.requestedAmountInr,
               balanceAfterInr: refundedAcct.balanceInr,
               seatBookingId: row.seatBookingId,
-              note: `Refunded Club Balance for cancelled ${row.requestCode}: ${reason}`,
+              note: `Refunded Club Balance ${row.requestedAmountInr.toLocaleString("en-IN")} cash for cancelled ${row.requestCode}: ${reason}`,
               actorId: request.user.id,
               actorName,
               actorRole: request.user.role,
@@ -997,6 +1162,29 @@ export class ChipRequestsController {
         },
       });
 
+      await this.accounting.recordEntry(tx, {
+        idempotencyKey: `cr-cancel-${row.id}`,
+        playerId: row.userId,
+        grId: request.user.role === "GAME_RUNNER" ? request.user.id : null,
+        grName: request.user.role === "GAME_RUNNER" ? actorName : null,
+        cashierId: request.user.role === "CASHIER" ? request.user.id : null,
+        cashierName: request.user.role === "CASHIER" ? actorName : null,
+        seatBookingId: row.seatBookingId,
+        referenceType: "CHIP_REQUEST",
+        referenceId: row.id,
+        referenceCode: row.requestCode,
+        type:
+          row.status === "PAYMENT_VERIFIED" && row.paymentMethod === "BALANCE"
+            ? "BALANCE_BUYIN_REVERSAL"
+            : "DEPOSIT_CANCELLED",
+        amountInr: row.requestedAmountInr,
+        tokenQty: row.totalChipValueInr,
+        paymentMethod: row.paymentMethod,
+        status: "CANCELLED",
+        note: reason,
+        createdAt: now,
+      });
+
       return { saved, playerName: player?.fullName ?? "Guest", isWithdrawal };
     });
 
@@ -1027,5 +1215,103 @@ export class ChipRequestsController {
       withdrawalRemark: reason,
       cancelledAt: now.toISOString(),
     };
+  }
+
+  /** Upload UPI payment proof photo directly into PostgreSQL bytea binary column. */
+  @Post(":id/payment-proof")
+  @Roles("GAME_RUNNER", "SUPER_ADMIN")
+  @UseInterceptors(
+    FileInterceptor("photo", {
+      storage: memoryStorage(),
+      limits: { files: 1, fileSize: MAX_PAYMENT_PROOF_BYTES },
+      fileFilter: (_req, file, callback) => {
+        const ok = ALLOWED_PROOF_MIME_TYPES.includes(file.mimetype);
+        callback(
+          ok
+            ? null
+            : new BadRequestException("Upload a JPG, PNG, or WEBP UPI proof photo (max 5 MB)."),
+          ok
+        );
+      },
+    })
+  )
+  async uploadPaymentProof(
+    @Param("id") id: string,
+    @Req() request: AuthRequest,
+    @UploadedFile() file?: UploadedProofFile
+  ) {
+    assertUuid(id, "chip request ID");
+    if (!file || !file.buffer || file.buffer.length === 0) {
+      throw new BadRequestException("Select a UPI payment proof image to upload.");
+    }
+    if (file.size > MAX_PAYMENT_PROOF_BYTES || file.buffer.length > MAX_PAYMENT_PROOF_BYTES) {
+      throw new BadRequestException("UPI proof photo must be 5 MB or smaller.");
+    }
+    const detectedMime = detectImageMime(file.buffer);
+    if (!detectedMime) {
+      throw new BadRequestException("Invalid image file. Upload a genuine JPG, PNG, or WEBP photo.");
+    }
+
+    const existing = await this.prisma.chipRequest.findUnique({
+      where: { id },
+      select: { id: true, requestCode: true, paymentMethod: true, status: true },
+    });
+    if (!existing) {
+      throw new NotFoundException("Chip request not found.");
+    }
+    if (existing.paymentMethod !== "UPI") {
+      throw new BadRequestException("Payment proof photos can only be attached to UPI requests.");
+    }
+
+    const fileName = safeProofFileName(file.originalname || "upi-proof", detectedMime);
+    const bytes = new Uint8Array(file.buffer);
+    await this.prisma.chipRequest.update({
+      where: { id: existing.id },
+      data: {
+        paymentProofData: bytes,
+        paymentProofMimeType: detectedMime,
+        paymentProofFileName: fileName,
+        paymentProofSize: file.buffer.length,
+      },
+    });
+
+    this.realtime.publish("chip-requests.updated");
+    this.realtime.publish("cashier.updated");
+    return {
+      success: true,
+      id: existing.id,
+      requestCode: existing.requestCode,
+      hasPaymentProof: true,
+      paymentProofUrl: `/api/chip-requests/${existing.id}/payment-proof`,
+      paymentProofFileName: fileName,
+      paymentProofSize: file.buffer.length,
+    };
+  }
+
+  /** Stream binary UPI payment proof image from PostgreSQL bytea. */
+  @Get(":id/payment-proof")
+  @Roles("GAME_RUNNER", "CASHIER", "SUPER_ADMIN", "MANAGER", "ADMIN")
+  async getPaymentProof(
+    @Param("id") id: string,
+    @Res({ passthrough: true }) response: Response
+  ) {
+    assertUuid(id, "chip request ID");
+    const row = await this.prisma.chipRequest.findUnique({
+      where: { id },
+      select: {
+        paymentProofData: true,
+        paymentProofMimeType: true,
+        paymentProofFileName: true,
+      },
+    });
+    if (!row || !row.paymentProofData || !row.paymentProofMimeType) {
+      throw new NotFoundException("No UPI payment proof uploaded for this request.");
+    }
+    const safeName = (row.paymentProofFileName || "upi-proof.jpg").replace(/[^a-zA-Z0-9._-]/g, "_");
+    response.setHeader("Content-Type", row.paymentProofMimeType);
+    response.setHeader("Content-Disposition", `inline; filename="${safeName}"`);
+    response.setHeader("Cache-Control", "private, max-age=300");
+    response.setHeader("X-Content-Type-Options", "nosniff");
+    return new StreamableFile(Buffer.from(row.paymentProofData));
   }
 }

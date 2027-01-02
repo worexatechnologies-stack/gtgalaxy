@@ -27,92 +27,13 @@ import {
 } from "@/features/gr/ChipCustodyShared";
 import type { ChipRequestRecord, ChipRequestSummary } from "@/features/gr/chipRequestTypes";
 
-export function CashierNavPills({
-  pendingRequests,
-  readyToIssue,
-  pendingReturns,
-}: {
+export function CashierNavPills(_props: {
   pendingRequests?: number;
   readyToIssue?: number;
   pendingReturns?: number;
 }) {
-  const [live, setLive] = React.useState<{
-    pendingRequests: number;
-    readyToIssue: number;
-    pendingReturns: number;
-  }>({ pendingRequests: 0, readyToIssue: 0, pendingReturns: 0 });
-  const autoLoad =
-    pendingRequests === undefined ||
-    readyToIssue === undefined ||
-    pendingReturns === undefined;
-
-  const loadCounts = React.useCallback(async () => {
-    if (!autoLoad) return;
-    try {
-      const [reqRes, cusRes] = await Promise.all([
-        fetch("/api/chip-requests", { cache: "no-store" }),
-        fetch("/api/chip-custody", { cache: "no-store" }),
-      ]);
-      const reqJson = reqRes.ok
-        ? ((await reqRes.json()) as { requests?: ChipRequestRecord[] })
-        : {};
-      const cusJson = cusRes.ok
-        ? ((await cusRes.json()) as {
-            summary?: { pendingReturns?: number; discrepancyHolds?: number };
-          })
-        : {};
-      const list = reqJson.requests ?? [];
-      setLive({
-        pendingRequests: list.filter((r) => r.status === "PENDING").length,
-        readyToIssue: list.filter(
-          (r) => r.status === "PAYMENT_VERIFIED" && !r.chipIssue
-        ).length,
-        pendingReturns:
-          (cusJson.summary?.pendingReturns ?? 0) +
-          (cusJson.summary?.discrepancyHolds ?? 0),
-      });
-    } catch {
-      // Non-blocking badge refresh
-    }
-  }, [autoLoad]);
-
-  React.useEffect(() => {
-    void loadCounts();
-  }, [loadCounts]);
-
-  useRealtimeRefresh(
-    ["chip-requests.updated", "chip-custody.updated", "tokens.updated"],
-    loadCounts
-  );
-
-  return (
-    <SectionNavPills
-      items={[
-        { href: "/cashier", label: "Overview" },
-        {
-          href: "/cashier/requests",
-          label: "GR Requests",
-          count: pendingRequests ?? live.pendingRequests,
-        },
-        {
-          href: "/cashier/issue",
-          label: "Issue to GR",
-          count: readyToIssue ?? live.readyToIssue,
-        },
-        {
-          href: "/cashier/returns",
-          label: "Leftover Returns",
-          count: pendingReturns ?? live.pendingReturns,
-        },
-        { href: "/cashier/amount", label: "Amount" },
-        { href: "/cashier/reference", label: "Reference" },
-        { href: "/cashier/bonus", label: "Bonus" },
-        { href: "/cashier/remarks", label: "Remark" },
-        { href: "/cashier/balance", label: "Balance" },
-        { href: "/chips", label: "Vault" },
-      ]}
-    />
-  );
+  // Duplicate top pill bar removed — Cashier sidebar already lists every active route cleanly.
+  return null;
 }
 
 export function CashierDashboardView() {
@@ -171,7 +92,7 @@ export function CashierDashboardView() {
     <div className="mx-auto w-full max-w-[1440px] space-y-5 pb-8">
       <PageHeader
         title="Cashier Overview"
-        description="Real-time physical chip custody pipeline — verify GR requests, issue coins to GR, and reconcile GR leftover returns (Balance / Cash Payout)."
+        description="Real-time physical chip custody pipeline — verify GR requests, issue coins to GR, and reconcile GR off loading (Balance / Cash Payout)."
         breadcrumbs={[{ label: "Cage & Settlements" }, { label: "Cashier" }]}
         actions={
           <div className="flex flex-wrap items-center gap-2">

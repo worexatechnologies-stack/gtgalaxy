@@ -4,7 +4,13 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronsLeft, ChevronsRight, X } from "lucide-react";
+import { toast } from "sonner";
 import { ClubLogo } from "@/components/ui/ClubLogo";
+import {
+  formatShortRelativeTime,
+  recordSidebarMenuClick,
+} from "@/hooks/useMarkSidebarViewed";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { NAV_ITEMS, NAV_SECTIONS } from "@/lib/navigation";
 import {
   canAccessRoute,
@@ -40,48 +46,109 @@ function SidebarContent({
     [notifications]
   );
   const [liveUnreadCount, setLiveUnreadCount] = React.useState(0);
+  const [sidebarBadges, setSidebarBadges] = React.useState<
+    Record<
+      string,
+      {
+        count: number;
+        display: string | null;
+        latestAt: string | null;
+        latestLabel: string | null;
+        isLast: boolean;
+      }
+    >
+  >({});
+  const [totalBadgeUnread, setTotalBadgeUnread] = React.useState(0);
+  const [lastMenuKey, setLastMenuKey] = React.useState<string | null>(null);
+  const [lastActivityAt, setLastActivityAt] = React.useState<string | null>(null);
+  const [clearingBadges, setClearingBadges] = React.useState(false);
+
   const useLiveUnread =
     user?.role === "SUPER_ADMIN" ||
     user?.role === "CASHIER" ||
-    // user?.role === "DEALER" || // Dealer commented out
     user?.role === "GAME_RUNNER" ||
     user?.role === "MANAGER" ||
     user?.role === "KITCHEN_STAFF" ||
     user?.role === "RECEPTIONIST";
 
+  const loadBadges = React.useCallback(async () => {
+    if (!useLiveUnread) return;
+    try {
+      const res = await fetch("/api/sidebar-badges", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        badges?: Record<
+          string,
+          {
+            count: number;
+            display: string | null;
+            latestAt: string | null;
+            latestLabel: string | null;
+            isLast: boolean;
+          }
+        >;
+        totalUnread?: number;
+        lastMenuKey?: string | null;
+        lastActivityAt?: string | null;
+      };
+      setSidebarBadges(data.badges ?? {});
+      setTotalBadgeUnread(typeof data.totalUnread === "number" ? data.totalUnread : 0);
+      setLastMenuKey(data.lastMenuKey ?? null);
+      setLastActivityAt(data.lastActivityAt ?? null);
+      const notifCount = data.badges?.notifications?.count;
+      if (typeof notifCount === "number") {
+        setLiveUnreadCount(notifCount);
+      }
+    } catch {
+      // Ignore transient failure
+    }
+  }, [useLiveUnread]);
+
   React.useEffect(() => {
     if (!useLiveUnread) return;
-    let active = true;
-    const loadCount = async () => {
-      try {
-        const res = await fetch("/api/notifications", { cache: "no-store" });
-        if (!res.ok) return;
-        const data = (await res.json()) as { unreadCount?: number };
-        if (active && typeof data.unreadCount === "number") {
-          setLiveUnreadCount(data.unreadCount);
-        }
-      } catch {
-        // Ignore transient failure
-      }
-    };
-    void loadCount();
-    const timer = window.setInterval(() => void loadCount(), 20_000);
+    void loadBadges();
+    const timer = window.setInterval(() => void loadBadges(), 20_000);
     return () => {
-      active = false;
       window.clearInterval(timer);
     };
-  }, [useLiveUnread, pathname]);
+  }, [loadBadges, pathname, useLiveUnread]);
 
-  const badgeUnreadCount = useLiveUnread
-    ? liveUnreadCount
-    : unreadNotificationsCount;
-
-  const pendingMemberKycCount = 0;
+  useRealtimeRefresh(
+    [
+      "sidebar-badges.updated",
+      "booking.updated",
+      "checkin.updated",
+      "member.kyc.updated",
+      "member.created",
+      "member.deleted",
+      "chip-requests.updated",
+      "chip-custody.updated",
+      "accounting.updated",
+      "orders.updated",
+      "dealer-rounds.updated",
+    ],
+    loadBadges
+  );
 
   const visibleItems = React.useMemo(() => {
     if (!user) return [];
-    const allowed = NAV_ITEMS.filter((item) => canAccessRoute(user.role, item.href));
-    if (user.role === "SUPER_ADMIN") return allowed;
+    const allowed = NAV_ITEMS.filter(
+      (item) => canAccessRoute(user.role, item.href) && item.href !== "/notifications"
+    );
+    if (user.role === "SUPER_ADMIN") {
+      const hiddenLegacy = new Set([
+        "/chip-runner",
+        "/club-entry",
+        "/front-desk",
+        "/lounge",
+        "/settlements",
+        "/reports",
+        "/gr/floor",
+        "/cashier/wallet",
+        "/dealer",
+      ]);
+      return allowed.filter((item) => !hiddenLegacy.has(item.href));
+    }
     if (user.role === "RECEPTIONIST") {
       const primary = new Set([
         "/reception",
@@ -102,10 +169,9 @@ function SidebarContent({
         "/cashier",
         "/cashier/requests",
         "/cashier/issue",
-        "/cashier/returns",
+        "/cashier/statements",
         "/cashier/amount",
         "/cashier/reference",
-        "/cashier/bonus",
         "/cashier/remarks",
         "/cashier/balance",
         "/chips",
@@ -120,6 +186,7 @@ function SidebarContent({
         "/cashier/amount",
         "/cashier/remarks",
         "/cashier/balance",
+        "/cashier/statements",
         "/gr/history",
         "/chips",
         "/notifications",
@@ -131,7 +198,9 @@ function SidebarContent({
         "/gr",
         "/gr/handover",
         "/gr/returns",
+        "/gr/sessions",
         "/gr/history",
+        "/tables",
         "/dealer-rounds",
         "/notifications",
       ]);
@@ -142,6 +211,37 @@ function SidebarContent({
 
   const homeHref = user ? getDefaultRouteForRole(user.role) : "/";
   const roleConfig = user ? getRoleConfig(user.role) : null;
+  const fallbackUnreadCount = useLiveUnread ? liveUnreadCount : unreadNotificationsCount;
+
+  const handleClearBadges = async () => {
+    if (clearingBadges) return;
+    setClearingBadges(true);
+    try {
+      const keys = visibleItems.map((i) => i.id);
+      const res = await fetch("/api/sidebar-badges/clear-all", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ menuKeys: keys }),
+      });
+      if (!res.ok) throw new Error("Could not clear indicators.");
+      setSidebarBadges((prev) => {
+        const next: typeof prev = {};
+        for (const key of Object.keys(prev)) {
+          next[key] = { ...prev[key], count: 0, display: null, isLast: false };
+        }
+        return next;
+      });
+      setTotalBadgeUnread(0);
+      setLastMenuKey(null);
+      setLastActivityAt(null);
+      setLiveUnreadCount(0);
+      toast.success("Notification indicators cleared (pending records kept).");
+    } catch {
+      toast.error("Could not clear notification indicators.");
+    } finally {
+      setClearingBadges(false);
+    }
+  };
 
   return (
     <div className="flex h-full flex-col bg-white text-[#111827] select-none">
@@ -218,12 +318,31 @@ function SidebarContent({
                     : pathname === item.href ||
                       pathname.startsWith(`${item.href}/`));
 
+                const badge = sidebarBadges[item.id];
+                const badgeCount =
+                  item.id === "notifications" && !useLiveUnread
+                    ? fallbackUnreadCount
+                    : (badge?.count ?? 0);
+                const badgeDisplay =
+                  badgeCount >= 6 ? "6+" : badgeCount > 0 ? String(badgeCount) : null;
+                const isLastItem = Boolean(badge?.isLast && badgeCount > 0);
+                const lastShortTime = formatShortRelativeTime(badge?.latestAt ?? null);
+                const tooltipText =
+                  badgeDisplay && badge?.latestLabel
+                    ? `${item.label} · ${badgeDisplay} pending (${badge.latestLabel}${lastShortTime ? ` · ${lastShortTime}` : ""})`
+                    : collapsed
+                      ? item.label
+                      : undefined;
+
                 return (
                   <Link
                     key={item.id}
                     href={item.href}
-                    onClick={onNavigate}
-                    title={collapsed ? item.label : undefined}
+                    onClick={() => {
+                      recordSidebarMenuClick(item.id);
+                      onNavigate?.();
+                    }}
+                    title={tooltipText}
                     className={cn(
                       "group relative flex items-center rounded-lg text-[12px] font-medium leading-tight transition-colors duration-150",
                       collapsed
@@ -241,15 +360,25 @@ function SidebarContent({
                       />
                     )}
 
-                    <NavIcon
-                      name={item.iconName}
-                      className={cn(
-                        "h-4 w-4 shrink-0 transition-colors",
-                        isActive
-                          ? "text-[#C9687A]"
-                          : "text-[#6B7280] group-hover:text-[#A84D5F]"
+                    <div className="relative shrink-0">
+                      <NavIcon
+                        name={item.iconName}
+                        className={cn(
+                          "h-4 w-4 shrink-0 transition-colors",
+                          isActive
+                            ? "text-[#C9687A]"
+                            : "text-[#6B7280] group-hover:text-[#A84D5F]"
+                        )}
+                      />
+                      {collapsed && badgeDisplay && (
+                        <span
+                          aria-label={`${badgeDisplay} pending`}
+                          className="absolute -right-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#16A34A] px-1 text-[9px] font-bold leading-none text-white shadow-xs tabular-nums"
+                        >
+                          {badgeDisplay}
+                        </span>
                       )}
-                    />
+                    </div>
 
                     {!collapsed && (
                       <span className="flex-1 truncate text-[12px]">
@@ -257,34 +386,24 @@ function SidebarContent({
                       </span>
                     )}
 
-                    {!collapsed &&
-                      (item.id === "kyc" || item.id === "superadmin" ? (
-                        pendingMemberKycCount > 0 && (
+                    {!collapsed && badgeDisplay && (
+                      <span className="ml-auto flex shrink-0 items-center gap-1">
+                        {isLastItem && (
                           <span
-                            className={cn(
-                              "ml-auto rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums",
-                              isActive
-                                ? "bg-[#C9687A] text-white"
-                                : "bg-[#F6D8DD]/60 text-[#A84D5F]"
-                            )}
+                            title={badge?.latestLabel ? `Last: ${badge.latestLabel}` : "Latest pending activity"}
+                            className="rounded-full border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-emerald-800 leading-none"
                           >
-                            {pendingMemberKycCount}
+                            Last
                           </span>
-                        )
-                      ) : item.id === "notifications" ? (
-                        badgeUnreadCount > 0 && (
-                          <span
-                            className={cn(
-                              "ml-auto rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums",
-                              isActive
-                                ? "bg-[#C9687A] text-white"
-                                : "bg-[#F6D8DD]/60 text-[#A84D5F]"
-                            )}
-                          >
-                            {badgeUnreadCount}
-                          </span>
-                        )
-                      ) : null)}
+                        )}
+                        <span
+                          aria-label={`${badgeDisplay} pending`}
+                          className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-[#16A34A] px-1.5 text-[10px] font-bold leading-none text-white shadow-xs tabular-nums"
+                        >
+                          {badgeDisplay}
+                        </span>
+                      </span>
+                    )}
                   </Link>
                 );
               })}
@@ -308,16 +427,39 @@ function SidebarContent({
             </button>
           </div>
         ) : (
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#C9687A]" />
-              <span className="truncate text-[11px] font-semibold text-[#111827]">
-                {roleConfig?.label ?? "Club Terminal"}
+          <div className="space-y-1.5">
+            {totalBadgeUnread > 0 && (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/75 px-2.5 py-1">
+                <div className="min-w-0">
+                  <p className="truncate text-[10px] font-bold text-emerald-900">
+                    {totalBadgeUnread >= 6 ? "6+" : totalBadgeUnread} Pending
+                    {lastMenuKey && lastActivityAt
+                      ? ` · Last ${formatShortRelativeTime(lastActivityAt) ?? "now"}`
+                      : ""}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={clearingBadges}
+                  onClick={() => void handleClearBadges()}
+                  className="shrink-0 cursor-pointer rounded-md border border-emerald-300 bg-white px-2 py-0.5 text-[10px] font-bold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-50"
+                  title="Clear sidebar notification indicators (pending records stay in database)"
+                >
+                  {clearingBadges ? "..." : "Clear"}
+                </button>
+              </div>
+            )}
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#C9687A]" />
+                <span className="truncate text-[11px] font-semibold text-[#111827]">
+                  {roleConfig?.label ?? "Club Terminal"}
+                </span>
+              </div>
+              <span className="shrink-0 text-[10px] text-[#4B5563] tabular-nums">
+                {visibleItems.length} {visibleItems.length === 1 ? "item" : "items"}
               </span>
             </div>
-            <span className="shrink-0 text-[10px] text-[#4B5563] tabular-nums">
-              {visibleItems.length} {visibleItems.length === 1 ? "item" : "items"}
-            </span>
           </div>
         )}
       </div>

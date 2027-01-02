@@ -25,9 +25,11 @@ import {
   StatusBadge,
 } from "@/components/ui";
 import { useAuthStore } from "@/store";
+import { useMarkSidebarViewed } from "@/hooks/useMarkSidebarViewed";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { CLUB_COINS, PokerChipIcon } from "@/features/tokens/ChipTokenVisual";
 import {
+  chipsToCash,
   denomToTone,
   formatIstDateTime,
   type ChipRequestDenominationItem,
@@ -45,6 +47,7 @@ interface CustodyIssueRow {
   tableLabel: string;
   seatLabels: string[];
   items: ChipRequestDenominationItem[];
+  investedCashInr?: number;
   totalChipValueInr: number;
   totalChipCount: number;
   issuedByName: string;
@@ -68,17 +71,21 @@ interface CustodyReturnRow {
   dealerName: string;
   dealerItems: ChipRequestDenominationItem[];
   dealerTotalInr: number;
+  dealerCashInr?: number;
   dealerTotalCount: number;
   dealerNote: string | null;
   settlementChoice?: "KEEP_BALANCE" | "CASH_PAYOUT" | null;
   payoutCompletedAt?: string | null;
   payoutReference?: string | null;
   issuedTotalInr: number;
+  investedCashInr?: number;
   transferredInInr?: number;
   transferredOutInr?: number;
   expectedReturnInr?: number;
   countedItems: ChipRequestDenominationItem[] | null;
   countedTotalInr: number | null;
+  countedCashInr?: number | null;
+  cashEquivalentInr?: number;
   discrepancyInr: number | null;
   hasDenomMismatch: boolean;
   discrepancyNote: string | null;
@@ -94,10 +101,12 @@ interface CustodyReturnRow {
 interface CustodySummary {
   totalIssuedCount: number;
   totalIssuedValueInr: number;
+  totalIssuedCashInr?: number;
   pendingReturns: number;
   discrepancyHolds: number;
   closedReturns: number;
   closedReturnValueInr: number;
+  closedReturnCashInr?: number;
 }
 
 const EMPTY_SUMMARY: CustodySummary = {
@@ -136,6 +145,7 @@ export function CashierChipCustodyPanel({
   const [issuesPage, setIssuesPage] = React.useState(1);
   const [returns, setReturns] = React.useState<CustodyReturnRow[]>([]);
   const [loading, setLoading] = React.useState(true);
+  useMarkSidebarViewed(showReturns ? "cashier-returns" : null, !loading);
   const [refreshing, setRefreshing] = React.useState(false);
 
   const [countTarget, setCountTarget] = React.useState<CustodyReturnRow | null>(null);
@@ -322,7 +332,7 @@ export function CashierChipCustodyPanel({
             {summary.totalIssuedCount}
           </p>
           <p className="text-[11px] text-[#4B5563] tabular-nums">
-            {summary.totalIssuedValueInr.toLocaleString("en-IN")} issued from vault
+            {(summary.totalIssuedCashInr ?? chipsToCash(summary.totalIssuedValueInr)).toLocaleString("en-IN")} cash ({summary.totalIssuedValueInr.toLocaleString("en-IN")} pts)
           </p>
         </div>
 
@@ -354,7 +364,7 @@ export function CashierChipCustodyPanel({
             {summary.closedReturns}
           </p>
           <p className="text-[11px] text-emerald-800 tabular-nums">
-            {summary.closedReturnValueInr.toLocaleString("en-IN")} returned to vault
+            {(summary.closedReturnCashInr ?? chipsToCash(summary.closedReturnValueInr)).toLocaleString("en-IN")} cash ({summary.closedReturnValueInr.toLocaleString("en-IN")} pts)
           </p>
         </div>
       </div>
@@ -382,7 +392,7 @@ export function CashierChipCustodyPanel({
                   Chip Return Requests &amp; Reconciliation ({returns.length})
                 </CardTitle>
                 <CardDescription className="text-xs text-[#4B5563]">
-                  Count physical leftover coins returned by GR, credit Keep-in-Balance or authorized Cash Payout, and hold mismatches for supervisor approval.
+                  Count physical off loading coins returned by GR, credit Keep-in-Balance or direct Cash Payout, and hold mismatches for supervisor approval.
                 </CardDescription>
               </div>
             </div>
@@ -403,7 +413,7 @@ export function CashierChipCustodyPanel({
             <div className="m-4 h-24 animate-pulse rounded-xl bg-[#FDF2F4]" />
           ) : returns.length === 0 ? (
             <p className="px-4 py-8 text-center text-xs text-[#4B5563]">
-              GR leftover coin return requests appear here for physical counting, Balance credit, or authorized Cash Payout.
+              GR off loading requests appear here for physical counting, Balance credit, or direct Cash Payout.
             </p>
           ) : (
             <div className="overflow-x-auto">
@@ -412,8 +422,8 @@ export function CashierChipCustodyPanel({
                   <tr>
                     <th className="px-4 py-2.5">Return ID</th>
                     <th className="px-3 py-2.5">Player / GR</th>
-                    <th className="px-3 py-2.5 text-right">Expected (Iss − Ret)</th>
-                    <th className="px-3 py-2.5 text-right">GR Claimed</th>
+                    <th className="px-3 py-2.5 text-right">Invested / Left</th>
+                    <th className="px-3 py-2.5 text-right">GR Claimed (×100)</th>
                     <th className="px-3 py-2.5 text-right">Cashier Counted</th>
                     <th className="px-3 py-2.5">Preference</th>
                     <th className="px-3 py-2.5">Status</th>
@@ -449,30 +459,33 @@ export function CashierChipCustodyPanel({
                         </td>
                         <td className="px-3 py-3 text-right font-mono tabular-nums text-[#4B5563]">
                           <p className="font-semibold text-[#111827]">
-                            {(row.expectedReturnInr ?? row.issuedTotalInr).toLocaleString("en-IN")}
+                            {(row.investedCashInr ?? chipsToCash(row.issuedTotalInr)).toLocaleString("en-IN")}
                           </p>
                           <p className="text-[10px] text-[#6B7280]">
-                            Issued {row.issuedTotalInr.toLocaleString("en-IN")}
+                            Left {(row.expectedReturnInr ?? row.issuedTotalInr).toLocaleString("en-IN")} pts
                           </p>
                         </td>
                         <td className="px-3 py-3 text-right whitespace-nowrap">
                           <p className="font-mono font-bold text-[#111827] tabular-nums">
-                            {row.dealerTotalInr.toLocaleString("en-IN")}
+                            {(row.dealerCashInr ?? chipsToCash(row.dealerTotalInr)).toLocaleString("en-IN")}
                           </p>
-                          <p className="text-[10px] text-[#6B7280]">
-                            {row.dealerTotalCount} chips
+                          <p className="text-[10px] text-[#A84D5F] tabular-nums">
+                            {row.dealerTotalInr.toLocaleString("en-IN")} pts ({row.dealerTotalCount}c)
                           </p>
                         </td>
                         <td className="px-3 py-3 text-right whitespace-nowrap">
                           {row.countedTotalInr !== null ? (
                             <>
                               <p className="font-mono font-bold text-[#111827] tabular-nums">
-                                {row.countedTotalInr.toLocaleString("en-IN")}
+                                {(row.countedCashInr ?? chipsToCash(row.countedTotalInr)).toLocaleString("en-IN")}
+                              </p>
+                              <p className="text-[10px] text-[#6B7280] tabular-nums">
+                                {row.countedTotalInr.toLocaleString("en-IN")} pts
                               </p>
                               {row.discrepancyInr !== null &&
                                 row.discrepancyInr !== 0 && (
                                   <p className="font-mono text-[10px] font-bold text-red-700">
-                                    Diff {row.discrepancyInr > 0 ? "+" : ""}{row.discrepancyInr.toLocaleString("en-IN")}
+                                    Diff {row.discrepancyInr > 0 ? "+" : ""}{row.discrepancyInr.toLocaleString("en-IN")} pts
                                   </p>
                                 )}
                             </>
@@ -580,7 +593,7 @@ export function CashierChipCustodyPanel({
                           <th className="px-3.5 py-2.5">Issue ID / Req</th>
                           <th className="px-3 py-2.5">Player / Seat</th>
                           <th className="px-3 py-2.5">Denominations Issued</th>
-                          <th className="px-3 py-2.5 text-right">Value</th>
+                          <th className="px-3 py-2.5 text-right">Invested / Chips</th>
                           <th className="px-3 py-2.5">GR Handover</th>
                           <th className="px-3.5 py-2.5">Issued By</th>
                         </tr>
@@ -624,8 +637,13 @@ export function CashierChipCustodyPanel({
                                 ))}
                               </div>
                             </td>
-                            <td className="px-3 py-2.5 text-right font-mono font-bold text-[#111827] tabular-nums whitespace-nowrap">
-                              {iss.totalChipValueInr.toLocaleString("en-IN")}
+                            <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                              <p className="font-bold text-[#111827]">
+                                {(iss.investedCashInr ?? chipsToCash(iss.totalChipValueInr)).toLocaleString("en-IN")}
+                              </p>
+                              <p className="text-[10px] text-[#A84D5F]">
+                                {iss.totalChipValueInr.toLocaleString("en-IN")} pts
+                              </p>
                             </td>
                             <td className="px-3 py-2.5 whitespace-nowrap">
                               {iss.grHandedAt ? (
@@ -734,7 +752,7 @@ export function CashierChipCustodyPanel({
                 </h3>
                 <p className="text-[11px] text-white/75">
                   {countTarget.playerName} · GR {countTarget.dealerName} ·
-                  Issued {countTarget.issuedTotalInr.toLocaleString("en-IN")}
+                  Invested {(countTarget.investedCashInr ?? chipsToCash(countTarget.issuedTotalInr)).toLocaleString("en-IN")} ({countTarget.issuedTotalInr.toLocaleString("en-IN")} pts)
                 </p>
               </div>
               <button
@@ -837,8 +855,8 @@ export function CashierChipCustodyPanel({
                 }`}
               >
                 <span>
-                  GR: <strong>{countTarget.dealerTotalInr.toLocaleString("en-IN")}</strong>{" "}
-                  · Counted: <strong>{countedTotal.toLocaleString("en-IN")}</strong>
+                  GR: <strong>{countTarget.dealerTotalInr.toLocaleString("en-IN")} pts ({chipsToCash(countTarget.dealerTotalInr).toLocaleString("en-IN")})</strong>{" "}
+                  · Counted: <strong>{countedTotal.toLocaleString("en-IN")} pts ({chipsToCash(countedTotal).toLocaleString("en-IN")})</strong>
                 </span>
                 {countHasMismatch ? (
                   <span className="inline-flex items-center gap-1 font-bold">
@@ -867,9 +885,9 @@ export function CashierChipCustodyPanel({
                       <strong>Cash redemption is currently disabled.</strong>{" "}
                       Credit{" "}
                       <strong className="font-mono">
-                        {countedTotal.toLocaleString("en-IN")}
+                        {chipsToCash(countedTotal).toLocaleString("en-IN")} cash
                       </strong>{" "}
-                      to <strong>{countTarget.playerName}&apos;s Club Balance</strong>{" "}
+                      ({countedTotal.toLocaleString("en-IN")} pts × 100) to <strong>{countTarget.playerName}&apos;s Club Balance</strong>{" "}
                       instead so no coins are ever lost.
                     </span>
                   </label>
@@ -943,9 +961,9 @@ export function CashierChipCustodyPanel({
               Approve Discrepancy · {supervisorTarget.returnCode}
             </h3>
             <p className="mt-1 text-xs text-[#4B5563]">
-              GR Claimed: {supervisorTarget.dealerTotalInr.toLocaleString("en-IN")}{" "}
-              · Cashier Counted: {(supervisorTarget.countedTotalInr ?? 0).toLocaleString("en-IN")} (Diff:{" "}
-              {(supervisorTarget.discrepancyInr ?? 0).toLocaleString("en-IN")})
+              GR Claimed: {supervisorTarget.dealerTotalInr.toLocaleString("en-IN")} pts ({chipsToCash(supervisorTarget.dealerTotalInr).toLocaleString("en-IN")} cash){" "}
+              · Cashier Counted: {(supervisorTarget.countedTotalInr ?? 0).toLocaleString("en-IN")} pts ({chipsToCash(supervisorTarget.countedTotalInr ?? 0).toLocaleString("en-IN")} cash) (Diff:{" "}
+              {(supervisorTarget.discrepancyInr ?? 0).toLocaleString("en-IN")} pts)
             </p>
             <input
               required

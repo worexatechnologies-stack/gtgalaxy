@@ -1,23 +1,20 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import {
   AlertTriangle,
   ArrowDownLeft,
   ArrowUpRight,
-  ChevronLeft,
-  ChevronRight,
-  ClipboardList,
+  Calendar,
   Coins,
+  Download,
   History,
-  Lock,
   Plus,
   RefreshCw,
   RotateCcw,
-  Search,
   ShieldAlert,
   Spade,
-  Users,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -27,101 +24,51 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  ErrorBanner,
   LoadingState,
   PageHeader,
+  Pagination,
   StatusBadge,
-  SummaryCard,
+  TableSkeleton,
 } from "@/components/ui";
+import { PokerChipIcon } from "@/features/tokens/ChipTokenVisual";
+import { usePagination } from "@/hooks/usePagination";
 import {
-  CoinChipLegend,
-  PokerChipIcon,
-} from "@/features/tokens/ChipTokenVisual";
-import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
+  useDailyChipReportQuery,
+  useVaultActionMutation,
+  useVaultQuery,
+  type VaultTxType,
+} from "@/hooks/useVaultQueries";
+import { canSeeExactInr, formatChips } from "@/lib/currencyDisplay";
 import { useAuthStore } from "@/store";
-import { cn, formatINR, formatNumber } from "@/utils";
+import { cn, formatNumber } from "@/utils";
 import { CHIP_DENOMINATION_META } from "./constants";
 import type { ChipDenomination } from "@/types";
 
-type VaultTxType =
-  | "RESTOCK"
-  | "ISSUE_TO_PLAYER"
-  | "ALLOCATE_TO_DEALER"
-  | "RETURN_FROM_PLAYER"
-  | "RETURN_FROM_DEALER"
-  | "MARK_DAMAGED"
-  | "MARK_MISSING"
-  | "RECOVER_MISSING"
-  | "REQUEST_LOG";
+type VaultTab = "DAILY" | "INVENTORY";
+type ModalMode = "RESTOCK" | "MARK_DAMAGED" | "MARK_MISSING" | "RECOVER_MISSING";
 
-type VaultInventoryRow = {
-  denomination: ChipDenomination;
-  colorName: string;
-  label: string;
-  isBigCoin: boolean;
-  availableQty: number;
-  availableValueInr: number;
-  issuedToPlayersQty: number;
-  allocatedToDealersQty: number;
-  returnedQty: number;
-  damagedQty: number;
-  missingQty: number;
-  updatedByName: string | null;
-  updatedAt: string;
-};
-
-type VaultSummary = {
-  availableQty: number;
-  availableValueInr: number;
-  issuedToPlayersQty: number;
-  issuedToPlayersValueInr: number;
-  allocatedToDealersQty: number;
-  allocatedToDealersValueInr: number;
-  returnedQty: number;
-  returnedValueInr: number;
-  damagedQty: number;
-  damagedValueInr: number;
-  missingQty: number;
-  missingValueInr: number;
-};
-
-type VaultCompliance = {
-  cashRedemptionEnabled: boolean;
-  refundsEnabled: boolean;
-  legalApprovalNote: string | null;
-  approvedAt: string | null;
-  updatedByName: string | null;
-};
-
-type VaultTxRow = {
-  id: string;
-  denomination: number;
-  type: VaultTxType;
-  quantity: number;
-  source: string | null;
-  totalValueInr: number;
-  paymentStatus: string;
-  actorName: string;
-  actorRole: string;
-  playerName: string | null;
-  dealerName: string | null;
-  tableLabel: string | null;
-  note: string | null;
-  createdAt: string;
-};
-
-type VaultOptions = {
-  dealers: { id: string; fullName: string; role: string; employeeId: string | null }[];
-  players: { id: string; fullName: string; phone: string | null }[];
-  tables: { id: string; number: string; name: string; zone: string }[];
-};
-
-type VaultResponse = {
-  inventory: VaultInventoryRow[];
-  summary: VaultSummary;
-  compliance: VaultCompliance;
-  transactions: VaultTxRow[];
-  pagination: { page: number; limit: number; total: number; totalPages: number };
-  options: VaultOptions;
+const MODAL_META: Record<ModalMode, { title: string; button: string; notePlaceholder: string }> = {
+  RESTOCK: {
+    title: "Restock Vault Coins",
+    button: "Add to Vault",
+    notePlaceholder: "Source / tray count reference (optional)",
+  },
+  MARK_DAMAGED: {
+    title: "Mark Coins Damaged",
+    button: "Record Damaged",
+    notePlaceholder: "Required: describe damage reason",
+  },
+  MARK_MISSING: {
+    title: "Mark Coins Missing",
+    button: "Record Missing",
+    notePlaceholder: "Required: table / count discrepancy detail",
+  },
+  RECOVER_MISSING: {
+    title: "Recover Missing Coins",
+    button: "Return to Vault",
+    notePlaceholder: "Where recovered / verified by",
+  },
 };
 
 const TX_META: Record<
@@ -131,7 +78,7 @@ const TX_META: Record<
   RESTOCK: { label: "Restock Vault", variant: "success" },
   ISSUE_TO_PLAYER: { label: "Issued to Player", variant: "gold" },
   ALLOCATE_TO_DEALER: { label: "Allocated to Dealer", variant: "info" },
-  RETURN_FROM_PLAYER: { label: "Returned (Player)", variant: "success" },
+  RETURN_FROM_PLAYER: { label: "Off Loaded / Returned", variant: "success" },
   RETURN_FROM_DEALER: { label: "Returned (Dealer)", variant: "success" },
   MARK_DAMAGED: { label: "Marked Damaged", variant: "danger" },
   MARK_MISSING: { label: "Marked Missing", variant: "danger" },
@@ -139,336 +86,222 @@ const TX_META: Record<
   REQUEST_LOG: { label: "Chip Request", variant: "warning" },
 };
 
-const ACTION_CONFIG: Record<
-  VaultTxType,
-  {
-    title: string;
-    subtitle: string;
-    needsSource?: boolean;
-    needsPlayer?: boolean;
-    needsDealer?: boolean;
-    needsTable?: boolean;
-  }
-> = {
-  RESTOCK: {
-    title: "Add / Restock Chips to Vault",
-    subtitle: "Increases total available physical chips for the selected denomination.",
-  },
-  ISSUE_TO_PLAYER: {
-    title: "Issue Chips to Player",
-    subtitle: "Moves chips from Vault → Players. Does NOT mark a payment completed.",
-    needsPlayer: true,
-    needsTable: true,
-  },
-  ALLOCATE_TO_DEALER: {
-    title: "Allocate Chips to Dealer",
-    subtitle: "Moves chips from Vault → Dealer tray.",
-    needsDealer: true,
-    needsTable: true,
-  },
-  RETURN_FROM_PLAYER: {
-    title: "Return Chips from Player",
-    subtitle: "Moves chips from Players back to Vault and adds to Returned count.",
-    needsPlayer: true,
-    needsTable: true,
-  },
-  RETURN_FROM_DEALER: {
-    title: "Return Chips from Dealer",
-    subtitle: "Moves chips from Dealer tray back to Vault and adds to Returned count.",
-    needsDealer: true,
-    needsTable: true,
-  },
-  MARK_DAMAGED: {
-    title: "Mark Chips Damaged",
-    subtitle: "Moves damaged chips out of stock into the separate Damaged tracker.",
-    needsSource: true,
-  },
-  MARK_MISSING: {
-    title: "Mark Chips Missing",
-    subtitle: "Moves missing chips out of stock into the separate Missing tracker.",
-    needsSource: true,
-  },
-  RECOVER_MISSING: {
-    title: "Recover Missing Chips",
-    subtitle: "Returns recovered chips from Missing back into Available Vault stock.",
-  },
-  REQUEST_LOG: {
-    title: "Log Chip Request",
-    subtitle: "Records a request only — does NOT reduce stock or complete a payment.",
-    needsPlayer: true,
-    needsDealer: true,
-    needsTable: true,
-  },
-};
+function todayIst(): string {
+  const ist = new Date(Date.now() + 330 * 60 * 1000);
+  return `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, "0")}-${String(ist.getUTCDate()).padStart(2, "0")}`;
+}
 
-const EMPTY_SUMMARY: VaultSummary = {
-  availableQty: 0,
-  availableValueInr: 0,
-  issuedToPlayersQty: 0,
-  issuedToPlayersValueInr: 0,
-  allocatedToDealersQty: 0,
-  allocatedToDealersValueInr: 0,
-  returnedQty: 0,
-  returnedValueInr: 0,
-  damagedQty: 0,
-  damagedValueInr: 0,
-  missingQty: 0,
-  missingValueInr: 0,
-};
+function fmtIstTime(iso: string) {
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  }).format(new Date(iso));
+}
+
+function fmtIstDateTime(iso: string) {
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  }).format(new Date(iso));
+}
 
 export function ChipManagementView() {
   const user = useAuthStore((s) => s.user);
-  const isCashier = user?.role === "CASHIER" || user?.role === "SUPER_ADMIN";
-  const canLogRequest =
-    user?.role === "SUPER_ADMIN" ||
-    user?.role === "CASHIER" ||
-    user?.role === "DEALER" ||
-    user?.role === "GAME_RUNNER" ||
-    user?.role === "RECEPTIONIST";
+  const canMutate = user?.role === "CASHIER" || user?.role === "SUPER_ADMIN";
+  const showInr = canSeeExactInr(user?.role);
 
-  const [inventory, setInventory] = React.useState<VaultInventoryRow[]>([]);
-  const [summary, setSummary] = React.useState<VaultSummary>(EMPTY_SUMMARY);
-  const [compliance, setCompliance] = React.useState<VaultCompliance>({
-    cashRedemptionEnabled: false,
-    refundsEnabled: false,
-    legalApprovalNote: null,
-    approvedAt: null,
-    updatedByName: null,
-  });
-  const [transactions, setTransactions] = React.useState<VaultTxRow[]>([]);
-  const [pagination, setPagination] = React.useState({
-    page: 1,
-    limit: 25,
-    total: 0,
-    totalPages: 1,
-  });
-  const [options, setOptions] = React.useState<VaultOptions>({
-    dealers: [],
-    players: [],
-    tables: [],
-  });
-
-  const [loading, setLoading] = React.useState(true);
-  const [refreshing, setRefreshing] = React.useState(false);
-
-  const [denomFilter, setDenomFilter] = React.useState<string>("ALL");
-  const [typeFilter, setTypeFilter] = React.useState<string>("ALL");
-  const [search, setSearch] = React.useState("");
+  const [tab, setTab] = React.useState<VaultTab>("DAILY");
+  const [reportDate, setReportDate] = React.useState(todayIst);
+  const [filterDenom, setFilterDenom] = React.useState("ALL");
+  const [filterType, setFilterType] = React.useState("ALL");
   const [page, setPage] = React.useState(1);
+  const [vaultPageSize, setVaultPageSize] = React.useState(25);
+  const movementsRef = React.useRef<HTMLDivElement>(null);
+  const vaultLogRef = React.useRef<HTMLDivElement>(null);
 
-  const [actionType, setActionType] = React.useState<VaultTxType | null>(null);
-  const [denom, setDenom] = React.useState<ChipDenomination>(100);
-  const [quantity, setQuantity] = React.useState("10");
-  const [source, setSource] = React.useState<"VAULT" | "PLAYER" | "DEALER">("VAULT");
-  const [playerUserId, setPlayerUserId] = React.useState("");
-  const [dealerUserId, setDealerUserId] = React.useState("");
-  const [tableId, setTableId] = React.useState("");
-  const [note, setNote] = React.useState("");
-  const [submitting, setSubmitting] = React.useState(false);
+  const [modalMode, setModalMode] = React.useState<ModalMode | null>(null);
+  const [modalDenom, setModalDenom] = React.useState<ChipDenomination>(100);
+  const [modalQty, setModalQty] = React.useState("10");
+  const [modalNote, setModalNote] = React.useState("");
 
-  const loadVault = React.useCallback(async () => {
-    const params = new URLSearchParams({
-      page: String(page),
-      limit: "25",
-    });
-    if (denomFilter !== "ALL") params.set("denomination", denomFilter);
-    if (typeFilter !== "ALL") params.set("type", typeFilter);
+  const dailyQuery = useDailyChipReportQuery(reportDate, true);
+  const vaultQuery = useVaultQuery(filterDenom, filterType, page, vaultPageSize);
+  const vaultMutation = useVaultActionMutation();
 
-    const response = await fetch(`/api/chip-vault?${params.toString()}`, {
-      cache: "no-store",
-    });
-    if (!response.ok) {
-      const err = (await response.json().catch(() => ({}))) as { error?: string };
-      throw new Error(err.error || "Could not load physical chip vault.");
-    }
-    const data = (await response.json()) as VaultResponse;
-    setInventory(data.inventory ?? []);
-    setSummary(data.summary ?? EMPTY_SUMMARY);
-    setCompliance(
-      data.compliance ?? {
-        cashRedemptionEnabled: false,
-        refundsEnabled: false,
-        legalApprovalNote: null,
-        approvedAt: null,
-        updatedByName: null,
-      }
-    );
-    setTransactions(data.transactions ?? []);
-    setPagination(data.pagination ?? { page: 1, limit: 25, total: 0, totalPages: 1 });
-    setOptions(data.options ?? { dealers: [], players: [], tables: [] });
-  }, [denomFilter, page, typeFilter]);
+  const daily = dailyQuery.data;
+  const vault = vaultQuery.data;
+  const isFetching = dailyQuery.isFetching || vaultQuery.isFetching;
+  const movementsPg = usePagination(daily?.movements ?? [], {
+    initialPageSize: 10,
+    resetKey: reportDate,
+  });
 
-  React.useEffect(() => {
-    let active = true;
-    void loadVault()
-      .catch((err: unknown) => {
-        if (active) {
-          toast.error(err instanceof Error ? err.message : "Could not load vault.");
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [loadVault]);
-
-  useRealtimeRefresh("chip-vault.updated", loadVault);
-
-  const openAction = (type: VaultTxType, presetDenom?: ChipDenomination) => {
-    setActionType(type);
-    setDenom(presetDenom ?? 100);
-    setQuantity("10");
-    setSource("VAULT");
-    setPlayerUserId("");
-    setDealerUserId("");
-    setTableId("");
-    setNote("");
+  const refreshAll = async () => {
+    await Promise.all([dailyQuery.refetch(), vaultQuery.refetch()]);
   };
 
-  const handleRefresh = async () => {
-    setRefreshing(true);
-    try {
-      await loadVault();
-      toast.success("Chip vault synced.");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Sync failed.");
-    } finally {
-      setRefreshing(false);
-    }
+  const openModal = (mode: ModalMode, denom: ChipDenomination = 100) => {
+    setModalMode(mode);
+    setModalDenom(denom);
+    setModalQty("10");
+    setModalNote("");
   };
 
-  const handleSubmit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!actionType) return;
-    const qty = Number(quantity.trim());
+  const handleModalSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!modalMode) return;
+    const qty = Number.parseInt(modalQty.trim() || "0", 10);
     if (!Number.isInteger(qty) || qty < 1) {
-      toast.error("Enter a valid whole chip quantity (minimum 1).");
+      toast.error("Enter a valid whole chip quantity.");
       return;
     }
-
-    setSubmitting(true);
+    if (
+      (modalMode === "MARK_DAMAGED" || modalMode === "MARK_MISSING") &&
+      modalNote.trim().length < 3
+    ) {
+      toast.error("Enter a reason (at least 3 characters).");
+      return;
+    }
     try {
-      const isRequest = actionType === "REQUEST_LOG";
-      const response = await fetch(
-        isRequest ? "/api/chip-vault/requests" : "/api/chip-vault/transactions",
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            ...(isRequest ? {} : { type: actionType, source }),
-            denomination: denom,
-            quantity: qty,
-            playerUserId: playerUserId || undefined,
-            dealerUserId: dealerUserId || undefined,
-            tableId: tableId || undefined,
-            note: note.trim() || undefined,
-          }),
-        }
-      );
-      const result = (await response.json().catch(() => ({}))) as { error?: string };
-      if (!response.ok) {
-        throw new Error(result.error || "Could not record vault update.");
-      }
-      toast.success(
-        isRequest
-          ? `Logged request for ${qty} × ${formatINR(denom)} chips (not a completed payment).`
-          : `${TX_META[actionType].label}: ${qty} × ${formatINR(denom)} saved.`
-      );
-      setActionType(null);
-      await loadVault();
+      await vaultMutation.mutateAsync({
+        denomination: modalDenom,
+        type: modalMode,
+        quantity: qty,
+        note: modalNote.trim() || undefined,
+      });
+      toast.success(`Vault updated: ${MODAL_META[modalMode].title} (${qty} × ${modalDenom}).`);
+      setModalMode(null);
+      await refreshAll();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Action failed.");
-    } finally {
-      setSubmitting(false);
+      toast.error(err instanceof Error ? err.message : "Could not update vault.");
     }
   };
 
-  const visibleTransactions = React.useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return transactions;
-    return transactions.filter(
-      (tx) =>
-        tx.actorName.toLowerCase().includes(q) ||
-        (tx.playerName ?? "").toLowerCase().includes(q) ||
-        (tx.dealerName ?? "").toLowerCase().includes(q) ||
-        (tx.tableLabel ?? "").toLowerCase().includes(q) ||
-        (tx.note ?? "").toLowerCase().includes(q) ||
-        String(tx.denomination).includes(q)
-    );
-  }, [transactions, search]);
+  const exportDailyCsv = () => {
+    if (!daily) return;
+    const headers = [
+      "Time (IST)",
+      "Code",
+      "Direction",
+      "Action",
+      "Table",
+      "Seat",
+      "Player ID",
+      "Player Name",
+      "Dealer at Table",
+      "GR Handover",
+      "Cashier",
+      "Coins Breakdown",
+      "Coin Count",
+      "Chip Points",
+      ...(showInr ? ["Cash (INR)"] : []),
+      "Payment Method",
+      "Note",
+    ];
+    const esc = (v: unknown) => `"${String(v ?? "").replaceAll('"', '""')}"`;
+    const lines = [
+      headers.map(esc).join(","),
+      ...daily.movements.map((m) =>
+        [
+          fmtIstTime(m.timestamp),
+          m.code,
+          m.direction,
+          m.actionLabel,
+          m.tableLabel ?? "",
+          m.seatLabels.join(" "),
+          m.playerCode ?? "",
+          m.playerName ?? "",
+          m.dealerName ?? "",
+          m.grName ?? "",
+          m.cashierName ?? "",
+          m.breakdown,
+          m.coinCount,
+          m.chips,
+          ...(showInr ? [m.cashInr] : []),
+          m.paymentMethod ?? "",
+          m.note ?? "",
+        ]
+          .map(esc)
+          .join(",")
+      ),
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `gt-galaxy-daily-chips-${daily.date}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
-  if (loading) {
+  if (vaultQuery.isLoading && dailyQuery.isLoading) {
     return (
       <LoadingState
-        title="Loading Physical Chip Vault"
-        description="Fetching all 6 chip denomination balances and history from PostgreSQL..."
+        title="Loading vault inventory"
+        description="Fetching official 6-coin stock and daily chip report..."
       />
     );
   }
 
   return (
-    <div className="space-y-6 pb-8">
+    <div className="mx-auto w-full max-w-[1480px] space-y-4 pb-10">
       <PageHeader
-        title="Physical Chip Denominations & Vault"
-        description="Separate real-time inventory for Black 50, White 100, Blue 500, Green 1,000, Pink 5,000, and Purple 25,000 Big Coin."
+        title="Vault & Daily Chip Tracking"
+        description="Official 6-coin stock (Black 50 · White 100 · Blue 500 · Green 1,000 · Pink 5,000 · Purple 25,000 BIG) with per-day Issued vs Returned tracking across Player, Dealer, GR & Cashier."
         breadcrumbs={[
-          { label: "Table Operations" },
-          { label: "Physical Chip Vault" },
+          { label: "Cashier", href: "/cashier" },
+          { label: "Vault & Daily Report" },
         ]}
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex h-9 items-center gap-2 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-semibold">
+              <Calendar className="h-3.5 w-3.5 text-[#A84D5F]" />
+              <input
+                type="date"
+                value={reportDate}
+                onChange={(e) => setReportDate(e.target.value)}
+                className="bg-transparent outline-none"
+              />
+            </label>
             <Button
               variant="outline"
               size="sm"
-              isLoading={refreshing}
+              isLoading={isFetching}
               leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-              onClick={() => void handleRefresh()}
+              onClick={() => void refreshAll()}
             >
-              Refresh
+              Sync
             </Button>
-            {canLogRequest && (
-              <Button
-                variant="outline"
-                size="sm"
-                leftIcon={<ClipboardList className="h-3.5 w-3.5" />}
-                onClick={() => openAction("REQUEST_LOG")}
-              >
-                Log Chip Request
-              </Button>
-            )}
-            {isCashier && (
+            {canMutate && (
               <>
                 <Button
                   variant="outline"
                   size="sm"
-                  leftIcon={<ArrowUpRight className="h-3.5 w-3.5" />}
-                  onClick={() => openAction("ISSUE_TO_PLAYER")}
+                  leftIcon={<AlertTriangle className="h-3.5 w-3.5 text-amber-600" />}
+                  onClick={() => openModal("MARK_DAMAGED")}
                 >
-                  Issue to Player
+                  Damaged
                 </Button>
                 <Button
                   variant="outline"
                   size="sm"
-                  leftIcon={<Spade className="h-3.5 w-3.5" />}
-                  onClick={() => openAction("ALLOCATE_TO_DEALER")}
+                  leftIcon={<ShieldAlert className="h-3.5 w-3.5 text-red-600" />}
+                  onClick={() => openModal("MARK_MISSING")}
                 >
-                  Allocate to Dealer
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
-                  onClick={() => openAction("RETURN_FROM_PLAYER")}
-                >
-                  Return Chips
+                  Missing
                 </Button>
                 <Button
                   variant="primary"
                   size="sm"
-                  leftIcon={<Plus className="h-4 w-4" />}
-                  onClick={() => openAction("RESTOCK")}
+                  leftIcon={<Plus className="h-3.5 w-3.5" />}
+                  onClick={() => openModal("RESTOCK")}
                 >
                   Restock Vault
                 </Button>
@@ -478,585 +311,623 @@ export function ChipManagementView() {
         }
       />
 
-      {/* Legal Compliance & Non-Payment Guard Notice */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-2.5 text-xs text-amber-950">
-          <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-          <div className="space-y-0.5">
-            <p className="font-semibold">
-              Compliance Controls Active · Non-Negative Database Inventory
-            </p>
-            <p className="text-[11px] text-amber-900">
-              Chip requests are logged separately and are{" "}
-              <span className="font-semibold">not</span> treated as completed
-              payments. Cash redemption and refunds stay disabled until legally
-              approved and explicitly enabled by an authorized administrator.
-            </p>
+      {/* Clean KPI Strip */}
+      {(dailyQuery.isError || vaultQuery.isError) && (
+        <ErrorBanner
+          title="Could not load some vault data"
+          error={dailyQuery.error ?? vaultQuery.error}
+          onRetry={() => void refreshAll()}
+          isRetrying={isFetching}
+        />
+      )}
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="rounded-2xl border border-[#E5E7EB] bg-white p-3.5">
+          <p className="text-[10px] font-bold uppercase text-[#6B7280]">Available in Vault</p>
+          <p className="mt-1 font-mono text-xl font-extrabold text-[#111827] tabular-nums">
+            {formatNumber(daily?.totals.currentVaultQty ?? vault?.summary.availableQty ?? 0)} coins
+          </p>
+          <p className="text-[10px] text-[#4B5563] tabular-nums">
+            {formatChips(daily?.totals.currentVaultChips ?? vault?.summary.availableValueInr ?? 0)}
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-3.5">
+          <div className="flex items-center justify-between">
+            <p className="text-[10px] font-bold uppercase text-amber-900">Issued Today</p>
+            <ArrowUpRight className="h-3.5 w-3.5 text-amber-700" />
           </div>
+          <p className="mt-1 font-mono text-xl font-extrabold text-amber-950 tabular-nums">
+            {formatChips(daily?.totals.issuedChips ?? 0)}
+          </p>
+          <p className="text-[10px] text-amber-800">
+            {daily?.totals.issuedQty ?? 0} coins
+            {showInr ? ` · ${(daily?.totals.issuedCashInr ?? 0).toLocaleString("en-IN")} cash` : ""}
+          </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <StatusBadge
-            label={
-              compliance.cashRedemptionEnabled
-                ? "Cash Redemption: Enabled"
-                : "Cash Redemption: Disabled"
-            }
-            variant={compliance.cashRedemptionEnabled ? "warning" : "neutral"}
-          />
-          <StatusBadge
-            label={
-              compliance.refundsEnabled ? "Refunds: Enabled" : "Refunds: Disabled"
-            }
-            variant={compliance.refundsEnabled ? "warning" : "neutral"}
-          />
+
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5">
+          <div className="flex items-center justify-between">
+            <p className="text-[10px] font-bold uppercase text-emerald-900">Returned Today</p>
+            <ArrowDownLeft className="h-3.5 w-3.5 text-emerald-700" />
+          </div>
+          <p className="mt-1 font-mono text-xl font-extrabold text-emerald-950 tabular-nums">
+            {formatChips(daily?.totals.returnedChips ?? 0)}
+          </p>
+          <p className="text-[10px] text-emerald-800">
+            {daily?.totals.returnedQty ?? 0} coins
+            {showInr ? ` · ${(daily?.totals.returnedCashInr ?? 0).toLocaleString("en-IN")} cash` : ""}
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-[#F0B8C2] bg-[#FDF2F4]/70 p-3.5">
+          <p className="text-[10px] font-bold uppercase text-[#A84D5F]">Net Out Today</p>
+          <p className="mt-1 font-mono text-xl font-extrabold text-[#111827] tabular-nums">
+            {(daily?.totals.netOutChips ?? 0) > 0 ? "+" : ""}
+            {formatChips(daily?.totals.netOutChips ?? 0)}
+          </p>
+          <p className="text-[10px] text-[#4B5563]">Issued − Returned</p>
+        </div>
+
+        <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-3.5">
+          <p className="text-[10px] font-bold uppercase text-blue-900">Restocked Today</p>
+          <p className="mt-1 font-mono text-xl font-extrabold text-blue-950 tabular-nums">
+            {formatNumber(daily?.totals.restockedQty ?? 0)} coins
+          </p>
+          <p className="text-[10px] text-blue-800">
+            {formatChips(daily?.totals.restockedChips ?? 0)}
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-[#E5E7EB] bg-white p-3.5">
+          <p className="text-[10px] font-bold uppercase text-[#6B7280]">Damaged / Missing</p>
+          <p className="mt-1 font-mono text-xl font-extrabold text-[#111827] tabular-nums">
+            {vault?.summary.damagedQty ?? 0} / {vault?.summary.missingQty ?? 0}
+          </p>
+          <p className="text-[10px] text-[#6B7280]">Lifetime vault total</p>
         </div>
       </div>
 
-      {/* Top 6 Live KPI Cards */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
-        <SummaryCard
-          title="Total Vault Value"
-          value={formatINR(summary.availableValueInr)}
-          subtitle={`${formatNumber(summary.availableQty)} available chips`}
-          icon={<Coins className="h-4 w-4" />}
-          accent="gold"
-        />
-        <SummaryCard
-          title="Available in Vault"
-          value={formatNumber(summary.availableQty)}
-          subtitle="Locked ≥ 0 stock"
-          icon={<Coins className="h-4 w-4" />}
-        />
-        <SummaryCard
-          title="Issued to Players"
-          value={formatNumber(summary.issuedToPlayersQty)}
-          subtitle={formatINR(summary.issuedToPlayersValueInr)}
-          icon={<Users className="h-4 w-4" />}
-        />
-        <SummaryCard
-          title="Allocated to Dealers"
-          value={formatNumber(summary.allocatedToDealersQty)}
-          subtitle={formatINR(summary.allocatedToDealersValueInr)}
-          icon={<Spade className="h-4 w-4" />}
-        />
-        <SummaryCard
-          title="Returned Chips"
-          value={formatNumber(summary.returnedQty)}
-          subtitle={formatINR(summary.returnedValueInr)}
-          icon={<ArrowDownLeft className="h-4 w-4" />}
-        />
-        <SummaryCard
-          title="Damaged / Missing"
-          value={`${formatNumber(summary.damagedQty)} / ${formatNumber(summary.missingQty)}`}
-          subtitle={formatINR(summary.damagedValueInr + summary.missingValueInr)}
-          icon={<AlertTriangle className="h-4 w-4" />}
-        />
-      </div>
-
-      {/* Official 6-Coin Reference Strip (Purple 25,000 Big Coin) */}
-      <CoinChipLegend />
-
-      {/* 6 Separate Denomination Inventory Cards */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {inventory.map((item) => {
-          const meta = CHIP_DENOMINATION_META[item.denomination];
-          return (
-            <Card
-              key={item.denomination}
-              className={cn(
-                "border-t-2 bg-white",
-                meta?.ringClass ?? "border-[#E5E7EB]",
-                item.isBigCoin && "ring-1 ring-amber-300/80"
-              )}
-            >
-              <CardContent className="space-y-3 p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <div className="flex w-13 shrink-0 items-center justify-center">
-                      <PokerChipIcon
-                        tone={meta?.tone ?? "slate"}
-                        label={meta?.shortFace ?? item.denomination}
-                        size={item.isBigCoin ? "lg" : "md"}
-                        big={item.isBigCoin}
-                        className={item.isBigCoin ? "h-13 w-13" : "h-10 w-10"}
-                      />
-                    </div>
-                    <div>
-                      <span
-                        className={cn(
-                          "inline-block rounded-lg border px-2 py-0.5 font-mono text-xs font-bold",
-                          meta?.badgeClass ?? "bg-slate-800 text-white"
-                        )}
-                      >
-                        {formatINR(item.denomination)}
-                      </span>
-                      <p className="mt-0.5 text-[11px] font-medium text-[#4B5563]">
-                        {item.colorName}
-                        {item.isBigCoin ? " · Big Coin" : ""}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-[#6B7280]">
-                      Vault Value
-                    </p>
-                    <p className="font-mono text-base font-bold text-[#111827] tabular-nums">
-                      {formatINR(item.availableValueInr)}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-2.5 text-center text-xs tabular-nums">
-                  <div>
-                    <p className="text-[10px] text-[#6B7280]">Available</p>
-                    <p className="font-mono font-bold text-emerald-700">
-                      {formatNumber(item.availableQty)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] text-[#6B7280]">Players</p>
-                    <p className="font-mono font-bold text-[#111827]">
-                      {formatNumber(item.issuedToPlayersQty)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] text-[#6B7280]">Dealers</p>
-                    <p className="font-mono font-bold text-blue-700">
-                      {formatNumber(item.allocatedToDealersQty)}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2 text-center text-xs tabular-nums">
-                  <div className="rounded-lg border border-[#E5E7EB] bg-white py-1.5">
-                    <p className="text-[10px] text-[#6B7280]">Returned</p>
-                    <p className="font-mono font-semibold text-[#A84D5F]">
-                      {formatNumber(item.returnedQty)}
-                    </p>
-                  </div>
-                  <div className="rounded-lg border border-red-200 bg-red-50/50 py-1.5">
-                    <p className="text-[10px] text-red-700">Damaged</p>
-                    <p className="font-mono font-semibold text-red-800">
-                      {formatNumber(item.damagedQty)}
-                    </p>
-                  </div>
-                  <div className="rounded-lg border border-amber-200 bg-amber-50/60 py-1.5">
-                    <p className="text-[10px] text-amber-800">Missing</p>
-                    <p className="font-mono font-semibold text-amber-900">
-                      {formatNumber(item.missingQty)}
-                    </p>
-                  </div>
-                </div>
-
-                {isCashier && (
-                  <div className="grid grid-cols-3 gap-1.5 border-t border-[#E5E7EB] pt-2.5">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => openAction("RESTOCK", item.denomination)}
-                    >
-                      + Stock
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => openAction("MARK_DAMAGED", item.denomination)}
-                    >
-                      Damaged
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => openAction("MARK_MISSING", item.denomination)}
-                    >
-                      Missing
-                    </Button>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          );
-        })}
-      </div>
-
-      {/* Complete Immutable Vault Transaction History */}
-      <Card className="overflow-hidden border-[#F6D8DD] bg-white">
-        <CardHeader className="space-y-3 border-b border-[#E5E7EB] bg-[#F8FAFC] px-4 py-4 sm:px-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <CardTitle className="flex items-center gap-2 text-base text-[#111827]">
-                <History className="h-4.5 w-4.5 text-[#C9687A]" />
-                Vault Transaction History ({pagination.total})
-              </CardTitle>
-              <p className="mt-0.5 text-[11px] text-[#4B5563]">
-                Immutable PostgreSQL ledger of restocks, player issuances, dealer allocations, returns, damaged/missing chips, and non-payment requests.
-              </p>
-            </div>
-            {isCashier && (
-              <div className="flex flex-wrap gap-1.5">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => openAction("RETURN_FROM_DEALER")}
-                >
-                  Dealer Return
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => openAction("RECOVER_MISSING")}
-                >
-                  Recover Missing
-                </Button>
-              </div>
+      {/* Tab Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex rounded-xl border border-[#E5E7EB] bg-white p-1">
+          <button
+            type="button"
+            onClick={() => setTab("DAILY")}
+            className={cn(
+              "inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition",
+              tab === "DAILY" ? "bg-[#C9687A] text-white" : "text-[#4B5563] hover:bg-[#FDF2F4]"
             )}
-          </div>
+          >
+            <Coins className="h-3.5 w-3.5" />
+            Daily Chip Report ({reportDate})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("INVENTORY")}
+            className={cn(
+              "inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition",
+              tab === "INVENTORY" ? "bg-[#C9687A] text-white" : "text-[#4B5563] hover:bg-[#FDF2F4]"
+            )}
+          >
+            <History className="h-3.5 w-3.5" />
+            Vault Stock &amp; Full Ledger
+          </button>
+        </div>
 
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#6B7280]" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search actor, player, dealer, table, or note..."
-                className="h-9 w-full rounded-lg border border-[#E5E7EB] bg-white pl-9 pr-3 text-xs text-[#111827] outline-none focus:border-[#C9687A]"
-              />
-            </div>
-            <select
-              aria-label="Filter by denomination"
-              value={denomFilter}
-              onChange={(e) => {
-                setDenomFilter(e.target.value);
-                setPage(1);
-              }}
-              className="h-9 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs text-[#111827] outline-none focus:border-[#C9687A]"
-            >
-              <option value="ALL">All Denominations</option>
-              <option value="50">50 · Black</option>
-              <option value="100">100 · White</option>
-              <option value="500">500 · Blue</option>
-              <option value="1000">1,000 · Green</option>
-              <option value="5000">5,000 · Pink</option>
-              <option value="25000">25,000 · Purple (Big)</option>
-            </select>
-            <select
-              aria-label="Filter by transaction type"
-              value={typeFilter}
-              onChange={(e) => {
-                setTypeFilter(e.target.value);
-                setPage(1);
-              }}
-              className="h-9 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs text-[#111827] outline-none focus:border-[#C9687A]"
-            >
-              <option value="ALL">All Actions</option>
-              {(Object.keys(TX_META) as VaultTxType[]).map((key) => (
-                <option key={key} value={key}>
-                  {TX_META[key].label}
-                </option>
-              ))}
-            </select>
-          </div>
-        </CardHeader>
+        {tab === "DAILY" && (
+          <Button
+            variant="outline"
+            size="sm"
+            leftIcon={<Download className="h-3.5 w-3.5" />}
+            onClick={exportDailyCsv}
+            disabled={!daily || daily.movements.length === 0}
+          >
+            Export CSV ({reportDate})
+          </Button>
+        )}
+      </div>
 
-        <CardContent className="p-0">
-          {visibleTransactions.length === 0 ? (
-            <div className="px-4 py-12 text-center text-xs text-[#4B5563]">
-              No vault transactions recorded yet. Restock chips or log a movement to start the ledger.
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[900px] text-left text-xs">
-                <thead className="border-b border-[#E5E7EB] bg-[#FDF2F4]/60 text-[10px] font-semibold uppercase tracking-wider text-[#4B5563]">
-                  <tr>
-                    <th className="px-4 py-2.5">Time (IST)</th>
-                    <th className="px-3 py-2.5">Action</th>
-                    <th className="px-3 py-2.5">Denomination</th>
-                    <th className="px-3 py-2.5 text-right">Qty / Value</th>
-                    <th className="px-3 py-2.5">Payment Status</th>
-                    <th className="px-3 py-2.5">Player / Dealer / Table</th>
-                    <th className="px-4 py-2.5">By / Note</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E5E7EB] bg-white">
-                  {visibleTransactions.map((tx) => {
-                    const meta = TX_META[tx.type];
-                    const dMeta =
-                      CHIP_DENOMINATION_META[tx.denomination as ChipDenomination];
-                    return (
-                      <tr key={tx.id} className="hover:bg-[#FDF2F4]/30">
-                        <td className="px-4 py-3 font-mono text-[10px] text-[#4B5563] whitespace-nowrap">
-                          {new Date(tx.createdAt).toLocaleString("en-IN", {
-                            timeZone: "Asia/Kolkata",
-                            day: "2-digit",
-                            month: "short",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </td>
-                        <td className="px-3 py-3">
-                          <StatusBadge label={meta.label} variant={meta.variant} />
-                          {tx.source && (
-                            <span className="ml-1.5 text-[10px] text-[#6B7280]">
-                              ({tx.source})
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-3 py-3">
-                          <span
-                            className={cn(
-                              "inline-flex items-center rounded-md border px-2 py-0.5 font-mono text-[11px] font-bold",
-                              dMeta?.badgeClass ?? "bg-slate-700 text-white"
-                            )}
-                          >
-                            {formatINR(tx.denomination)}
-                          </span>
-                        </td>
-                        <td className="px-3 py-3 text-right whitespace-nowrap">
-                          <span className="font-mono font-bold text-[#111827] tabular-nums">
-                            {formatNumber(tx.quantity)} chips
-                          </span>
-                          <span className="block font-mono text-[10px] text-[#A84D5F] tabular-nums">
-                            {formatINR(tx.totalValueInr)}
-                          </span>
-                        </td>
-                        <td className="px-3 py-3">
-                          {tx.paymentStatus === "REQUEST_NOT_PAYMENT" ? (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
-                              <ShieldAlert className="h-3 w-3" />
-                              Request · Not Paid
-                            </span>
-                          ) : tx.paymentStatus === "UNVERIFIED_PAYMENT" ? (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
-                              Unverified Payment
-                            </span>
-                          ) : (
-                            <span className="text-[10px] text-[#6B7280]">—</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-3 text-[11px] text-[#4B5563]">
-                          {[tx.playerName, tx.dealerName, tx.tableLabel]
-                            .filter(Boolean)
-                            .join(" · ") || "—"}
-                        </td>
-                        <td className="px-4 py-3 text-[11px] text-[#4B5563]">
-                          <span className="font-medium text-[#111827]">
-                            {tx.actorName}
-                          </span>
-                          {tx.note ? ` · ${tx.note}` : ""}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {pagination.totalPages > 1 && (
-            <div className="flex items-center justify-between border-t border-[#E5E7EB] px-4 py-3 text-xs text-[#4B5563]">
-              <span>
-                Page {pagination.page} of {pagination.totalPages} · {pagination.total} entries
+      {tab === "DAILY" ? (
+        <div className="space-y-4">
+          {/* Active Dealers Sitting on Tables Today */}
+          {daily && daily.activeDealers.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#E5E7EB] bg-white px-4 py-2.5 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-bold text-[#111827]">
+                <Spade className="h-3.5 w-3.5 text-[#A84D5F]" />
+                Dealers Active on {reportDate}:
               </span>
-              <div className="flex items-center gap-1.5">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={page <= 1}
-                  leftIcon={<ChevronLeft className="h-3.5 w-3.5" />}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+              {daily.activeDealers.map((d) => (
+                <span
+                  key={`${d.tableId}-${d.dealerId}`}
+                  className="rounded-full border border-[#F0B8C2] bg-[#FDF2F4] px-2.5 py-0.5 font-semibold text-[#A84D5F]"
                 >
-                  Prev
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={page >= pagination.totalPages}
-                  rightIcon={<ChevronRight className="h-3.5 w-3.5" />}
-                  onClick={() =>
-                    setPage((p) => Math.min(pagination.totalPages, p + 1))
-                  }
-                >
-                  Next
-                </Button>
-              </div>
+                  {d.dealerName} ({d.dealerCode}) · {d.tableId.replace("club-table-", "Table ")}
+                </span>
+              ))}
             </div>
           )}
-        </CardContent>
-      </Card>
 
-      {/* Vault Movement / Chip Request Modal */}
-      {actionType && (
+          {/* 6-Coin Per-Day Summary Table */}
+          <Card className="border-[#E5E7EB] bg-white">
+            <CardHeader className="border-b border-[#E5E7EB] py-3">
+              <CardTitle className="text-sm text-[#111827]">
+                Per-Coin Summary · {reportDate}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[760px] text-left text-xs">
+                  <thead className="border-b border-[#E5E7EB] bg-[#FDF2F4]/60 text-[10px] font-semibold uppercase text-[#A84D5F]">
+                    <tr>
+                      <th className="px-4 py-2.5">Coin</th>
+                      <th className="px-3 py-2.5 text-right">Current Vault Qty</th>
+                      <th className="px-3 py-2.5 text-right">Restocked Today</th>
+                      <th className="px-3 py-2.5 text-right">Issued Today</th>
+                      <th className="px-3 py-2.5 text-right">Returned Today</th>
+                      <th className="px-3 py-2.5 text-right">Damaged</th>
+                      <th className="px-4 py-2.5 text-right">Missing</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E5E7EB]">
+                    {(daily?.perCoin ?? []).map((c) => {
+                      const meta = CHIP_DENOMINATION_META[c.denomination as ChipDenomination];
+                      return (
+                        <tr key={c.denomination} className="hover:bg-[#F8FAFC]">
+                          <td className="px-4 py-2.5">
+                            <div className="flex items-center gap-2">
+                              <PokerChipIcon
+                                tone={meta?.tone ?? "white"}
+                                label={c.denomination >= 1000 ? `${c.denomination / 1000}K` : String(c.denomination)}
+                                size="sm"
+                                big={c.isBigCoin}
+                              />
+                              <span className="font-bold text-[#111827]">
+                                {c.colorName} {c.denomination.toLocaleString("en-IN")}
+                              </span>
+                              {c.isBigCoin && (
+                                <span className="rounded-full bg-purple-100 px-1.5 py-0.5 text-[9px] font-bold text-purple-800">
+                                  BIG COIN
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono font-bold tabular-nums">
+                            {formatNumber(c.currentAvailableQty)}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono text-blue-700 tabular-nums">
+                            {c.restockedQty > 0 ? `+${c.restockedQty}` : "—"}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono font-semibold text-amber-800 tabular-nums">
+                            {c.issuedQty > 0 ? `−${c.issuedQty}` : "—"}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono font-semibold text-emerald-700 tabular-nums">
+                            {c.returnedQty > 0 ? `+${c.returnedQty}` : "—"}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono text-red-700 tabular-nums">
+                            {c.damagedQty || "—"}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono text-red-700 tabular-nums">
+                            {c.missingQty || "—"}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Detailed Daily Movements: Player + Dealer + GR + Cashier */}
+          <div ref={movementsRef}>
+          <Card className="overflow-hidden border-[#E5E7EB] bg-white">
+            <CardHeader className="border-b border-[#E5E7EB] py-3">
+              <CardTitle className="text-sm text-[#111827]">
+                Detailed Chip Movements · {reportDate} ({daily?.movements.length ?? 0})
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-0">
+              {dailyQuery.isLoading ? (
+                <div className="p-3">
+                  <TableSkeleton rows={6} columns={8} />
+                </div>
+              ) : !daily || daily.movements.length === 0 ? (
+                <p className="px-4 py-10 text-center text-xs text-[#6B7280]">
+                  No chip movements recorded for {reportDate}.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[1080px] text-left text-xs">
+                    <thead className="border-b border-[#E5E7EB] bg-[#F8FAFC] text-[10px] font-semibold uppercase text-[#6B7280]">
+                      <tr>
+                        <th className="px-4 py-2.5">Time / Code</th>
+                        <th className="px-3 py-2.5">Action</th>
+                        <th className="px-3 py-2.5">Player / Table</th>
+                        <th className="px-3 py-2.5">Dealer at Table</th>
+                        <th className="px-3 py-2.5">GR Handover</th>
+                        <th className="px-3 py-2.5">Cashier</th>
+                        <th className="px-3 py-2.5">6-Coin Mix</th>
+                        <th className="px-4 py-2.5 text-right">
+                          {showInr ? "Chips / Cash" : "Chips"}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E5E7EB]">
+                      {movementsPg.pageItems.map((m) => (
+                        <tr key={m.id} className="align-top hover:bg-[#F8FAFC]">
+                          <td className="whitespace-nowrap px-4 py-2.5">
+                            <p className="font-mono font-bold text-[#111827]">{fmtIstTime(m.timestamp)}</p>
+                            <p className="font-mono text-[10px] text-[#A84D5F]">{m.code}</p>
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2.5">
+                            <StatusBadge
+                              label={m.actionLabel}
+                              variant={
+                                m.direction === "ISSUED"
+                                  ? "warning"
+                                  : m.direction === "RETURNED"
+                                    ? "success"
+                                    : "info"
+                              }
+                            />
+                            {m.paymentMethod && (
+                              <p className="mt-0.5 text-[10px] text-[#6B7280]">{m.paymentMethod}</p>
+                            )}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            {m.playerId && m.playerName ? (
+                              <Link
+                                href={`/players/${m.playerId}`}
+                                className="font-bold text-[#111827] hover:text-[#A84D5F] hover:underline"
+                              >
+                                {m.playerName}
+                              </Link>
+                            ) : (
+                              <span className="text-[#6B7280]">Vault</span>
+                            )}
+                            {m.playerCode && (
+                              <p className="font-mono text-[10px] font-semibold text-[#A84D5F]">
+                                {m.playerCode}
+                              </p>
+                            )}
+                            {m.tableLabel && (
+                              <p className="text-[10px] text-[#6B7280]">
+                                {m.tableLabel}
+                                {m.seatLabels.length ? ` · ${m.seatLabels.join(", ")}` : ""}
+                              </p>
+                            )}
+                          </td>
+                          <td className="px-3 py-2.5 font-medium text-[#111827]">
+                            {m.dealerName || <span className="text-[#9CA3AF]">—</span>}
+                          </td>
+                          <td className="px-3 py-2.5 font-medium text-[#111827]">
+                            {m.grName || <span className="text-[#9CA3AF]">—</span>}
+                          </td>
+                          <td className="px-3 py-2.5 font-medium text-[#111827]">
+                            {m.cashierName || <span className="text-[#9CA3AF]">—</span>}
+                          </td>
+                          <td className="px-3 py-2.5 font-mono text-[11px] text-[#374151]">
+                            {m.breakdown || "—"}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono">
+                            <p
+                              className={cn(
+                                "font-extrabold tabular-nums",
+                                m.direction === "ISSUED"
+                                  ? "text-amber-800"
+                                  : m.direction === "RETURNED"
+                                    ? "text-emerald-700"
+                                    : "text-[#111827]"
+                              )}
+                            >
+                              {m.direction === "ISSUED" ? "−" : m.direction === "RETURNED" ? "+" : ""}
+                              {formatChips(m.chips)}
+                            </p>
+                            {showInr && (
+                              <p className="text-[10px] text-[#6B7280]">
+                                {m.cashInr.toLocaleString("en-IN")} INR
+                              </p>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {!dailyQuery.isLoading && (
+                <Pagination
+                  page={movementsPg.page}
+                  pageSize={movementsPg.pageSize}
+                  totalItems={movementsPg.totalItems}
+                  totalPages={movementsPg.totalPages}
+                  onPageChange={movementsPg.setPage}
+                  onPageSizeChange={movementsPg.setPageSize}
+                  pageSizeOptions={[10, 25, 50]}
+                  itemLabel="movements"
+                  scrollTargetRef={movementsRef}
+                />
+              )}
+            </CardContent>
+          </Card>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {/* 6 Official Coin Cards */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {(vault?.inventory ?? []).map((row) => {
+              const meta = CHIP_DENOMINATION_META[row.denomination];
+              return (
+                <Card
+                  key={row.denomination}
+                  className={cn(
+                    "border-[#E5E7EB] bg-white",
+                    row.isBigCoin && "border-purple-300 ring-1 ring-purple-200"
+                  )}
+                >
+                  <CardContent className="space-y-3 p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-3">
+                        <PokerChipIcon
+                          tone={meta?.tone ?? "white"}
+                          label={row.denomination >= 1000 ? `${row.denomination / 1000}K` : String(row.denomination)}
+                          size="md"
+                          big={row.isBigCoin}
+                        />
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <p className="text-sm font-bold text-[#111827]">
+                              {row.colorName} {row.denomination.toLocaleString("en-IN")}
+                            </p>
+                            {row.isBigCoin && (
+                              <span className="rounded-full bg-purple-100 px-1.5 py-0.5 text-[9px] font-bold text-purple-800">
+                                BIG COIN
+                              </span>
+                            )}
+                          </div>
+                          <p className="font-mono text-xs font-semibold text-[#A84D5F]">
+                            {formatNumber(row.availableQty)} in vault · {formatChips(row.availableValueInr)}
+                          </p>
+                        </div>
+                      </div>
+                      {canMutate && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openModal("RESTOCK", row.denomination)}
+                        >
+                          + Add
+                        </Button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 rounded-xl bg-[#F8FAFC] p-2.5 font-mono text-[10px]">
+                      <div>
+                        <p className="text-[#6B7280]">Issued</p>
+                        <p className="font-bold text-amber-800">{row.issuedToPlayersQty}</p>
+                      </div>
+                      <div>
+                        <p className="text-[#6B7280]">Returned</p>
+                        <p className="font-bold text-emerald-700">{row.returnedQty}</p>
+                      </div>
+                      <div>
+                        <p className="text-[#6B7280]">Dmg / Miss</p>
+                        <p className="font-bold text-red-700">
+                          {row.damagedQty} / {row.missingQty}
+                        </p>
+                      </div>
+                    </div>
+
+                    {canMutate && row.missingQty > 0 && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        leftIcon={<RotateCcw className="h-3 w-3" />}
+                        onClick={() => openModal("RECOVER_MISSING", row.denomination)}
+                      >
+                        Recover Missing ({row.missingQty})
+                      </Button>
+                    )}
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+
+          {/* Full Vault Transaction Ledger */}
+          <div ref={vaultLogRef}>
+          <Card className="overflow-hidden border-[#E5E7EB] bg-white">
+            <CardHeader className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] py-3">
+              <CardTitle className="text-sm text-[#111827]">
+                Immutable Vault Transaction Log ({vault?.pagination.total ?? 0})
+              </CardTitle>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={filterDenom}
+                  onChange={(e) => {
+                    setFilterDenom(e.target.value);
+                    setPage(1);
+                  }}
+                  className="h-8 rounded-lg border border-[#E5E7EB] bg-white px-2 text-xs font-semibold outline-none"
+                >
+                  <option value="ALL">All Coins</option>
+                  {[50, 100, 500, 1000, 5000, 25000].map((d) => (
+                    <option key={d} value={String(d)}>
+                      {d.toLocaleString("en-IN")}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={filterType}
+                  onChange={(e) => {
+                    setFilterType(e.target.value);
+                    setPage(1);
+                  }}
+                  className="h-8 rounded-lg border border-[#E5E7EB] bg-white px-2 text-xs font-semibold outline-none"
+                >
+                  <option value="ALL">All Types</option>
+                  {Object.entries(TX_META).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[920px] text-left text-xs">
+                  <thead className="border-b border-[#E5E7EB] bg-[#F8FAFC] text-[10px] font-semibold uppercase text-[#6B7280]">
+                    <tr>
+                      <th className="px-4 py-2.5">Date / Time</th>
+                      <th className="px-3 py-2.5">Type</th>
+                      <th className="px-3 py-2.5">Coin</th>
+                      <th className="px-3 py-2.5 text-right">Qty / Chips</th>
+                      <th className="px-3 py-2.5">Player / Dealer</th>
+                      <th className="px-3 py-2.5">Actor</th>
+                      <th className="px-4 py-2.5">Note</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E5E7EB]">
+                    {(vault?.transactions ?? []).map((tx) => {
+                      const meta = TX_META[tx.type];
+                      return (
+                        <tr key={tx.id} className="hover:bg-[#F8FAFC]">
+                          <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[11px]">
+                            {fmtIstDateTime(tx.createdAt)}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2.5">
+                            <StatusBadge label={meta.label} variant={meta.variant} />
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2.5 font-mono font-bold">
+                            {tx.denomination.toLocaleString("en-IN")}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono font-bold">
+                            {tx.quantity}× ({formatChips(tx.totalValueInr)})
+                          </td>
+                          <td className="px-3 py-2.5 text-[11px]">
+                            {tx.playerName && <p className="font-semibold">{tx.playerName}</p>}
+                            {tx.dealerName && (
+                              <p className="text-[10px] text-[#A84D5F]">Dealer: {tx.dealerName}</p>
+                            )}
+                            {tx.tableLabel && (
+                              <p className="text-[10px] text-[#6B7280]">{tx.tableLabel}</p>
+                            )}
+                            {!tx.playerName && !tx.dealerName && !tx.tableLabel && "—"}
+                          </td>
+                          <td className="px-3 py-2.5 text-[11px]">
+                            {tx.actorName}
+                          </td>
+                          <td className="max-w-[260px] truncate px-4 py-2.5 text-[10px] text-[#4B5563]">
+                            {tx.note || "—"}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {vault && (
+                <Pagination
+                  page={vault.pagination.page}
+                  pageSize={vaultPageSize}
+                  totalItems={vault.pagination.total}
+                  totalPages={vault.pagination.totalPages}
+                  onPageChange={setPage}
+                  onPageSizeChange={(next) => {
+                    setVaultPageSize(next);
+                    setPage(1);
+                  }}
+                  pageSizeOptions={[15, 25, 50]}
+                  itemLabel="transactions"
+                  scrollTargetRef={vaultLogRef}
+                />
+              )}
+            </CardContent>
+          </Card>
+          </div>
+        </div>
+      )}
+
+      {/* Clean Vault Action Modal (Restock / Damaged / Missing / Recover) */}
+      {modalMode && (
         <div
           className="fixed inset-0 z-[80] flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
-          aria-label={ACTION_CONFIG[actionType].title}
         >
           <div
-            className="fixed inset-0 bg-[#111827]/55 backdrop-blur-[2px]"
-            onClick={submitting ? undefined : () => setActionType(null)}
+            className="fixed inset-0 bg-[#111827]/50 backdrop-blur-[2px]"
+            onClick={vaultMutation.isPending ? undefined : () => setModalMode(null)}
             aria-hidden="true"
           />
-          <div className="relative z-10 w-full max-w-md overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E5E7EB] bg-[#C9687A] px-5 py-4 text-white">
-              <div>
-                <h2 className="text-base font-semibold">
-                  {ACTION_CONFIG[actionType].title}
-                </h2>
-                <p className="text-[11px] text-white/85">
-                  {ACTION_CONFIG[actionType].subtitle}
-                </p>
-              </div>
+          <form
+            onSubmit={handleModalSubmit}
+            className="relative z-10 w-full max-w-md space-y-4 rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-[#111827]">{MODAL_META[modalMode].title}</h3>
               <button
                 type="button"
-                disabled={submitting}
-                onClick={() => setActionType(null)}
-                aria-label="Close modal"
-                className="rounded-lg p-1 text-white/80 hover:bg-white/15 hover:text-white cursor-pointer"
+                onClick={() => setModalMode(null)}
+                className="cursor-pointer rounded-lg p-1 text-[#6B7280] hover:bg-[#FDF2F4]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4 p-5">
-              <div className="grid grid-cols-2 gap-3">
-                <label className="block space-y-1 text-xs font-semibold text-[#111827]">
-                  Denomination
-                  <select
-                    value={denom}
-                    onChange={(e) =>
-                      setDenom(Number(e.target.value) as ChipDenomination)
-                    }
-                    className="h-10 w-full rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 text-xs font-medium text-[#111827] outline-none focus:border-[#C9687A] focus:bg-white"
-                  >
-                    <option value={50}>Black · 50</option>
-                    <option value={100}>White · 100</option>
-                    <option value={500}>Blue · 500</option>
-                    <option value={1000}>Green · 1,000</option>
-                    <option value={5000}>Pink · 5,000</option>
-                    <option value={25000}>Purple · 25,000 (Big)</option>
-                  </select>
-                </label>
-
-                <label className="block space-y-1 text-xs font-semibold text-[#111827]">
-                  Quantity
-                  <input
-                    type="number"
-                    min={1}
-                    max={1_000_000}
-                    required
-                    value={quantity}
-                    onChange={(e) => setQuantity(e.target.value)}
-                    className="h-10 w-full rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-3 font-mono text-sm font-bold text-[#111827] outline-none focus:border-[#C9687A] focus:bg-white"
-                  />
-                </label>
-              </div>
-
-              {ACTION_CONFIG[actionType].needsSource && (
-                <label className="block space-y-1 text-xs font-semibold text-[#111827]">
-                  Source Location
-                  <select
-                    value={source}
-                    onChange={(e) =>
-                      setSource(e.target.value as "VAULT" | "PLAYER" | "DEALER")
-                    }
-                    className="h-10 w-full rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 text-xs font-medium text-[#111827] outline-none focus:border-[#C9687A] focus:bg-white"
-                  >
-                    <option value="VAULT">Vault (Available stock)</option>
-                    <option value="PLAYER">Issued to Players</option>
-                    <option value="DEALER">Allocated to Dealers</option>
-                  </select>
-                </label>
-              )}
-
-              {ACTION_CONFIG[actionType].needsPlayer && (
-                <label className="block space-y-1 text-xs font-semibold text-[#111827]">
-                  Player (optional)
-                  <select
-                    value={playerUserId}
-                    onChange={(e) => setPlayerUserId(e.target.value)}
-                    className="h-10 w-full rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 text-xs text-[#111827] outline-none focus:border-[#C9687A] focus:bg-white"
-                  >
-                    <option value="">— Select player —</option>
-                    {options.players.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.fullName}
-                        {p.phone ? ` (${p.phone.slice(-4)})` : ""}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-
-              {ACTION_CONFIG[actionType].needsDealer && (
-                <label className="block space-y-1 text-xs font-semibold text-[#111827]">
-                  Dealer / GR (optional)
-                  <select
-                    value={dealerUserId}
-                    onChange={(e) => setDealerUserId(e.target.value)}
-                    className="h-10 w-full rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 text-xs text-[#111827] outline-none focus:border-[#C9687A] focus:bg-white"
-                  >
-                    <option value="">— Select dealer / GR —</option>
-                    {options.dealers.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.fullName} ({d.employeeId || d.role})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-
-              {ACTION_CONFIG[actionType].needsTable && (
-                <label className="block space-y-1 text-xs font-semibold text-[#111827]">
-                  Table (optional)
-                  <select
-                    value={tableId}
-                    onChange={(e) => setTableId(e.target.value)}
-                    className="h-10 w-full rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 text-xs text-[#111827] outline-none focus:border-[#C9687A] focus:bg-white"
-                  >
-                    <option value="">— Select table —</option>
-                    {options.tables.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.zone} · {t.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-
-              <div className="rounded-xl border border-[#F0B8C2] bg-[#FDF2F4] px-3.5 py-2.5 text-xs flex items-center justify-between">
-                <span className="font-medium text-[#4B5563]">Total Chip Value</span>
-                <span className="font-mono text-base font-bold text-[#A84D5F] tabular-nums">
-                  {formatINR((Number(quantity) || 0) * denom)}
-                </span>
-              </div>
-
-              <label className="block space-y-1 text-xs font-semibold text-[#111827]">
-                Note (optional)
+            <div className="grid grid-cols-2 gap-3">
+              <label className="space-y-1 text-xs font-semibold">
+                Coin Denomination
+                <select
+                  value={modalDenom}
+                  onChange={(e) => setModalDenom(Number(e.target.value) as ChipDenomination)}
+                  className="h-10 w-full rounded-xl border border-[#E5E7EB] bg-white px-3 font-mono outline-none focus:border-[#C9687A]"
+                >
+                  <option value={50}>Black 50</option>
+                  <option value={100}>White 100</option>
+                  <option value={500}>Blue 500</option>
+                  <option value={1000}>Green 1,000</option>
+                  <option value={5000}>Pink 5,000</option>
+                  <option value={25000}>Purple 25,000 (BIG)</option>
+                </select>
+              </label>
+              <label className="space-y-1 text-xs font-semibold">
+                Quantity (coins)
                 <input
-                  maxLength={300}
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="Reason, tray ref, or remarks"
-                  className="h-9.5 w-full rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-xs text-[#111827] outline-none focus:border-[#C9687A] focus:bg-white"
+                  type="number"
+                  min={1}
+                  max={1000000}
+                  value={modalQty}
+                  onChange={(e) => setModalQty(e.target.value)}
+                  className="h-10 w-full rounded-xl border border-[#E5E7EB] px-3 font-mono font-bold outline-none focus:border-[#C9687A]"
                 />
               </label>
+            </div>
 
-              <div className="flex items-center justify-end gap-2 pt-1">
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={submitting}
-                  onClick={() => setActionType(null)}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" variant="primary" isLoading={submitting}>
-                  Save Entry
-                </Button>
-              </div>
-            </form>
-          </div>
+            <label className="block space-y-1 text-xs font-semibold">
+              Note / Reason
+              <input
+                value={modalNote}
+                onChange={(e) => setModalNote(e.target.value)}
+                maxLength={300}
+                placeholder={MODAL_META[modalMode].notePlaceholder}
+                className="h-10 w-full rounded-xl border border-[#E5E7EB] px-3 text-xs outline-none focus:border-[#C9687A]"
+              />
+            </label>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <Button type="button" variant="outline" onClick={() => setModalMode(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" isLoading={vaultMutation.isPending}>
+                {MODAL_META[modalMode].button}
+              </Button>
+            </div>
+          </form>
         </div>
       )}
     </div>

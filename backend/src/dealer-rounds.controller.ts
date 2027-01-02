@@ -238,7 +238,7 @@ export class DealerRoundsController {
   }
 
   @Post("buzz")
-  @Roles("DEALER")
+  @Roles("DEALER", "SUPER_ADMIN")
   async recordRound(
     @Req() request: AuthRequest,
     @Body() body: { tableId?: string; note?: string }
@@ -263,8 +263,8 @@ export class DealerRoundsController {
         where: { id: dealerId },
         select: { id: true, fullName: true, employeeId: true, role: true },
       });
-      if (!dealer || dealer.role !== "DEALER") {
-        throw new BadRequestException("Only dealer accounts can buzz rounds.");
+      if (!dealer || (dealer.role !== "DEALER" && dealer.role !== "SUPER_ADMIN")) {
+        throw new BadRequestException("Only dealer or super admin accounts can buzz rounds.");
       }
 
       const lastRound = await tx.dealerGameRound.findFirst({
@@ -330,7 +330,7 @@ export class DealerRoundsController {
   }
 
   @Post(":id/undo")
-  @Roles("DEALER")
+  @Roles("DEALER", "SUPER_ADMIN")
   async undoRound(@Param("id") id: string, @Req() request: AuthRequest) {
     if (!UUID_REGEX.test(id)) {
       throw new BadRequestException("Invalid round ID.");
@@ -338,7 +338,7 @@ export class DealerRoundsController {
     const existing = await this.prisma.dealerGameRound.findUnique({
       where: { id },
     });
-    if (!existing || existing.dealerId !== request.user.id) {
+    if (!existing || (existing.dealerId !== request.user.id && request.user.role !== "SUPER_ADMIN")) {
       throw new NotFoundException("Round entry not found.");
     }
     if (existing.isUndone) {

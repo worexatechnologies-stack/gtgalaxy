@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import type { Response } from "express";
 import type { User, UserRole } from "@prisma/client";
 import { PrismaService } from "./prisma.service";
+import { nextPlayerCode } from "./player-code";
 import { authUser, isCookieSecure } from "./security";
 
 const pbkdf2Async = promisify(pbkdf2);
@@ -272,7 +273,20 @@ export class AuthService implements OnModuleInit {
     await this.prisma.otpCode.delete({ where: { id: otp.id } });
     let user = await this.prisma.user.findUnique({ where: { phone } });
     if (user && user.role !== "PLAYER") throw new UnauthorizedException("This mobile number belongs to staff. Use Staff Sign In.");
-    if (!user) user = await this.prisma.user.create({ data: { phone, fullName: `Member ${phone.slice(-4)}`, role: "PLAYER", kycStatus: "KYC_REQUIRED" } });
+    if (!user) {
+      user = await this.prisma.$transaction(async (tx) => {
+        const playerCode = await nextPlayerCode(tx);
+        return tx.user.create({
+          data: {
+            phone,
+            fullName: `Member ${phone.slice(-4)}`,
+            employeeId: playerCode,
+            role: "PLAYER",
+            kycStatus: "KYC_REQUIRED",
+          },
+        });
+      });
+    }
     return user;
   }
 }

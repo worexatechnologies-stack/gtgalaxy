@@ -4,7 +4,7 @@ export * from "./useChipsCashierStore";
 export * from "./useClubOperationsStore";
 export * from "./useDealerRunnerStore";
 export * from "./useEmployeesStore";
-export * from "./useStaffWorkflowStore";
+export * from "./useGrFloorStore";
 export * from "./useStaffWorkflowStore";
 export * from "./useLayoutStore";
 export * from "./useNotificationsStore";

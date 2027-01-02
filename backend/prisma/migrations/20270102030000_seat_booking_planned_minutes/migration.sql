@@ -1,0 +1,2 @@
+ALTER TABLE "SeatBooking"
+  ADD COLUMN IF NOT EXISTS "plannedMinutes" INTEGER;

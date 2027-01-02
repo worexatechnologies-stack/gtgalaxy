@@ -17,13 +17,25 @@ import {
   RefreshCw,
   Search,
   Trophy,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import {
   Button,
   Modal,
   ViewProfilePhotoButton,
 } from "@/components/ui";
+import { formatCallTime } from "@/features/gr/CallTimePicker";
+import {
+  ExtendCallTimeModal,
+  type ExtendCallTimeTarget,
+} from "@/features/gr/ExtendCallTimeModal";
+import {
+  ReleaseSeatModal,
+  type ReleaseSeatTarget,
+} from "@/features/gr/ReleaseSeatModal";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
+import { useAuthStore } from "@/store";
 
 type AttendanceStatus =
   | "PLAYING"
@@ -34,11 +46,13 @@ type AttendanceStatus =
 type DisplayStatus =
   | "PLAYING"
   | "ON_BREAK"
+  | "CALL_TIME_DONE"
   | "SEATED"
   | "CHECKED_OUT"
   | "NOT_ENTERED";
 
 type FilterTab = "ALL" | "TOP10" | "RANKED" | "INSIDE";
+type LeaderboardPeriod = "session" | "day" | "week" | "all";
 
 type WeeklyMember = {
   memberId: string;
@@ -50,6 +64,12 @@ type WeeklyMember = {
   status: AttendanceStatus;
   hasActiveSession: boolean;
   hasActiveTimer?: boolean;
+  activeSessionId?: string | null;
+  plannedMinutes?: number | null;
+  pausedReason?: "CALL_TIME_DONE" | "OUT_OF_CHIPS" | "MANUAL_BREAK" | null;
+  callTimeDone?: boolean;
+  remainingSeconds?: number | null;
+  activeSessionSeconds?: number;
   sessionsCount: number;
   checkedInAt: string | null;
   seatInAt?: string | null;
@@ -60,6 +80,9 @@ type WeeklyMember = {
 
 type RankedMember = WeeklyMember & {
   liveSeconds: number;
+  liveActiveSessionSeconds: number;
+  remainingSeconds: number | null;
+  isTimeUp: boolean;
   rank: number | null;
   displayStatus: DisplayStatus;
 };
@@ -208,7 +231,12 @@ function resolveDisplayStatus(member: {
   seatInAt?: string | null;
   checkedOutAt?: string | null;
   sessionsCount?: number;
+  pausedReason?: "CALL_TIME_DONE" | "OUT_OF_CHIPS" | "MANUAL_BREAK" | null;
+  callTimeDone?: boolean;
 }): DisplayStatus {
+  if (member.callTimeDone || member.pausedReason === "CALL_TIME_DONE") {
+    return "CALL_TIME_DONE";
+  }
   if (member.status === "PLAYING") return "PLAYING";
   if (member.status === "ON_BREAK") return "ON_BREAK";
   if (
@@ -238,6 +266,13 @@ function statusMeta(status: DisplayStatus): {
       label: "Playing",
       pillClass: "border-emerald-200 bg-emerald-50 text-emerald-700",
       dotClass: "bg-emerald-500 animate-pulse",
+    };
+  }
+  if (status === "CALL_TIME_DONE") {
+    return {
+      label: "Call Time Done · Paused",
+      pillClass: "border-red-300 bg-red-100 text-red-800",
+      dotClass: "bg-red-600 animate-ping",
     };
   }
   if (status === "ON_BREAK") {
@@ -311,11 +346,55 @@ function rankBarColor(rank: number | null) {
 }
 
 function statusSortWeight(status: DisplayStatus): number {
+  if (status === "CALL_TIME_DONE") return 0;
   if (status === "PLAYING") return 0;
   if (status === "ON_BREAK") return 1;
   if (status === "SEATED") return 2;
   if (status === "CHECKED_OUT") return 3;
   return 4;
+}
+
+function playTimerAlert(
+  playerName: string,
+  ctx: AudioContext | null,
+  callTimeMinutes?: number | null
+) {
+  try {
+    if (ctx) {
+      if (ctx.state === "suspended") void ctx.resume();
+      const now = ctx.currentTime;
+      const freqs = [880, 660, 880, 1046];
+      freqs.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(freq, now + idx * 0.2);
+        gain.gain.setValueAtTime(0.001, now + idx * 0.2);
+        gain.gain.linearRampToValueAtTime(0.45, now + idx * 0.2 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.2 + 0.18);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + idx * 0.2);
+        osc.stop(now + idx * 0.2 + 0.19);
+      });
+    }
+  } catch {
+    // Browser may block autoplay before first click
+  }
+  try {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+      const timeText = callTimeMinutes ? ` of ${formatCallTime(callTimeMinutes)}` : "";
+      const utter = new SpeechSynthesisUtterance(
+        `${playerName}, your call time${timeText} is complete. Your timer is now paused.`
+      );
+      utter.rate = 0.95;
+      utter.volume = 1;
+      window.speechSynthesis.speak(utter);
+    }
+  } catch {
+    // Speech synthesis unavailable on this device
+  }
 }
 
 export function MemberProfileDialog({
@@ -887,6 +966,7 @@ export function AttendanceLeaderboard({
   publicDisplay?: boolean;
   topLimit?: number;
 } = {}) {
+  const [period, setPeriod] = React.useState<LeaderboardPeriod>("week");
   const [selectedWeek, setSelectedWeek] = React.useState<string>(() =>
     currentIstWeekStartKey()
   );
@@ -908,17 +988,62 @@ export function AttendanceLeaderboard({
   const [selectedMember, setSelectedMember] = React.useState<RankedMember | null>(
     null
   );
+  const user = useAuthStore((s) => s.user);
+  const [extendTarget, setExtendTarget] = React.useState<ExtendCallTimeTarget | null>(null);
+  const [quitTarget, setQuitTarget] = React.useState<ReleaseSeatTarget | null>(null);
+
+  const [soundEnabled, setSoundEnabled] = React.useState(true);
+  const [dismissedAlerts, setDismissedAlerts] = React.useState<Record<string, boolean>>({});
+  const audioCtxRef = React.useRef<AudioContext | null>(null);
+  const alertedKeysRef = React.useRef<Set<string>>(new Set());
+  const syncedPauseKeysRef = React.useRef<Set<string>>(new Set());
+
+  const ensureAudio = React.useCallback((): AudioContext | null => {
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return null;
+      if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
+        audioCtxRef.current = new AudioCtx();
+      }
+      if (audioCtxRef.current.state === "suspended") {
+        void audioCtxRef.current.resume();
+      }
+      return audioCtxRef.current;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  React.useEffect(() => {
+    return () => {
+      if (audioCtxRef.current && audioCtxRef.current.state !== "closed") {
+        void audioCtxRef.current.close();
+      }
+    };
+  }, []);
+
   const closeMemberProfile = React.useCallback(
     () => setSelectedMember(null),
     []
   );
 
   const isPublicMode = publicDisplay || rankingsOnly;
+  const canManageCallTime =
+    !isPublicMode &&
+    (user?.role === "GAME_RUNNER" ||
+      user?.role === "SUPER_ADMIN" ||
+      user?.role === "RECEPTIONIST" ||
+      user?.role === "DEALER");
+  const canQuitPlayer =
+    !isPublicMode &&
+    (user?.role === "GAME_RUNNER" || user?.role === "SUPER_ADMIN");
 
   const refresh = React.useCallback(
-    async (targetWeek = selectedWeek) => {
+    async (targetWeek = selectedWeek, targetPeriod = period) => {
       const response = await fetch(
-        `/api/reception/attendance/weekly?week=${encodeURIComponent(targetWeek)}`,
+        `/api/reception/attendance/weekly?week=${encodeURIComponent(targetWeek)}&period=${encodeURIComponent(targetPeriod)}`,
         { cache: "no-store" }
       );
       const payload = (await response.json()) as WeeklyAttendanceResponse & {
@@ -946,13 +1071,13 @@ export function AttendanceLeaderboard({
       setTick(0);
       setError("");
     },
-    [selectedWeek]
+    [period, selectedWeek]
   );
 
   const refreshSafely = React.useCallback(async () => {
     setRefreshing(true);
     try {
-      await refresh(selectedWeek);
+      await refresh(selectedWeek, period);
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -962,7 +1087,7 @@ export function AttendanceLeaderboard({
     } finally {
       setRefreshing(false);
     }
-  }, [refresh, selectedWeek]);
+  }, [period, refresh, selectedWeek]);
 
   useRealtimeRefresh(
     ["attendance.updated", "checkin.updated", "member.created"],
@@ -973,7 +1098,7 @@ export function AttendanceLeaderboard({
     let active = true;
     const load = async () => {
       try {
-        await refresh(selectedWeek);
+        await refresh(selectedWeek, period);
       } catch (cause) {
         if (active) {
           setError(
@@ -997,7 +1122,7 @@ export function AttendanceLeaderboard({
       window.clearInterval(fallback);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [refresh, selectedWeek]);
+  }, [period, refresh, selectedWeek]);
 
   React.useEffect(() => {
     if (!isCurrentWeek) return;
@@ -1014,22 +1139,48 @@ export function AttendanceLeaderboard({
     setSelectedWeek(normalized);
   };
 
-  // Enrich & sort ALL players:
-  // 1) Ranked players (liveSeconds > 0), highest play time first
-  // 2) Active players awaiting chips (SEATED)
-  // 3) Checked-out players with 0 time
-  // 4) Not entered this week
+  // Enrich & sort ALL players, freezing live timers at their Call Time limit.
   const allMembers = React.useMemo<RankedMember[]>(() => {
     const enriched = members.map((member) => {
-      const displayStatus = resolveDisplayStatus(member);
       const hasTimer = member.hasActiveTimer ?? Boolean(member.seatInAt);
-      const liveSeconds =
-        member.secondsInWeek +
-        (isCurrentWeek && member.status === "PLAYING" && hasTimer ? tick : 0);
+      const hasPlan =
+        Boolean(member.hasActiveSession) &&
+        typeof member.plannedMinutes === "number" &&
+        member.plannedMinutes > 0;
+      const limitSeconds = hasPlan ? member.plannedMinutes! * 60 : null;
+      const baseActive = member.activeSessionSeconds ?? 0;
+      const rawTickDelta =
+        isCurrentWeek &&
+        member.status === "PLAYING" &&
+        hasTimer &&
+        !member.callTimeDone
+          ? tick
+          : 0;
+      const effectiveTickDelta =
+        limitSeconds !== null
+          ? Math.max(0, Math.min(rawTickDelta, limitSeconds - baseActive))
+          : rawTickDelta;
+
+      const liveSeconds = member.secondsInWeek + effectiveTickDelta;
+      const liveActiveSessionSeconds = baseActive + effectiveTickDelta;
+      const remainingSeconds =
+        limitSeconds !== null ? Math.max(0, limitSeconds - liveActiveSessionSeconds) : null;
+      const isTimeUp = Boolean(
+        member.callTimeDone ||
+          member.pausedReason === "CALL_TIME_DONE" ||
+          (limitSeconds !== null && liveActiveSessionSeconds >= limitSeconds)
+      );
+      const displayStatus = resolveDisplayStatus({
+        ...member,
+        callTimeDone: isTimeUp,
+      });
       return {
         ...member,
         displayStatus,
         liveSeconds,
+        liveActiveSessionSeconds,
+        remainingSeconds,
+        isTimeUp,
         rank: null as number | null,
       };
     });
@@ -1060,8 +1211,48 @@ export function AttendanceLeaderboard({
     [allMembers]
   );
 
+  const timeUpPlayers = React.useMemo(
+    () =>
+      allMembers.filter(
+        (m) =>
+          m.isTimeUp &&
+          m.activeSessionId &&
+          m.plannedMinutes &&
+          !dismissedAlerts[`${m.activeSessionId}:${m.plannedMinutes}`]
+      ),
+    [allMembers, dismissedAlerts]
+  );
+
+  // Trigger beep + spoken alert once per (activeSessionId, plannedMinutes) when Call Time finishes,
+  // and silently refresh once so the backend persists the exact auto-pause break immediately.
+  React.useEffect(() => {
+    if (!isCurrentWeek || compact) return;
+    let shouldSyncServer = false;
+    for (const m of allMembers) {
+      if (!m.isTimeUp || !m.activeSessionId || !m.plannedMinutes) {
+        continue;
+      }
+      const key = `${m.activeSessionId}:${m.plannedMinutes}`;
+      if (m.status === "PLAYING" && !syncedPauseKeysRef.current.has(key)) {
+        syncedPauseKeysRef.current.add(key);
+        shouldSyncServer = true;
+      }
+      if (alertedKeysRef.current.has(key)) continue;
+      alertedKeysRef.current.add(key);
+      if (soundEnabled) {
+        playTimerAlert(m.name, ensureAudio(), m.plannedMinutes);
+      }
+    }
+    if (shouldSyncServer) {
+      void refresh(selectedWeek, period).catch(() => undefined);
+    }
+  }, [allMembers, compact, ensureAudio, isCurrentWeek, period, refresh, selectedWeek, soundEnabled]);
+
   const playingLiveCount = allMembers.filter(
-    (m) => m.displayStatus === "PLAYING" || m.displayStatus === "ON_BREAK"
+    (m) =>
+      m.displayStatus === "PLAYING" ||
+      m.displayStatus === "ON_BREAK" ||
+      m.displayStatus === "CALL_TIME_DONE"
   ).length;
   const seatedWaitingCount = allMembers.filter(
     (m) => m.displayStatus === "SEATED"
@@ -1247,6 +1438,88 @@ export function AttendanceLeaderboard({
         </div>
       )}
 
+      {/* CALL TIME DONE Alert Banner */}
+      {timeUpPlayers.length > 0 && (
+        <div className="space-y-2 rounded-2xl border-2 border-red-400 bg-red-50 px-4 py-3 text-red-950 shadow-md">
+          {timeUpPlayers.map((p) => {
+            const alertKey = `${p.activeSessionId}:${p.plannedMinutes}`;
+            return (
+              <div
+                key={alertKey}
+                className="flex flex-wrap items-center justify-between gap-2 text-xs"
+              >
+                <div className="flex flex-wrap items-center gap-2 font-bold">
+                  <Volume2 className="h-4 w-4 animate-bounce text-red-700" />
+                  <span>
+                    {p.name} ({p.playerId}) — Call Time complete! Timer paused.
+                  </span>
+                  <span className="rounded-md bg-red-600 px-1.5 py-0.5 font-mono text-[10px] text-white">
+                    {formatCallTime(p.plannedMinutes)} DONE
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {canManageCallTime && p.activeSessionId && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExtendTarget({
+                          seatBookingId: p.activeSessionId!,
+                          playerCode: p.playerId,
+                          playerName: p.name,
+                          plannedMinutes: p.plannedMinutes ?? null,
+                          playSeconds: p.liveActiveSessionSeconds,
+                          callTimeDone: true,
+                        })
+                      }
+                      className="cursor-pointer rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700"
+                    >
+                      Extend Timer
+                    </button>
+                  )}
+                  {canQuitPlayer && p.activeSessionId && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setQuitTarget({
+                          seatBookingId: p.activeSessionId!,
+                          playerCode: p.playerId,
+                          playerName: p.name,
+                          tableName: p.tableLabel || "Table",
+                          chairs: p.seats,
+                        })
+                      }
+                      className="cursor-pointer rounded-lg border border-red-400 bg-white px-2.5 py-1 text-[11px] font-bold text-red-800 hover:bg-red-100"
+                    >
+                      Quit (Check Chips)
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (soundEnabled) {
+                        playTimerAlert(p.name, ensureAudio(), p.plannedMinutes);
+                      }
+                    }}
+                    className="cursor-pointer rounded-lg border border-red-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-red-800 hover:bg-red-100"
+                  >
+                    Replay Sound
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDismissedAlerts((prev) => ({ ...prev, [alertKey]: true }))
+                    }
+                    className="cursor-pointer rounded-lg bg-red-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-800"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {/* Centered Top 3 Podium (1st Green · 2nd Orange · 3rd Blue) */}
       {!loading && podiumTop3.length > 0 && (
         <PodiumSection
@@ -1311,7 +1584,37 @@ export function AttendanceLeaderboard({
                 />
               </div>
 
-              {/* Compact Week Picker */}
+              {/* Period Filter: Session / Day / Week / All */}
+              <div className="inline-flex h-9 items-center rounded-lg border border-[#F0B8C2] bg-[#FDF2F4]/60 p-0.5">
+                {(
+                  [
+                    { id: "session", label: "Session" },
+                    { id: "day", label: "Day" },
+                    { id: "week", label: "Week" },
+                    { id: "all", label: "All" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setLoading(true);
+                      setTick(0);
+                      setPeriod(opt.id);
+                    }}
+                    className={`h-full cursor-pointer rounded-md px-2.5 text-xs font-bold transition ${
+                      period === opt.id
+                        ? "bg-[#C9687A] text-white shadow-2xs"
+                        : "text-[#A84D5F] hover:bg-white/80"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Compact Week Picker (only shown in Week mode) */}
+              {period === "week" && (
               <div className="inline-flex h-9 items-center overflow-hidden rounded-lg border border-[#E5E7EB] bg-white">
                 <button
                   type="button"
@@ -1343,8 +1646,9 @@ export function AttendanceLeaderboard({
                   <ChevronRight className="h-4 w-4" />
                 </button>
               </div>
+              )}
 
-              {!isCurrentWeek && (
+              {period === "week" && !isCurrentWeek && (
                 <button
                   type="button"
                   onClick={() => goToWeek(currentWeekStartKey)}
@@ -1353,6 +1657,28 @@ export function AttendanceLeaderboard({
                   This Week
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !soundEnabled;
+                  setSoundEnabled(next);
+                  if (next) playTimerAlert("Test player", ensureAudio());
+                }}
+                title="Toggle beep & spoken voice alert when a player's planned hours finish"
+                className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition ${
+                  soundEnabled
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                    : "border-[#E5E7EB] bg-white text-[#6B7280] hover:border-[#C9687A]"
+                }`}
+              >
+                {soundEnabled ? (
+                  <Volume2 className="h-3.5 w-3.5" />
+                ) : (
+                  <VolumeX className="h-3.5 w-3.5" />
+                )}
+                <span>{soundEnabled ? "Sound ON" : "Muted"}</span>
+              </button>
 
               <button
                 type="button"
@@ -1371,20 +1697,71 @@ export function AttendanceLeaderboard({
 
         {/* Public Mode Minimal Sub-bar */}
         {isPublicMode && (
-          <div className="flex items-center justify-between border-b border-[#E5E7EB] bg-[#F8FAFC] px-5 py-3">
-            <p className="text-xs font-bold uppercase tracking-wider text-[#4B5563]">
-              {weekLabel || selectedWeek}
-            </p>
-            <button
-              type="button"
-              onClick={() => void refreshSafely()}
-              className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-[#A84D5F] hover:text-[#111827]"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
-              />
-              Sync
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] bg-[#F8FAFC] px-5 py-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#4B5563]">
+                {weekLabel || selectedWeek}
+              </p>
+              <div className="inline-flex items-center rounded-lg border border-[#F0B8C2] bg-white p-0.5">
+                {(
+                  [
+                    { id: "session", label: "Session" },
+                    { id: "day", label: "Day" },
+                    { id: "week", label: "Week" },
+                    { id: "all", label: "All" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setLoading(true);
+                      setTick(0);
+                      setPeriod(opt.id);
+                    }}
+                    className={`cursor-pointer rounded-md px-2.5 py-1 text-xs font-bold transition ${
+                      period === opt.id
+                        ? "bg-[#C9687A] text-white"
+                        : "text-[#A84D5F] hover:bg-[#FDF2F4]"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !soundEnabled;
+                  setSoundEnabled(next);
+                  if (next) playTimerAlert("Test player", ensureAudio());
+                }}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold ${
+                  soundEnabled
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                    : "border-[#E5E7EB] bg-white text-[#6B7280]"
+                }`}
+              >
+                {soundEnabled ? (
+                  <Volume2 className="h-3.5 w-3.5" />
+                ) : (
+                  <VolumeX className="h-3.5 w-3.5" />
+                )}
+                <span>{soundEnabled ? "Alert Sound ON" : "Muted"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void refreshSafely()}
+                className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-[#A84D5F] hover:text-[#111827]"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
+                />
+                Sync
+              </button>
+            </div>
           </div>
         )}
 
@@ -1428,6 +1805,7 @@ export function AttendanceLeaderboard({
                     <th className="px-4 py-3">Player</th>
                     {!isPublicMode && <th className="px-4 py-3">Table / Seat</th>}
                     <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Call Time</th>
                     <th className="px-4 py-3 text-center">Sessions</th>
                     {!isPublicMode && (
                       <th className="px-4 py-3 text-right">Break</th>
@@ -1501,6 +1879,32 @@ export function AttendanceLeaderboard({
                         <td className="px-4 py-3">
                           <StatusPill status={member.displayStatus} />
                         </td>
+                        <td className="px-4 py-3 text-xs">
+                          {member.plannedMinutes && member.plannedMinutes > 0 && member.hasActiveSession ? (
+                            <div>
+                              <span className="font-mono font-bold text-[#111827]">
+                                {formatCallTime(member.plannedMinutes)}
+                              </span>
+                              {member.remainingSeconds !== null && (
+                                <p
+                                  className={`font-mono text-[10px] font-bold tabular-nums ${
+                                    member.isTimeUp
+                                      ? "text-red-700"
+                                      : member.displayStatus === "ON_BREAK"
+                                        ? "text-amber-700"
+                                        : "text-emerald-700"
+                                  }`}
+                                >
+                                  {member.isTimeUp
+                                    ? "DONE · PAUSED"
+                                    : `${duration(member.remainingSeconds)} left`}
+                                </p>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-[#9CA3AF]">—</span>
+                          )}
+                        </td>
                         <td className="px-4 py-3 text-center font-mono text-xs font-semibold tabular-nums text-[#374151]">
                           {member.sessionsCount}
                         </td>
@@ -1517,6 +1921,21 @@ export function AttendanceLeaderboard({
                           >
                             {duration(member.liveSeconds)}
                           </p>
+                          {member.remainingSeconds !== null && (
+                            <p
+                              className={`font-mono text-[10px] font-bold tabular-nums ${
+                                member.isTimeUp
+                                  ? "animate-pulse text-red-700"
+                                  : member.displayStatus === "ON_BREAK"
+                                    ? "text-amber-700"
+                                    : "text-[#6B7280]"
+                              }`}
+                            >
+                              {member.isTimeUp
+                                ? "CALL TIME DONE · PAUSED"
+                                : `${member.displayStatus === "ON_BREAK" ? "Paused · " : ""}${duration(member.remainingSeconds)} left`}
+                            </p>
+                          )}
                           {barPct > 0 && (
                             <div className="ml-auto mt-1 h-1.5 w-28 overflow-hidden rounded-full bg-[#E5E7EB]">
                               <div
@@ -1576,6 +1995,17 @@ export function AttendanceLeaderboard({
                     >
                       {duration(member.liveSeconds)}
                     </p>
+                    {member.remainingSeconds !== null && (
+                      <p
+                        className={`font-mono text-[10px] font-bold tabular-nums ${
+                          member.isTimeUp ? "text-red-700" : "text-[#6B7280]"
+                        }`}
+                      >
+                        {member.isTimeUp
+                          ? "TIME UP"
+                          : `${duration(member.remainingSeconds)} left`}
+                      </p>
+                    )}
                     <p className="text-[10px] text-[#6B7280]">
                       {member.sessionsCount} sess
                     </p>
@@ -1595,6 +2025,18 @@ export function AttendanceLeaderboard({
           onClose={closeMemberProfile}
         />
       )}
+
+      <ExtendCallTimeModal
+        target={extendTarget}
+        onClose={() => setExtendTarget(null)}
+        onExtended={refreshSafely}
+      />
+
+      <ReleaseSeatModal
+        target={quitTarget}
+        onClose={() => setQuitTarget(null)}
+        onReleased={refreshSafely}
+      />
     </div>
   );
 }

@@ -18,7 +18,7 @@ export default function GrHistoryPage() {
         items={[
           { href: "/gr", label: "New Chip Request" },
           { href: "/gr/handover", label: "Handover Queue" },
-          { href: "/gr/returns", label: "Leftover Return" },
+          { href: "/gr/returns", label: "Off Loading" },
           { href: "/gr/history", label: "Request History" },
         ]}
       />

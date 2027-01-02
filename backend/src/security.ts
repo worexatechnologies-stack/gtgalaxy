@@ -108,7 +108,18 @@ export function protectAttendanceMutation(request: AuthRequest) {
       }
     })
     .filter(Boolean);
-  if (!origin || !allowed.includes(origin)) {
+  let sameHost = false;
+  if (origin) {
+    try {
+      const originHost = new URL(origin).host.toLowerCase();
+      const forwardedHost = String(request.headers["x-forwarded-host"] ?? "").split(",")[0].trim().toLowerCase();
+      const reqHost = String(request.headers.host ?? "").trim().toLowerCase();
+      sameHost = Boolean(originHost && (originHost === forwardedHost || originHost === reqHost));
+    } catch {
+      sameHost = false;
+    }
+  }
+  if (!origin || (!allowed.includes(origin) && !sameHost)) {
     throw new ForbiddenException("Attendance changes must come from the club website.");
   }
 

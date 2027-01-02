@@ -12,8 +12,11 @@ import {
 } from "@nestjs/common";
 import { PlayerBonusType, Prisma } from "@prisma/client";
 import { OFFICIAL_CHIP_DENOMINATIONS } from "./chip-vault.controller";
+import { resolveActiveDealersMap } from "./active-dealer";
+import { chipsToCash, computePnl } from "./chip-ratio";
 import { playingSeconds } from "./attendance";
 import { PrismaService } from "./prisma.service";
+import { FinancialAccountingService } from "./financial-accounting.service";
 import { RealtimeService } from "./realtime.service";
 import { AuthRequest, Roles, RolesGuard, SessionGuard } from "./security";
 
@@ -108,7 +111,8 @@ function playerCode(user: { id: string; employeeId: string | null }): string {
 export class CashierRecordsController {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly realtime: RealtimeService
+    private readonly realtime: RealtimeService,
+    private readonly accounting: FinancialAccountingService
   ) {}
 
   /** Round-by-round buy-in ledger across all players (Cashier "Amount" tab). */
@@ -122,44 +126,95 @@ export class CashierRecordsController {
     const where: Prisma.ChipRequestWhereInput = range
       ? { createdAt: { gte: range.start, lt: range.end } }
       : {};
+    const roundWhere: Prisma.PlayerGameRoundWhereInput = range
+      ? { status: "VERIFIED", createdAt: { gte: range.start, lt: range.end } }
+      : { status: "VERIFIED" };
+    const wdWhere: Prisma.WithdrawalSettlementWhereInput = range
+      ? {
+          status: { in: ["PAID_CASH", "WALLET_CREDITED", "PAID"] },
+          OR: [
+            { paidAt: { gte: range.start, lt: range.end } },
+            { paidAt: null, updatedAt: { gte: range.start, lt: range.end } },
+          ],
+        }
+      : { status: { in: ["PAID_CASH", "WALLET_CREDITED", "PAID"] } };
+    const bonusWhere: Prisma.PlayerBonusWhereInput = range
+      ? { createdAt: { gte: range.start, lt: range.end } }
+      : {};
 
-    const rows = await this.prisma.chipRequest.findMany({
-      where,
-      include: {
-        user: {
-          select: {
-            id: true,
-            fullName: true,
-            employeeId: true,
-            phone: true,
-            email: true,
-            kycStatus: true,
-            profilePhotoUrl: true,
-            balanceAccount: { select: { balanceInr: true } },
+    const [rows, gameRounds, settlements, bonuses] = await Promise.all([
+      this.prisma.chipRequest.findMany({
+        where,
+        include: {
+          user: {
+            select: {
+              id: true,
+              fullName: true,
+              employeeId: true,
+              phone: true,
+              email: true,
+              kycStatus: true,
+              profilePhotoUrl: true,
+              balanceAccount: { select: { balanceInr: true } },
+            },
+          },
+          seatBooking: {
+            select: {
+              id: true,
+              checkedInAt: true,
+              seatInAt: true,
+              checkedOutAt: true,
+            },
+          },
+          chipIssue: {
+            select: {
+              issueCode: true,
+              issuedByName: true,
+              handedToGrByName: true,
+              createdAt: true,
+              grCollectedByName: true,
+              grHandedAt: true,
+            },
           },
         },
-        seatBooking: {
-          select: {
-            id: true,
-            checkedInAt: true,
-            seatInAt: true,
-            checkedOutAt: true,
+        orderBy: [{ createdAt: "desc" }],
+        take: 500,
+      }),
+      this.prisma.playerGameRound.findMany({
+        where: roundWhere,
+        include: {
+          player: {
+            select: {
+              id: true,
+              fullName: true,
+              employeeId: true,
+              profilePhotoUrl: true,
+            },
           },
         },
-        chipIssue: {
-          select: {
-            issueCode: true,
-            issuedByName: true,
-            handedToGrByName: true,
-            createdAt: true,
-            grCollectedByName: true,
-            grHandedAt: true,
+        orderBy: { createdAt: "desc" },
+        take: 1000,
+      }),
+      this.prisma.withdrawalSettlement.findMany({
+        where: wdWhere,
+        include: {
+          user: {
+            select: {
+              id: true,
+              fullName: true,
+              employeeId: true,
+              profilePhotoUrl: true,
+            },
           },
         },
-      },
-      orderBy: [{ createdAt: "desc" }],
-      take: 500,
-    });
+        orderBy: { createdAt: "desc" },
+        take: 500,
+      }),
+      this.prisma.playerBonus.findMany({
+        where: bonusWhere,
+        select: { userId: true, amountInr: true },
+      }),
+    ]);
 
     const q = (searchParam ?? "").trim().toLowerCase();
     const mapped = rows
@@ -222,7 +277,7 @@ export class CashierRecordsController {
         );
       });
 
-    // Player totals summary
+    // Strict Player-wise P&L & Remaining Liability Summary
     const byPlayer = new Map<
       string,
       {
@@ -231,52 +286,175 @@ export class CashierRecordsController {
         playerName: string;
         profilePhotoUrl: string | null;
         roundsCount: number;
+        gameRoundsCount: number;
         verifiedInr: number;
         issuedInr: number;
+        winsInr: number;
+        lossesInr: number;
+        netPlayerPnlInr: number;
+        paidCashInr: number;
+        paidWalletInr: number;
+        bonusInr: number;
+        remainingBalanceInr: number;
+        playerStatus: "LOST_ALL" | "LOSS" | "PROFIT" | "SETTLED" | "ACTIVE";
         cancelledCount: number;
       }
     >();
+
+    const ensurePlayer = (p: {
+      playerId: string;
+      playerCode: string;
+      playerName: string;
+      profilePhotoUrl: string | null;
+    }) => {
+      let cur = byPlayer.get(p.playerId);
+      if (!cur) {
+        cur = {
+          ...p,
+          roundsCount: 0,
+          gameRoundsCount: 0,
+          verifiedInr: 0,
+          issuedInr: 0,
+          winsInr: 0,
+          lossesInr: 0,
+          netPlayerPnlInr: 0,
+          paidCashInr: 0,
+          paidWalletInr: 0,
+          bonusInr: 0,
+          remainingBalanceInr: 0,
+          playerStatus: "ACTIVE",
+          cancelledCount: 0,
+        };
+        byPlayer.set(p.playerId, cur);
+      }
+      return cur;
+    };
+
     for (const r of mapped) {
-      const cur = byPlayer.get(r.playerId) ?? {
+      const cur = ensurePlayer({
         playerId: r.playerId,
         playerCode: r.playerCode,
         playerName: r.playerName,
         profilePhotoUrl: r.profilePhotoUrl,
-        roundsCount: 0,
-        verifiedInr: 0,
-        issuedInr: 0,
-        cancelledCount: 0,
-      };
+      });
       cur.roundsCount += 1;
-      if (r.status === "PAYMENT_VERIFIED") cur.verifiedInr += r.totalChipValueInr;
-      if (r.issueCode) cur.issuedInr += r.totalChipValueInr;
+      if (r.status === "PAYMENT_VERIFIED") cur.verifiedInr += r.requestedAmountInr;
+      if (r.issueCode) cur.issuedInr += r.requestedAmountInr;
       if (r.status === "CANCELLED") cur.cancelledCount += 1;
-      byPlayer.set(r.playerId, cur);
     }
 
+    const matchesPlayerFilter = (name: string, code: string) =>
+      !q || name.toLowerCase().includes(q) || code.toLowerCase().includes(q);
+
+    for (const gr of gameRounds) {
+      const code = playerCode(gr.player);
+      if (!matchesPlayerFilter(gr.player.fullName, code) && !byPlayer.has(gr.player.id)) {
+        continue;
+      }
+      const cur = ensurePlayer({
+        playerId: gr.player.id,
+        playerCode: code,
+        playerName: gr.player.fullName,
+        profilePhotoUrl: gr.player.profilePhotoUrl,
+      });
+      cur.gameRoundsCount += 1;
+      cur.winsInr += gr.winAmountInr;
+      cur.lossesInr += gr.lossAmountInr;
+    }
+
+    for (const wd of settlements) {
+      const code = playerCode(wd.user);
+      if (!matchesPlayerFilter(wd.user.fullName, code) && !byPlayer.has(wd.user.id)) {
+        continue;
+      }
+      const cur = ensurePlayer({
+        playerId: wd.user.id,
+        playerCode: code,
+        playerName: wd.user.fullName,
+        profilePhotoUrl: wd.user.profilePhotoUrl,
+      });
+      if (wd.status === "WALLET_CREDITED") cur.paidWalletInr += wd.amountInr;
+      else cur.paidCashInr += wd.amountInr;
+    }
+
+    for (const bn of bonuses) {
+      const cur = byPlayer.get(bn.userId);
+      if (cur) cur.bonusInr += bn.amountInr;
+    }
+
+    const playerTotals = Array.from(byPlayer.values())
+      .map((p) => {
+        const netPlayerPnlInr = p.winsInr - p.lossesInr;
+        const rawRemaining =
+          p.verifiedInr + p.winsInr - p.lossesInr - p.paidCashInr - p.paidWalletInr;
+        const remainingBalanceInr = Math.max(0, rawRemaining);
+        const totalPaid = p.paidCashInr + p.paidWalletInr;
+        let playerStatus: "LOST_ALL" | "LOSS" | "PROFIT" | "SETTLED" | "ACTIVE" = "ACTIVE";
+        if (remainingBalanceInr === 0 && p.lossesInr > 0 && p.lossesInr >= p.verifiedInr && totalPaid === 0) {
+          playerStatus = "LOST_ALL";
+        } else if (remainingBalanceInr === 0 && totalPaid > 0) {
+          playerStatus = "SETTLED";
+        } else if (netPlayerPnlInr < 0) {
+          playerStatus = "LOSS";
+        } else if (netPlayerPnlInr > 0) {
+          playerStatus = "PROFIT";
+        }
+        return {
+          ...p,
+          netPlayerPnlInr,
+          remainingBalanceInr,
+          playerStatus,
+        };
+      })
+      .sort((a, b) => b.verifiedInr - a.verifiedInr);
+
     const totalBuyInInr = mapped
-      .filter((r) => r.status === "PAYMENT_VERIFIED")
-      .reduce((s, r) => s + r.totalChipValueInr, 0);
+      .filter((r) => r.status === "PAYMENT_VERIFIED" && r.paymentMethod !== "BALANCE")
+      .reduce((s, r) => s + r.requestedAmountInr, 0);
     const totalIssuedInr = mapped
       .filter((r) => Boolean(r.issueCode))
-      .reduce((s, r) => s + r.totalChipValueInr, 0);
+      .reduce((s, r) => s + r.requestedAmountInr, 0);
     const totalPendingInr = mapped
       .filter((r) => r.status === "PENDING")
-      .reduce((s, r) => s + r.totalChipValueInr, 0);
+      .reduce((s, r) => s + r.requestedAmountInr, 0);
+
+    const totalPlayerWinsInr = playerTotals.reduce((s, p) => s + p.winsInr, 0);
+    const totalPlayerLossesInr = playerTotals.reduce((s, p) => s + p.lossesInr, 0);
+    const totalCashPayoutInr = playerTotals.reduce((s, p) => s + p.paidCashInr, 0);
+    const totalWalletPayoutInr = playerTotals.reduce((s, p) => s + p.paidWalletInr, 0);
+    const totalBonusInr = playerTotals.reduce((s, p) => s + p.bonusInr, 0);
+    const totalPayoutInr = totalCashPayoutInr + totalWalletPayoutInr;
+    const activePlayerLiabilityInr = playerTotals.reduce(
+      (s, p) => s + p.remainingBalanceInr,
+      0
+    );
+    const netClubGamePnlInr = totalPlayerLossesInr - totalPlayerWinsInr;
+    const netCageCashFlowInr = totalBuyInInr - totalCashPayoutInr;
+    const strictReconciliationDiffInr =
+      netCageCashFlowInr - totalWalletPayoutInr - activePlayerLiabilityInr - netClubGamePnlInr;
 
     return {
       date: range?.dateKey ?? null,
       summary: {
         totalRounds: mapped.length,
-        uniquePlayers: byPlayer.size,
+        totalGameRounds: gameRounds.length,
+        uniquePlayers: playerTotals.length,
         totalPendingInr,
         totalBuyInInr,
         totalIssuedInr,
+        totalPlayerWinsInr,
+        totalPlayerLossesInr,
+        netClubGamePnlInr,
+        totalCashPayoutInr,
+        totalWalletPayoutInr,
+        totalPayoutInr,
+        totalBonusInr,
+        activePlayerLiabilityInr,
+        netCageCashFlowInr,
+        strictReconciliationDiffInr,
         cancelledCount: mapped.filter((r) => r.status === "CANCELLED").length,
       },
-      playerTotals: Array.from(byPlayer.values()).sort(
-        (a, b) => b.verifiedInr - a.verifiedInr
-      ),
+      playerTotals,
       rounds: mapped,
     };
   }
@@ -289,7 +467,7 @@ export class CashierRecordsController {
     const range = istDayRange(key)!;
     const now = new Date();
 
-    const [bookings] = await Promise.all([
+    const [bookings, dealersMap] = await Promise.all([
       this.prisma.seatBooking.findMany({
         where: {
           OR: [
@@ -308,6 +486,8 @@ export class CashierRecordsController {
               },
             },
             { chipReturns: { some: { createdAt: { gte: range.start, lt: range.end } } } },
+            { withdrawals: { some: { createdAt: { gte: range.start, lt: range.end } } } },
+            { playerGameRounds: { some: { createdAt: { gte: range.start, lt: range.end } } } },
             { bonuses: { some: { createdAt: { gte: range.start, lt: range.end } } } },
           ],
         },
@@ -339,11 +519,37 @@ export class CashierRecordsController {
               ],
             },
             orderBy: { createdAt: "asc" },
-            include: { chipIssue: { select: { issueCode: true, grHandedAt: true, createdAt: true } } },
+            include: {
+              chipIssue: {
+                select: {
+                  issueCode: true,
+                  issuedByName: true,
+                  grCollectedByName: true,
+                  grHandedAt: true,
+                  createdAt: true,
+                },
+              },
+            },
           },
           chipReturns: {
             where: { createdAt: { gte: range.start, lt: range.end } },
             orderBy: { createdAt: "asc" },
+          },
+          withdrawals: {
+            where: {
+              OR: [
+                { createdAt: { gte: range.start, lt: range.end } },
+                { paidAt: { gte: range.start, lt: range.end } },
+              ],
+            },
+            orderBy: { createdAt: "asc" },
+          },
+          playerGameRounds: {
+            where: {
+              status: "VERIFIED",
+              createdAt: { gte: range.start, lt: range.end },
+            },
+            select: { winAmountInr: true, lossAmountInr: true },
           },
           bonuses: {
             where: { createdAt: { gte: range.start, lt: range.end } },
@@ -352,6 +558,7 @@ export class CashierRecordsController {
         },
         orderBy: { createdAt: "desc" },
       }),
+      resolveActiveDealersMap(this.prisma, key),
     ]);
 
     const inDay = (d: Date | null | undefined) =>
@@ -361,30 +568,71 @@ export class CashierRecordsController {
       const dayRequests = b.chipRequests.filter((r) => inDay(r.createdAt));
       const verifiedBuyInInr = dayRequests
         .filter((r) => r.status === "PAYMENT_VERIFIED")
-        .reduce((s, r) => s + r.totalChipValueInr, 0);
+        .reduce((s, r) => s + r.requestedAmountInr, 0);
       const issuedInr = dayRequests
+        .filter((r) => Boolean(r.chipIssue))
+        .reduce((s, r) => s + r.requestedAmountInr, 0);
+      const issuedChips = dayRequests
         .filter((r) => Boolean(r.chipIssue))
         .reduce((s, r) => s + r.totalChipValueInr, 0);
       const cashBuyInInr = dayRequests
         .filter((r) => r.status === "PAYMENT_VERIFIED" && r.paymentMethod === "CASH")
-        .reduce((s, r) => s + r.totalChipValueInr, 0);
+        .reduce((s, r) => s + r.requestedAmountInr, 0);
       const upiBuyInInr = dayRequests
         .filter((r) => r.status === "PAYMENT_VERIFIED" && r.paymentMethod === "UPI")
-        .reduce((s, r) => s + r.totalChipValueInr, 0);
+        .reduce((s, r) => s + r.requestedAmountInr, 0);
       const balanceBuyInInr = dayRequests
         .filter((r) => r.status === "PAYMENT_VERIFIED" && r.paymentMethod === "BALANCE")
-        .reduce((s, r) => s + r.totalChipValueInr, 0);
+        .reduce((s, r) => s + r.requestedAmountInr, 0);
+
+      // Include BOTH live WD-... Off Loading payouts AND legacy RET-... closed returns
+      const completedWithdrawals = b.withdrawals.filter(
+        (w) =>
+          (w.status === "PAID_CASH" || w.status === "WALLET_CREDITED" || w.status === "PAID") &&
+          inDay(w.paidAt ?? w.updatedAt)
+      );
+      const wdOffLoadChips = completedWithdrawals.reduce((s, w) => s + w.tokenQty, 0);
+      const wdCashPayoutInr = completedWithdrawals
+        .filter((w) => w.status === "PAID_CASH" || w.status === "PAID")
+        .reduce((s, w) => s + w.amountInr, 0);
+      const wdWalletPayoutInr = completedWithdrawals
+        .filter((w) => w.status === "WALLET_CREDITED")
+        .reduce((s, w) => s + w.amountInr, 0);
+
       const leftoverClosed = b.chipReturns.filter((r) => r.status === "CLOSED");
-      const leftoverInr = leftoverClosed.reduce(
+      const legacyLeftoverChips = leftoverClosed.reduce(
         (s, r) => s + (r.countedTotalInr ?? 0),
         0
       );
-      const keptBalanceInr = leftoverClosed
-        .filter((r) => r.settlementChoice === "KEEP_BALANCE" || !r.settlementChoice)
-        .reduce((s, r) => s + (r.countedTotalInr ?? 0), 0);
-      const cashPayoutInr = leftoverClosed
-        .filter((r) => r.settlementChoice === "CASH_PAYOUT" && r.payoutCompletedAt)
-        .reduce((s, r) => s + (r.eligibleAmountInr ?? 0), 0);
+      const leftoverChips = legacyLeftoverChips + wdOffLoadChips;
+      const leftoverInr = chipsToCash(leftoverChips);
+      const keptBalanceInr =
+        chipsToCash(
+          leftoverClosed
+            .filter((r) => r.settlementChoice === "KEEP_BALANCE" || !r.settlementChoice)
+            .reduce((s, r) => s + (r.countedTotalInr ?? 0), 0)
+        ) + wdWalletPayoutInr;
+      const cashPayoutInr =
+        leftoverClosed
+          .filter((r) => r.settlementChoice === "CASH_PAYOUT" && r.payoutCompletedAt)
+          .reduce((s, r) => s + (r.eligibleAmountInr ?? 0), 0) + wdCashPayoutInr;
+
+      const roundWinInr = b.playerGameRounds.reduce((s, r) => s + r.winAmountInr, 0);
+      const roundLossInr = b.playerGameRounds.reduce((s, r) => s + r.lossAmountInr, 0);
+      const hasRounds = b.playerGameRounds.length > 0;
+      const pnl = hasRounds
+        ? {
+            netPnlCashInr: roundWinInr - roundLossInr,
+            netPnlChips: Math.round((roundWinInr - roundLossInr) / 100),
+            pnlStatus:
+              roundWinInr - roundLossInr > 0
+                ? ("PROFIT" as const)
+                : roundWinInr - roundLossInr < 0
+                  ? ("LOSS" as const)
+                  : ("EVEN" as const),
+          }
+        : computePnl(issuedInr, leftoverChips, leftoverClosed.length > 0 || completedWithdrawals.length > 0);
+
       const bonusInr = b.bonuses.reduce((s, bn) => s + bn.amountInr, 0);
       const cancelledRemarks = b.chipRequests
         .filter(
@@ -393,6 +641,24 @@ export class CashierRecordsController {
             inDay(r.cancelledAt ?? r.updatedAt)
         )
         .map((r) => `${r.requestCode}: ${r.withdrawalRemark ?? r.cancelReason ?? "Cancelled"}`);
+
+      const grNames = Array.from(
+        new Set(
+          [
+            ...dayRequests.map((r) => r.chipIssue?.grCollectedByName || r.requestedByName),
+            ...completedWithdrawals.map((w) => w.grName),
+          ].filter((v): v is string => Boolean(v && v.trim()))
+        )
+      );
+      const cashierNames = Array.from(
+        new Set(
+          [
+            ...dayRequests.map((r) => r.chipIssue?.issuedByName || r.verifiedByName),
+            ...completedWithdrawals.map((w) => w.cashierName),
+          ].filter((v): v is string => Boolean(v && v.trim()))
+        )
+      );
+      const dealerInfo = dealersMap.get(b.tableId) ?? null;
 
       return {
         seatBookingId: b.id,
@@ -404,6 +670,9 @@ export class CashierRecordsController {
         playerBalanceInr: b.user.balanceAccount?.balanceInr ?? 0,
         tableLabel: b.tableLabel,
         seatLabels: b.chairs.map((c) => c.chairLabel),
+        dealerName: dealerInfo?.dealerName ?? null,
+        grNames,
+        cashierNames,
         checkedInAt: b.checkedInAt?.toISOString() ?? null,
         seatInAt: b.seatInAt?.toISOString() ?? null,
         checkedOutAt: b.checkedOutAt?.toISOString() ?? null,
@@ -411,18 +680,30 @@ export class CashierRecordsController {
         roundsCount: dayRequests.length,
         verifiedBuyInInr,
         issuedInr,
+        issuedChips,
         cashBuyInInr,
         upiBuyInInr,
         balanceBuyInInr,
         leftoverInr,
+        leftoverChips,
         keptBalanceInr,
         cashPayoutInr,
         bonusInr,
         remarksCount: cancelledRemarks.length,
         remarksSummary: cancelledRemarks.join(" | "),
         netVarianceInr: issuedInr - leftoverInr,
+        netPnlCashInr: pnl.netPnlCashInr,
+        netPnlChips: pnl.netPnlChips,
+        pnlStatus: pnl.pnlStatus,
       };
     });
+
+    const totalProfitInr = rows
+      .filter((r) => r.pnlStatus === "PROFIT")
+      .reduce((s, r) => s + r.netPnlCashInr, 0);
+    const totalLossInr = rows
+      .filter((r) => r.pnlStatus === "LOSS")
+      .reduce((s, r) => s + Math.abs(r.netPnlCashInr), 0);
 
     const totals = {
       sessions: rows.length,
@@ -431,9 +712,13 @@ export class CashierRecordsController {
       totalUpiInr: rows.reduce((s, r) => s + r.upiBuyInInr, 0),
       totalBalanceInr: rows.reduce((s, r) => s + r.balanceBuyInInr, 0),
       totalIssuedInr: rows.reduce((s, r) => s + r.issuedInr, 0),
+      totalIssuedChips: rows.reduce((s, r) => s + r.issuedChips, 0),
       totalLeftoverInr: rows.reduce((s, r) => s + r.leftoverInr, 0),
+      totalLeftoverChips: rows.reduce((s, r) => s + r.leftoverChips, 0),
       totalKeptBalanceInr: rows.reduce((s, r) => s + r.keptBalanceInr, 0),
       totalCashPayoutInr: rows.reduce((s, r) => s + r.cashPayoutInr, 0),
+      totalProfitInr,
+      totalLossInr,
       totalBonusInr: rows.reduce((s, r) => s + r.bonusInr, 0),
       totalRemarks: rows.reduce((s, r) => s + r.remarksCount, 0),
     };
@@ -538,9 +823,9 @@ export class CashierRecordsController {
     };
   }
 
-  /** Player bonuses list (Cashier "Bonus" tab). */
+  /** Player bonuses list (read-only for Cashier; GR & Super Admin can issue). */
   @Get("bonuses")
-  @Roles("CASHIER", "SUPER_ADMIN", "MANAGER", "ADMIN")
+  @Roles("CASHIER", "GAME_RUNNER", "SUPER_ADMIN", "MANAGER", "ADMIN")
   async listBonuses() {
     const [bonuses, players] = await Promise.all([
       this.prisma.playerBonus.findMany({
@@ -609,9 +894,9 @@ export class CashierRecordsController {
     };
   }
 
-  /** Record a bonus for a player (Cashier only; immutable audit record). */
+  /** Record a bonus for a player (GR or Super Admin only — never Cashier). */
   @Post("bonuses")
-  @Roles("CASHIER")
+  @Roles("GAME_RUNNER", "SUPER_ADMIN")
   async createBonus(
     @Req() request: AuthRequest,
     @Body()
@@ -663,30 +948,68 @@ export class CashierRecordsController {
       }
     }
 
-    const bonus = await this.prisma.playerBonus.create({
-      data: {
-        userId: player.id,
+    const bonus = await this.prisma.$transaction(async (tx) => {
+      const actorName = request.user.fullName || request.user.role;
+      const createdBonus = await tx.playerBonus.create({
+        data: {
+          userId: player.id,
+          seatBookingId,
+          amountInr,
+          bonusType,
+          reason,
+          tableLabel,
+          issuedById: request.user.id,
+          issuedByName: actorName,
+          issuedByRole: request.user.role,
+        },
+      });
+      await this.accounting.recordEntry(tx, {
+        idempotencyKey: `bonus-${createdBonus.id}`,
+        playerId: player.id,
+        grId: request.user.role === "GAME_RUNNER" ? request.user.id : null,
+        grName: request.user.role === "GAME_RUNNER" ? actorName : null,
+        cashierId: request.user.role === "SUPER_ADMIN" ? request.user.id : null,
+        cashierName: request.user.role === "SUPER_ADMIN" ? actorName : null,
         seatBookingId,
+        referenceType: "BONUS",
+        referenceId: createdBonus.id,
+        referenceCode: `BN-${createdBonus.id.slice(0, 6).toUpperCase()}`,
+        type: "BONUS_CREDITED",
         amountInr,
-        bonusType,
-        reason,
-        tableLabel,
-        issuedById: request.user.id,
-        issuedByName: request.user.fullName || "Cashier",
-        issuedByRole: request.user.role,
-      },
+        tokenQty: Math.floor(amountInr / 100),
+        status: "COMPLETED",
+        note: `${bonusType}: ${reason}`,
+      });
+      return createdBonus;
     });
 
     this.realtime.publish("cashier.updated");
+    this.realtime.publish("accounting.updated");
     return { success: true, id: bonus.id, amountInr: bonus.amountInr };
   }
 
-  /** Read-only player balances accumulated strictly from leftover coins (no manual debit per club rule). */
+  /** Combined read-only player Balances + Wallets ledger (covers both legacy Keep-in-Balance & Off Loading Wallet credits). */
   @Get("balances")
   @Roles("CASHIER", "GAME_RUNNER", "SUPER_ADMIN", "MANAGER", "ADMIN")
   async listBalances() {
-    const [accounts, transactions] = await Promise.all([
+    const [accounts, walletAccounts, transactions, walletTxs] = await Promise.all([
       this.prisma.playerBalanceAccount.findMany({
+        include: {
+          user: {
+            select: {
+              id: true,
+              fullName: true,
+              employeeId: true,
+              phone: true,
+              email: true,
+              kycStatus: true,
+              profilePhotoUrl: true,
+            },
+          },
+        },
+        orderBy: [{ balanceInr: "desc" }, { updatedAt: "desc" }],
+      }),
+      this.prisma.playerWalletAccount.findMany({
         include: {
           user: {
             select: {
@@ -711,16 +1034,36 @@ export class CashierRecordsController {
         orderBy: { createdAt: "desc" },
         take: 300,
       }),
+      this.prisma.playerWalletTransaction.findMany({
+        include: {
+          user: {
+            select: { id: true, fullName: true, employeeId: true, profilePhotoUrl: true },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 300,
+      }),
     ]);
 
-    return {
-      summary: {
-        playersWithBalance: accounts.filter((a) => a.balanceInr > 0).length,
-        totalBalanceInr: accounts.reduce((s, a) => s + a.balanceInr, 0),
-        totalCreditedInr: accounts.reduce((s, a) => s + a.totalCreditedInr, 0),
-        totalDebitedInr: accounts.reduce((s, a) => s + a.totalDebitedInr, 0),
-      },
-      accounts: accounts.map((a) => ({
+    const mergedByUser = new Map<
+      string,
+      {
+        userId: string;
+        playerCode: string;
+        playerName: string;
+        playerPhone: string;
+        playerEmail: string;
+        playerKycStatus: string;
+        profilePhotoUrl: string | null;
+        balanceInr: number;
+        totalCreditedInr: number;
+        totalDebitedInr: number;
+        updatedAt: string;
+      }
+    >();
+
+    for (const a of accounts) {
+      mergedByUser.set(a.user.id, {
         userId: a.user.id,
         playerCode: playerCode(a.user),
         playerName: a.user.fullName,
@@ -732,8 +1075,40 @@ export class CashierRecordsController {
         totalCreditedInr: a.totalCreditedInr,
         totalDebitedInr: a.totalDebitedInr,
         updatedAt: a.updatedAt.toISOString(),
-      })),
-      transactions: transactions.map((t) => ({
+      });
+    }
+
+    for (const w of walletAccounts) {
+      const existing = mergedByUser.get(w.user.id);
+      if (existing) {
+        existing.balanceInr += w.balanceInr;
+        existing.totalCreditedInr += w.totalCreditedInr;
+        existing.totalDebitedInr += w.totalDebitedInr;
+        if (w.updatedAt.toISOString() > existing.updatedAt) {
+          existing.updatedAt = w.updatedAt.toISOString();
+        }
+      } else {
+        mergedByUser.set(w.user.id, {
+          userId: w.user.id,
+          playerCode: playerCode(w.user),
+          playerName: w.user.fullName,
+          playerPhone: w.user.phone ?? "",
+          playerEmail: w.user.email ?? "",
+          playerKycStatus: w.user.kycStatus,
+          profilePhotoUrl: w.user.profilePhotoUrl,
+          balanceInr: w.balanceInr,
+          totalCreditedInr: w.totalCreditedInr,
+          totalDebitedInr: w.totalDebitedInr,
+          updatedAt: w.updatedAt.toISOString(),
+        });
+      }
+    }
+
+    const mergedAccounts = Array.from(mergedByUser.values()).sort(
+      (a, b) => b.balanceInr - a.balanceInr
+    );
+    const mergedTxs = [
+      ...transactions.map((t) => ({
         id: t.id,
         userId: t.user.id,
         playerCode: playerCode(t.user),
@@ -747,6 +1122,31 @@ export class CashierRecordsController {
         actorRole: t.actorRole,
         createdAt: t.createdAt.toISOString(),
       })),
+      ...walletTxs.map((w) => ({
+        id: w.id,
+        userId: w.user.id,
+        playerCode: playerCode(w.user),
+        playerName: w.user.fullName,
+        profilePhotoUrl: w.user.profilePhotoUrl,
+        type: w.type,
+        amountInr: w.amountInr,
+        balanceAfterInr: w.balanceAfterInr,
+        note: w.note ?? w.txCode,
+        actorName: w.actorName,
+        actorRole: "CASHIER",
+        createdAt: w.createdAt.toISOString(),
+      })),
+    ].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+
+    return {
+      summary: {
+        playersWithBalance: mergedAccounts.filter((a) => a.balanceInr > 0).length,
+        totalBalanceInr: mergedAccounts.reduce((s, a) => s + a.balanceInr, 0),
+        totalCreditedInr: mergedAccounts.reduce((s, a) => s + a.totalCreditedInr, 0),
+        totalDebitedInr: mergedAccounts.reduce((s, a) => s + a.totalDebitedInr, 0),
+      },
+      accounts: mergedAccounts,
+      transactions: mergedTxs,
     };
   }
 }
@@ -820,19 +1220,23 @@ export class PlayerFullHistoryController {
 
     const totalBuyInInr = requests
       .filter((r) => r.status === "PAYMENT_VERIFIED")
-      .reduce((s, r) => s + r.totalChipValueInr, 0);
+      .reduce((s, r) => s + r.requestedAmountInr, 0);
     const totalCashBuyInInr = requests
       .filter((r) => r.status === "PAYMENT_VERIFIED" && r.paymentMethod === "CASH")
-      .reduce((s, r) => s + r.totalChipValueInr, 0);
+      .reduce((s, r) => s + r.requestedAmountInr, 0);
     const totalUpiBuyInInr = requests
       .filter((r) => r.status === "PAYMENT_VERIFIED" && r.paymentMethod === "UPI")
-      .reduce((s, r) => s + r.totalChipValueInr, 0);
+      .reduce((s, r) => s + r.requestedAmountInr, 0);
     const totalBalanceBuyInInr = requests
       .filter((r) => r.status === "PAYMENT_VERIFIED" && r.paymentMethod === "BALANCE")
-      .reduce((s, r) => s + r.totalChipValueInr, 0);
-    const totalLeftoverInr = returns
-      .filter((r) => r.status === "CLOSED")
-      .reduce((s, r) => s + (r.countedTotalInr ?? 0), 0);
+      .reduce((s, r) => s + r.requestedAmountInr, 0);
+    const closedReturns = returns.filter((r) => r.status === "CLOSED");
+    const totalLeftoverChips = closedReturns.reduce(
+      (s, r) => s + (r.countedTotalInr ?? 0),
+      0
+    );
+    const totalLeftoverInr = chipsToCash(totalLeftoverChips);
+    const pnl = computePnl(totalBuyInInr, totalLeftoverChips, closedReturns.length > 0);
     const totalBonusInr = bonuses.reduce((s, b) => s + b.amountInr, 0);
     const totalPlaySeconds = bookings.reduce(
       (s, b) => s + playingSeconds(b.seatInAt, b.checkedOutAt, b.breaks, now),
@@ -854,10 +1258,15 @@ export class PlayerFullHistoryController {
         balanceInr: user.balanceAccount?.balanceInr ?? 0,
         totalBonusInr,
         totalBuyInInr,
+        totalIssuedChips: pnl.issuedChips,
         totalCashBuyInInr,
         totalUpiBuyInInr,
         totalBalanceBuyInInr,
         totalLeftoverInr,
+        totalLeftoverChips,
+        netPnlCashInr: pnl.netPnlCashInr,
+        netPnlChips: pnl.netPnlChips,
+        pnlStatus: pnl.pnlStatus,
         totalVisits: bookings.length,
         totalPlaySeconds,
         withdrawalsCount: requests.filter((r) => r.status === "CANCELLED").length,

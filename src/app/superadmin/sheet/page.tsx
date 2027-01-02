@@ -35,6 +35,8 @@ interface SheetSummary {
   totalChipsIssuedValue: number;
   totalChipsIssuedQty: number;
   totalLeftoverReturned: number;
+  totalProfit?: number;
+  totalLoss?: number;
   totalCurrentBalance: number;
   totalBonus: number;
   totalFoodValue: number;
@@ -75,6 +77,8 @@ interface PlayerRow {
   coins5000: number;
   coins25000: number;
   leftoverReturnedValue: number;
+  netPnlCash?: number;
+  pnlStatus?: "IN_PLAY" | "PROFIT" | "LOSS" | "EVEN";
   keptBalanceValue: number;
   cashPayoutValue: number;
   currentBalance: number;
@@ -103,6 +107,7 @@ interface BuyInRow {
   paymentMethod: string;
   paymentReference: string;
   totalAmount: number;
+  chipPoints?: number;
   totalChipCount: number;
   coins50: number;
   coins100: number;
@@ -137,8 +142,10 @@ interface ReturnRow {
   settlementChoice: string;
   submittedCoins: number;
   submittedValue: number;
+  submittedCashValue?: number;
   countedCoins: number;
   countedValue: number;
+  countedCashValue?: number;
   discrepancy: number;
   issuedTotal: number;
   expectedReturn: number;
@@ -171,6 +178,8 @@ interface SessionRow {
   verifiedPaid: number;
   chipsIssued: number;
   leftoverReturned: number;
+  netPnlCash?: number;
+  pnlStatus?: "IN_PLAY" | "PROFIT" | "LOSS" | "EVEN";
   foodOrdersCount: number;
 }
 
@@ -336,7 +345,7 @@ export default function SuperAdminPlayerSheetPage() {
     <div className="mx-auto w-full max-w-[1600px] space-y-5 pb-10">
       <PageHeader
         title="Player Master Excel Sheet"
-        description="Live auto-updating master workbook linking every Player ID, User UUID, Booking ID, Buy-In Round, Coin Mix, Leftover Return, Balance, Bonus, and Food Order."
+        description="Live auto-updating master workbook linking every Player ID, User UUID, Booking ID, Buy-In Round, Coin Mix, Off Loading, Balance, Bonus, and Food Order."
         breadcrumbs={[
           { label: "Super Admin", href: "/superadmin" },
           { label: "Player Excel Sheet" },
@@ -411,13 +420,14 @@ export default function SuperAdminPlayerSheetPage() {
 
         <div className="rounded-2xl border border-blue-200 bg-blue-50/70 p-3.5">
           <p className="text-[10px] font-semibold uppercase tracking-wide text-blue-900">
-            Leftover Returned
+            Returned &amp; P&amp;L
           </p>
           <p className="mt-1 font-mono text-xl font-extrabold text-blue-950 tabular-nums">
             {fmt(summary.totalLeftoverReturned)}
           </p>
-          <p className="text-[10px] text-blue-800">
-            {fmt(summary.totalReturnRows)} return entries
+          <p className="text-[10px] font-semibold">
+            <span className="text-emerald-700">+{fmt(summary.totalProfit ?? 0)}</span>{" "}
+            · <span className="text-red-700">-{fmt(summary.totalLoss ?? 0)}</span>
           </p>
         </div>
 
@@ -524,7 +534,7 @@ export default function SuperAdminPlayerSheetPage() {
                 [
                   { id: "PLAYERS", label: `1 · Player Summary (${players.length})` },
                   { id: "BUYINS", label: `2 · Chip Buy-Ins (${buyIns.length})` },
-                  { id: "RETURNS", label: `3 · Leftover Returns (${returns.length})` },
+                  { id: "RETURNS", label: `3 · Off Loading (${returns.length})` },
                   { id: "SESSIONS", label: `4 · Visits & Sessions (${sessions.length})` },
                   { id: "LEDGER", label: `5 · Bonuses & Balances (${ledger.length})` },
                 ] as const
@@ -576,7 +586,8 @@ export default function SuperAdminPlayerSheetPage() {
                       <th className="border-r border-white/15 px-2 py-2.5 text-right">1K</th>
                       <th className="border-r border-white/15 px-2.5 py-2.5 text-right">5K</th>
                       <th className="border-r border-white/15 px-2 py-2.5 text-right">25K</th>
-                      <th className="border-r border-white/15 px-2.5 py-2.5 text-right">Returned</th>
+                      <th className="border-r border-white/15 px-2.5 py-2.5 text-right">Returned (×100)</th>
+                      <th className="border-r border-white/15 px-2.5 py-2.5 text-right">Profit / Loss</th>
                       <th className="border-r border-white/15 px-2.5 py-2.5 text-right">Balance</th>
                       <th className="border-r border-white/15 px-2.5 py-2.5 text-right">Bonus</th>
                       <th className="border-r border-white/15 px-2.5 py-2.5 text-right">Food</th>
@@ -635,6 +646,23 @@ export default function SuperAdminPlayerSheetPage() {
                         <td className="border-r border-[#E5E7EB] px-2 py-2 text-right font-mono tabular-nums">{p.coins5000}</td>
                         <td className="border-r border-[#E5E7EB] px-2 py-2 text-right font-mono tabular-nums">{p.coins25000}</td>
                         <td className="border-r border-[#E5E7EB] px-2.5 py-2 text-right font-mono tabular-nums">{fmt(p.leftoverReturnedValue)}</td>
+                        <td
+                          className={`border-r border-[#E5E7EB] px-2.5 py-2 text-right font-mono font-bold whitespace-nowrap tabular-nums ${
+                            p.pnlStatus === "PROFIT"
+                              ? "text-emerald-700"
+                              : p.pnlStatus === "LOSS"
+                                ? "text-red-700"
+                                : "text-[#4B5563]"
+                          }`}
+                        >
+                          {p.pnlStatus === "PROFIT"
+                            ? `Profit +${fmt(p.netPnlCash)}`
+                            : p.pnlStatus === "LOSS"
+                              ? `Loss -${fmt(Math.abs(p.netPnlCash ?? 0))}`
+                              : p.pnlStatus === "EVEN"
+                                ? "Even 0"
+                                : "In Play"}
+                        </td>
                         <td className="border-r border-[#E5E7EB] px-2.5 py-2 text-right font-mono font-bold text-emerald-800 tabular-nums">{fmt(p.currentBalance)}</td>
                         <td className="border-r border-[#E5E7EB] px-2.5 py-2 text-right font-mono text-blue-800 tabular-nums">{fmt(p.totalBonus)}</td>
                         <td className="border-r border-[#E5E7EB] px-2.5 py-2 text-right font-mono tabular-nums">{fmt(p.foodTotal)}</td>
@@ -656,6 +684,9 @@ export default function SuperAdminPlayerSheetPage() {
                         {fmt(summary.totalChipsIssuedQty)} total coins
                       </td>
                       <td className="border-r border-[#E5E7EB] px-2.5 py-2.5 text-right tabular-nums">{fmt(summary.totalLeftoverReturned)}</td>
+                      <td className="border-r border-[#E5E7EB] px-2.5 py-2.5 text-right text-[10px] whitespace-nowrap">
+                        <span className="text-emerald-700">+{fmt(summary.totalProfit ?? 0)}</span> / <span className="text-red-700">-{fmt(summary.totalLoss ?? 0)}</span>
+                      </td>
                       <td className="border-r border-[#E5E7EB] px-2.5 py-2.5 text-right text-emerald-900 tabular-nums">{fmt(summary.totalCurrentBalance)}</td>
                       <td className="border-r border-[#E5E7EB] px-2.5 py-2.5 text-right text-blue-900 tabular-nums">{fmt(summary.totalBonus)}</td>
                       <td className="border-r border-[#E5E7EB] px-2.5 py-2.5 text-right tabular-nums">{fmt(summary.totalFoodValue)}</td>
@@ -679,7 +710,7 @@ export default function SuperAdminPlayerSheetPage() {
                       <th className="border-r border-white/15 px-2.5 py-2.5">Table / Seat</th>
                       <th className="border-r border-white/15 px-2.5 py-2.5">Status</th>
                       <th className="border-r border-white/15 px-2.5 py-2.5">Method / Ref</th>
-                      <th className="border-r border-white/15 px-2.5 py-2.5 text-right">Amount</th>
+                      <th className="border-r border-white/15 px-2.5 py-2.5 text-right">Cash / Pts</th>
                       <th className="border-r border-white/15 px-2.5 py-2.5">Coins</th>
                       <th className="border-r border-white/15 px-2.5 py-2.5">GR Submit</th>
                       <th className="border-r border-white/15 px-2.5 py-2.5">Cashier / Issue</th>
@@ -707,7 +738,10 @@ export default function SuperAdminPlayerSheetPage() {
                           />
                         </td>
                         <td className="border-r border-[#E5E7EB] px-2.5 py-2 whitespace-nowrap font-mono">{r.paymentMethod} {r.paymentReference ? `· ${r.paymentReference}` : ""}</td>
-                        <td className="border-r border-[#E5E7EB] px-2.5 py-2 text-right font-mono font-bold tabular-nums">{fmt(r.totalAmount)}</td>
+                        <td className="border-r border-[#E5E7EB] px-2.5 py-2 text-right font-mono whitespace-nowrap tabular-nums">
+                          <span className="font-bold">{fmt(r.totalAmount)}</span>
+                          <p className="text-[10px] text-[#A84D5F]">{fmt(r.chipPoints ?? Math.round(r.totalAmount / 100))} pts</p>
+                        </td>
                         <td className="border-r border-[#E5E7EB] px-2.5 py-2 font-mono text-[10px]">{r.coinBreakdown}</td>
                         <td className="border-r border-[#E5E7EB] px-2.5 py-2 text-[10px] whitespace-nowrap">{r.grName} · {r.grSubmitLabel}</td>
                         <td className="border-r border-[#E5E7EB] px-2.5 py-2 text-[10px] whitespace-nowrap">{r.issueCode || "—"} {r.grHandedLabel ? `· Timer ${r.grHandedLabel}` : ""}</td>
@@ -720,7 +754,7 @@ export default function SuperAdminPlayerSheetPage() {
             )
           ) : tab === "RETURNS" ? (
             returns.length === 0 ? (
-              <div className="px-6 py-12 text-center text-xs text-[#6B7280]">No leftover returns in this filter yet.</div>
+              <div className="px-6 py-12 text-center text-xs text-[#6B7280]">No off loading records in this filter yet.</div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[1150px] border-collapse text-left text-[11px]">
@@ -731,9 +765,9 @@ export default function SuperAdminPlayerSheetPage() {
                       <th className="border-r border-white/15 px-2.5 py-2.5">Player</th>
                       <th className="border-r border-white/15 px-2.5 py-2.5">Status</th>
                       <th className="border-r border-white/15 px-2.5 py-2.5">Preference</th>
-                      <th className="border-r border-white/15 px-2.5 py-2.5 text-right">Submitted</th>
-                      <th className="border-r border-white/15 px-2.5 py-2.5 text-right">Counted</th>
-                      <th className="border-r border-white/15 px-2.5 py-2.5 text-right">Diff</th>
+                      <th className="border-r border-white/15 px-2.5 py-2.5 text-right">Submitted (Pts / Cash)</th>
+                      <th className="border-r border-white/15 px-2.5 py-2.5 text-right">Counted (Pts / Cash)</th>
+                      <th className="border-r border-white/15 px-2.5 py-2.5 text-right">Diff (Pts)</th>
                       <th className="px-2.5 py-2.5">Timings</th>
                     </tr>
                   </thead>
@@ -748,8 +782,14 @@ export default function SuperAdminPlayerSheetPage() {
                         </td>
                         <td className="border-r border-[#E5E7EB] px-2.5 py-2"><StatusBadge label={r.status} variant={r.status === "CLOSED" ? "success" : "warning"} /></td>
                         <td className="border-r border-[#E5E7EB] px-2.5 py-2">{r.settlementChoice || "—"}</td>
-                        <td className="border-r border-[#E5E7EB] px-2.5 py-2 text-right font-mono tabular-nums">{fmt(r.submittedValue)}</td>
-                        <td className="border-r border-[#E5E7EB] px-2.5 py-2 text-right font-mono font-bold tabular-nums">{fmt(r.countedValue)}</td>
+                        <td className="border-r border-[#E5E7EB] px-2.5 py-2 text-right font-mono whitespace-nowrap tabular-nums">
+                          <span className="font-bold">{fmt(r.submittedCashValue ?? r.submittedValue * 100)}</span>
+                          <p className="text-[10px] text-[#A84D5F]">{fmt(r.submittedValue)} pts</p>
+                        </td>
+                        <td className="border-r border-[#E5E7EB] px-2.5 py-2 text-right font-mono whitespace-nowrap tabular-nums">
+                          <span className="font-bold">{fmt(r.countedCashValue ?? r.countedValue * 100)}</span>
+                          <p className="text-[10px] text-[#6B7280]">{fmt(r.countedValue)} pts</p>
+                        </td>
                         <td className="border-r border-[#E5E7EB] px-2.5 py-2 text-right font-mono tabular-nums">{fmt(r.discrepancy)}</td>
                         <td className="px-2.5 py-2 text-[10px] whitespace-nowrap">{r.submittedAtLabel} {r.reconciledAtLabel ? `→ ${r.reconciledAtLabel}` : ""}</td>
                       </tr>
@@ -774,8 +814,9 @@ export default function SuperAdminPlayerSheetPage() {
                       <th className="border-r border-white/15 px-2.5 py-2.5">Seat-In (Timer)</th>
                       <th className="border-r border-white/15 px-2.5 py-2.5">Check-Out</th>
                       <th className="border-r border-white/15 px-2.5 py-2.5 text-right">Play Time</th>
-                      <th className="border-r border-white/15 px-2.5 py-2.5 text-right">Paid</th>
-                      <th className="border-r border-white/15 px-2.5 py-2.5 text-right">Issued</th>
+                      <th className="border-r border-white/15 px-2.5 py-2.5 text-right">Invested</th>
+                      <th className="border-r border-white/15 px-2.5 py-2.5 text-right">Chips (Pts)</th>
+                      <th className="border-r border-white/15 px-2.5 py-2.5 text-right">Returned / P&amp;L</th>
                       <th className="px-2.5 py-2.5 text-right">Food</th>
                     </tr>
                   </thead>
@@ -795,6 +836,23 @@ export default function SuperAdminPlayerSheetPage() {
                         <td className="border-r border-[#E5E7EB] px-2.5 py-2 text-right font-mono">{s.playDurationLabel}</td>
                         <td className="border-r border-[#E5E7EB] px-2.5 py-2 text-right font-mono font-bold tabular-nums">{fmt(s.verifiedPaid)}</td>
                         <td className="border-r border-[#E5E7EB] px-2.5 py-2 text-right font-mono tabular-nums">{fmt(s.chipsIssued)}</td>
+                        <td
+                          className={`border-r border-[#E5E7EB] px-2.5 py-2 text-right font-mono font-bold whitespace-nowrap tabular-nums ${
+                            s.pnlStatus === "PROFIT"
+                              ? "text-emerald-700"
+                              : s.pnlStatus === "LOSS"
+                                ? "text-red-700"
+                                : "text-[#4B5563]"
+                          }`}
+                        >
+                          {s.pnlStatus === "PROFIT"
+                            ? `Profit +${fmt(s.netPnlCash)}`
+                            : s.pnlStatus === "LOSS"
+                              ? `Loss -${fmt(Math.abs(s.netPnlCash ?? 0))}`
+                              : s.pnlStatus === "EVEN"
+                                ? "Even 0"
+                                : "In Play"}
+                        </td>
                         <td className="px-2.5 py-2 text-right font-mono tabular-nums">{s.foodOrdersCount}</td>
                       </tr>
                     ))}

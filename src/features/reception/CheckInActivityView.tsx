@@ -23,9 +23,13 @@ import {
   Button,
   Card,
   CardContent,
+  ErrorBanner,
   LoadingState,
   PageHeader,
+  Pagination,
 } from "@/components/ui";
+import { useMarkSidebarViewed } from "@/hooks/useMarkSidebarViewed";
+import { usePagination } from "@/hooks/usePagination";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { cn } from "@/utils";
 
@@ -98,10 +102,92 @@ function classifyLog(action: string): Exclude<LogFilter, "ALL"> {
   return "OTHER";
 }
 
+const FRIENDLY_ACTION_LABELS: Record<string, string> = {
+  CHECKED_IN: "Checked In",
+  CHECKED_OUT: "Checked Out",
+  CHECKED_OUT_OVERRIDE: "Checked Out (Override)",
+  SEAT_CHANGED: "Seat Changed",
+  SEAT_IN_TIMER_STARTED: "Timer Started",
+  PLAYER_PAUSED_OUT_OF_CHIPS: "Paused · 0 Chips",
+  PLAYER_GAME_ROUND_RECORDED: "Round Result",
+  CHIP_REQUEST_CREATED: "Chip Request",
+  CHIP_REQUEST_EXTRA: "Extra Chip Request",
+  CHIP_REQUEST_VERIFIED: "Payment Verified",
+  CHIP_REQUEST_REJECTED: "Payment Rejected",
+  CHIP_REQUEST_CANCELLED: "Request Cancelled",
+  CHIP_ISSUED: "Coins Issued",
+  CHIP_GR_HANDED_TO_MEMBER: "Coins Handed to Player",
+  CHIP_RETURN_SUBMITTED: "Off Loading Sent",
+  CHIP_RETURN_RECONCILED: "Off Loading Settled",
+};
+
+function formatReadableDetails(action: string, raw: string | null): string {
+  if (!raw) return "Activity recorded.";
+  const text = raw
+    .replace(/\s*·\s*Time:\s*[^·]+IST/gi, "")
+    .replace(/\s*·\s*Forwarded to Cashier \(Pending\)/gi, "")
+    .replace(/\s*·\s*Physical count confirmed\s*·\s*Vault updated/gi, "")
+    .replace(/\(CASH\s+Ref:\s*cash\)/gi, "(Cash)")
+    .replace(/\(UPI\s+Ref:\s*([^)]+)\)/gi, "(UPI · $1)")
+    .replace(/\s*·\s*cash\s*$/i, "")
+    .replace(/\s*\[EXTRA\]/gi, "")
+    .trim();
+
+  if (action === "CHIP_REQUEST_CREATED" || action === "CHIP_REQUEST_EXTRA") {
+    const m = /^(\S+)\s*·\s*([^·]+?)\s*·\s*Invested\s+([\d,]+)\s*→\s*([\d,]+)\s*chips?\s*\(([^)]+)\)\s*·\s*(\w+)/i.exec(text);
+    if (m) {
+      const [, code, player, cash, chips, coins, method] = m;
+      const verb = action === "CHIP_REQUEST_EXTRA" ? "requested extra" : "requested";
+      return `${player.trim()} ${verb} ${chips} chips (${coins}) for ${cash} (${method}) · ${code}`;
+    }
+  }
+
+  if (action === "CHIP_REQUEST_VERIFIED") {
+    const m = /^(\S+)\s*·\s*([^·]+?)\s*·\s*Invested\s+([\d,]+)\s*→\s*([\d,]+)\s*chips?\s*\(([^)]+)\)\s*marked Payment Verified/i.exec(text);
+    if (m) {
+      const [, code, player, cash, chips, method] = m;
+      return `Verified ${cash} (${method}) for ${player.trim()} → ${chips} chips · ${code}`;
+    }
+  }
+
+  if (action === "CHIP_ISSUED") {
+    const m = /^(\S+)\s*\(from\s+([^)]+)\)\s*·\s*([^·]+?)\s*·\s*([\d,]+)\s*\(([^)]+)\)/i.exec(text);
+    if (m) {
+      const [, ci, cr, player, chips, coins] = m;
+      return `Issued ${chips} chips (${coins}) to GR for ${player.trim()} · ${ci} / ${cr}`;
+    }
+  }
+
+  if (action === "SEAT_IN_TIMER_STARTED" || action === "CHIP_GR_HANDED_TO_MEMBER") {
+    const m = /^(\S+)\s*·\s*([^·]+?)\s+at\s+([^·]+?)\s*·\s*GR handed\s+([\d,]+)\s*\(([^)]+)\)/i.exec(text);
+    if (m) {
+      const [, ci, player, table, chips, coins] = m;
+      const suffix = action === "SEAT_IN_TIMER_STARTED" ? " · timer started" : "";
+      return `GR handed ${chips} chips (${coins}) to ${player.trim()} at ${table.trim()}${suffix} · ${ci}`;
+    }
+  }
+
+  if (action === "CHIP_REQUEST_REJECTED") {
+    return text.replace(/marked Payment Rejected/i, "— payment rejected");
+  }
+
+  return text
+    .replace(/\s*·\s*·\s*/g, " · ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 export function activityVisualMeta(action: string) {
-  if (action === "CHECKED_IN") {
+  const friendlyLabel =
+    FRIENDLY_ACTION_LABELS[action] ??
+    action
+      .toLowerCase()
+      .replaceAll("_", " ")
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+
+  if (action === "CHECKED_IN" || action === "SEAT_IN_TIMER_STARTED") {
     return {
-      label: "CHECKED IN",
+      label: friendlyLabel,
       icon: LogIn,
       iconClass: "border-emerald-200 bg-emerald-50 text-emerald-700",
       badgeClass: "border-emerald-200 bg-emerald-50 text-emerald-800",
@@ -111,7 +197,7 @@ export function activityVisualMeta(action: string) {
   }
   if (action === "CHECKED_OUT" || action === "CHECKED_OUT_OVERRIDE") {
     return {
-      label: action === "CHECKED_OUT_OVERRIDE" ? "CHECKED OUT (OVERRIDE)" : "CHECKED OUT",
+      label: friendlyLabel,
       icon: LogOut,
       iconClass: "border-orange-200 bg-orange-50 text-orange-700",
       badgeClass: "border-orange-200 bg-orange-50 text-orange-800",
@@ -119,9 +205,9 @@ export function activityVisualMeta(action: string) {
       timeClass: "text-orange-700 bg-orange-50 border-orange-200",
     };
   }
-  if (action.startsWith("BOOKING_")) {
+  if (action.startsWith("BOOKING_") || action === "SEAT_CHANGED") {
     return {
-      label: action.replaceAll("_", " "),
+      label: friendlyLabel,
       icon: Spade,
       iconClass: "border-blue-200 bg-blue-50 text-blue-700",
       badgeClass: "border-blue-200 bg-blue-50 text-blue-800",
@@ -134,10 +220,11 @@ export function activityVisualMeta(action: string) {
     action.startsWith("CHIP_REQUEST_") ||
     action.startsWith("CHIP_ISSUE") ||
     action.startsWith("CHIP_RETURN") ||
-    action.startsWith("CHIP_DEALER")
+    action.startsWith("CHIP_DEALER") ||
+    action === "CHIP_GR_HANDED_TO_MEMBER"
   ) {
     return {
-      label: action.replaceAll("_", " "),
+      label: friendlyLabel,
       icon: Coins,
       iconClass: "border-amber-200 bg-amber-50 text-amber-700",
       badgeClass: "border-amber-200 bg-amber-50 text-amber-800",
@@ -146,7 +233,7 @@ export function activityVisualMeta(action: string) {
     };
   }
   return {
-    label: action.replaceAll("_", " "),
+    label: friendlyLabel,
     icon: ShieldCheck,
     iconClass: "border-[#F0B8C2] bg-[#FDF2F4] text-[#A84D5F]",
     badgeClass: "border-[#F0B8C2] bg-[#FDF2F4] text-[#A84D5F]",
@@ -166,11 +253,12 @@ export function CheckInActivityView() {
   const [availableDates, setAvailableDates] = React.useState<string[]>([]);
   const [selectedDate, setSelectedDate] = React.useState<string>("");
   const [loading, setLoading] = React.useState(true);
+  useMarkSidebarViewed("reception-activity", !loading);
   const [refreshing, setRefreshing] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const listRef = React.useRef<HTMLDivElement>(null);
   const [filter, setFilter] = React.useState<LogFilter>("ALL");
   const [search, setSearch] = React.useState("");
-  const [page, setPage] = React.useState(1);
-  const PAGE_SIZE = 25;
   const seenIdsRef = React.useRef<Set<string> | null>(null);
 
   const loadLogs = React.useCallback(
@@ -184,13 +272,16 @@ export function CheckInActivityView() {
         const response = await fetch(`/api/reception/audit-logs${query}`, {
           cache: "no-store",
         });
-        if (!response.ok) return;
+        if (!response.ok) {
+          throw new Error(`Could not load activity log (${response.status}).`);
+        }
         const data = (await response.json()) as {
           auditLogs?: AuditLogEntry[];
           availableDates?: string[];
         };
         const next = data.auditLogs ?? [];
         setLogs(next);
+        setError(null);
         if (Array.isArray(data.availableDates)) {
           setAvailableDates(data.availableDates);
         }
@@ -216,6 +307,10 @@ export function CheckInActivityView() {
             );
           }
         }
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "Could not load activity log."
+        );
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -235,7 +330,6 @@ export function CheckInActivityView() {
 
   const applyDate = (nextDate: string) => {
     setSelectedDate(nextDate);
-    setPage(1);
   };
 
   useRealtimeRefresh(
@@ -279,23 +373,21 @@ export function CheckInActivityView() {
     });
   }, [logs, filter, search]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const currentPage = Math.min(page, totalPages);
-  const pagedFiltered = React.useMemo(() => {
-    const start = (currentPage - 1) * PAGE_SIZE;
-    return filtered.slice(start, start + PAGE_SIZE);
-  }, [filtered, currentPage]);
+  const logsPg = usePagination(filtered, {
+    initialPageSize: 25,
+    resetKey: `${selectedDate}|${filter}|${search}`,
+  });
 
   const grouped = React.useMemo(() => {
     const map = new Map<string, AuditLogEntry[]>();
-    for (const log of pagedFiltered) {
+    for (const log of logsPg.pageItems) {
       const key = istDayKey(log.createdAt);
       const list = map.get(key) ?? [];
       list.push(log);
       map.set(key, list);
     }
     return Array.from(map.entries());
-  }, [pagedFiltered]);
+  }, [logsPg.pageItems]);
 
   if (loading) {
     return (
@@ -360,6 +452,15 @@ export function CheckInActivityView() {
       />
 
       {/* KPI Strip */}
+      {error && (
+        <ErrorBanner
+          title="Could not refresh activity log"
+          message={error}
+          onRetry={() => void loadLogs(true)}
+          isRetrying={refreshing}
+        />
+      )}
+
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-[0_6px_18px_-10px_rgba(15,23,42,0.08)]">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
@@ -406,7 +507,6 @@ export function CheckInActivityView() {
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
-                  setPage(1);
                 }}
                 placeholder="Search guest, table, seat, or staff..."
                 className="h-9.5 w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] pl-9 pr-3 text-sm text-[#111827] placeholder:text-[#6B7280] outline-none transition focus:border-[#C9687A] focus:bg-white focus:ring-2 focus:ring-[#C9687A]/15"
@@ -539,7 +639,6 @@ export function CheckInActivityView() {
                 type="button"
                 onClick={() => {
                   setFilter(tab.id);
-                  setPage(1);
                 }}
                 className={cn(
                   "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition cursor-pointer",
@@ -581,7 +680,7 @@ export function CheckInActivityView() {
           </p>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div ref={listRef} className="space-y-4">
           {grouped.map(([dayKey, entries]) => (
             <section key={dayKey} className="space-y-2">
               <div className="flex items-center justify-between px-1">
@@ -631,8 +730,8 @@ export function CheckInActivityView() {
                               </strong>
                             </span>
                           </div>
-                          <p className="text-sm font-medium text-[#111827]">
-                            {log.details || "Door activity recorded"}
+                          <p className="text-sm font-medium leading-snug text-[#111827]">
+                            {formatReadableDetails(log.action, log.details)}
                           </p>
                         </div>
                       </div>
@@ -655,33 +754,20 @@ export function CheckInActivityView() {
             </section>
           ))}
 
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between rounded-xl border border-[#E5E7EB] bg-white px-4 py-2.5 text-xs text-[#4B5563]">
-              <span>
-                Page <strong className="text-[#111827]">{currentPage}</strong> of{" "}
-                <strong className="text-[#111827]">{totalPages}</strong> ·{" "}
-                {filtered.length} events
-              </span>
-              <div className="flex items-center gap-1.5">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={currentPage <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                >
-                  Prev
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={currentPage >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                >
-                  Next
-                </Button>
-              </div>
-            </div>
-          )}
+          <div className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-white">
+            <Pagination
+              page={logsPg.page}
+              pageSize={logsPg.pageSize}
+              totalItems={logsPg.totalItems}
+              totalPages={logsPg.totalPages}
+              onPageChange={logsPg.setPage}
+              onPageSizeChange={logsPg.setPageSize}
+              pageSizeOptions={[15, 25, 50]}
+              itemLabel="events"
+              scrollTargetRef={listRef}
+              className="border-t-0"
+            />
+          </div>
         </div>
       )}
     </div>

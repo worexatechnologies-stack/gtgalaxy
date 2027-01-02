@@ -18,6 +18,7 @@ import { randomUUID } from "node:crypto";
 import { CacheService } from "./cache.service";
 import { NotificationsService } from "./notifications.service";
 import { PrismaService } from "./prisma.service";
+import { nextPlayerCode } from "./player-code";
 import { QueueService } from "./queue.service";
 import { RealtimeService } from "./realtime.service";
 import { AuthRequest, cleanPhone, protectAttendanceMutation, Roles, RolesGuard, SessionGuard } from "./security";
@@ -252,16 +253,19 @@ export class ReceptionController {
     }
 
     try {
-      const player = await this.prisma.user.create({
-        data: {
-          fullName,
-          phone,
-          email,
-          employeeId: `PK-${randomUUID().slice(0, 8).toUpperCase()}`,
-          role: "PLAYER",
-          kycStatus: "KYC_REQUIRED",
-        },
-        select: { id: true, fullName: true, phone: true, email: true, employeeId: true },
+      const player = await this.prisma.$transaction(async (tx) => {
+        const playerCode = await nextPlayerCode(tx);
+        return tx.user.create({
+          data: {
+            fullName,
+            phone,
+            email,
+            employeeId: playerCode,
+            role: "PLAYER",
+            kycStatus: "KYC_REQUIRED",
+          },
+          select: { id: true, fullName: true, phone: true, email: true, employeeId: true },
+        });
       });
       await this.cache.del(RECEPTION_CACHE_KEY, "public:overview");
       this.realtime.publish("member.created");
@@ -603,8 +607,8 @@ export class ReceptionController {
       if (searchLower === "vip" || searchLower === "normal") {
         orClauses.push({ zone: searchLower === "vip" ? "VIP" : "NORMAL" });
       }
-      // Parameterized prefix match for short Booking IDs (#XXXXXXXX) & Player IDs (PK-XXXXXX)
-      const cleanedHex = searchLower.replace(/^(pk-|#)/, "").replace(/[^0-9a-f-]/g, "");
+      // Parameterized prefix match for short Booking IDs (#XXXXXXXX) & Player IDs (GT-NNN / PK-XXXXXX)
+      const cleanedHex = searchLower.replace(/^(gt-|pk-|#)/, "").replace(/[^0-9a-f-]/g, "");
       if (cleanedHex.length >= 4) {
         const pattern = `${cleanedHex}%`;
         const matchedIds = await this.prisma.$queryRaw<Array<{ id: string }>>`
@@ -676,6 +680,7 @@ export class ReceptionController {
       user: {
         select: {
           id: true,
+          employeeId: true,
           fullName: true,
           phone: true,
           email: true,
@@ -776,6 +781,7 @@ export class ReceptionController {
               user: {
                 select: {
                   id: true,
+                  employeeId: true,
                   fullName: true,
                   phone: true,
                   email: true,
@@ -1034,7 +1040,7 @@ export class ReceptionController {
       return {
         id: b.id,
         bookingCode: b.id.slice(0, 8).toUpperCase(),
-        playerCode: `PK-${b.userId.slice(0, 6).toUpperCase()}`,
+        playerCode: b.user.employeeId || `PK-${b.userId.slice(0, 6).toUpperCase()}`,
         kind: "SEAT_BOOKING" as const,
         userId: b.userId,
         fullName: b.user.fullName || "Club Member",
@@ -1119,7 +1125,7 @@ export class ReceptionController {
       return {
         id: req.id,
         bookingCode: req.id.slice(0, 8).toUpperCase(),
-        playerCode: `PK-${req.userId.slice(0, 6).toUpperCase()}`,
+        playerCode: req.user.employeeId || `PK-${req.userId.slice(0, 6).toUpperCase()}`,
         kind: "TABLE_REQUEST" as const,
         userId: req.userId,
         fullName: req.user.fullName || "Club Member",
@@ -1316,7 +1322,7 @@ export class ReceptionController {
   }
 
   @Post("bookings/:id/check-in")
-  @Roles("RECEPTIONIST")
+  @Roles("RECEPTIONIST", "SUPER_ADMIN")
   async checkInBooking(
     @Param("id") id: string,
     @Req() request: AuthRequest
@@ -1544,7 +1550,7 @@ export class ReceptionController {
   }
 
   @Post("bookings/:id/check-out")
-  @Roles("RECEPTIONIST")
+  @Roles("RECEPTIONIST", "SUPER_ADMIN")
   async checkOutBooking(
     @Param("id") id: string,
     @Req() request: AuthRequest,
@@ -1814,6 +1820,399 @@ export class ReceptionController {
       checkedOutByName: request.user.fullName || "Receptionist",
       releasedChairs: outcome.chairs,
       promotedWaitlist: outcome.promotedWaitlist,
+    };
+  }
+
+  @Get("seat-map")
+  @Roles("GAME_RUNNER", "DEALER", "RECEPTIONIST", "SUPER_ADMIN")
+  async getLiveSeatMap() {
+    const [tables, activeLinks] = await Promise.all([
+      this.prisma.clubTable.findMany({
+        where: { active: true },
+        include: { chairs: { orderBy: { chairNumber: "asc" } } },
+        orderBy: [{ zone: "asc" }, { number: "asc" }],
+      }),
+      this.prisma.seatBookingChair.findMany({
+        where: { activeKey: { not: null } },
+        select: {
+          chairId: true,
+          bookingId: true,
+          booking: {
+            select: {
+              id: true,
+              checkedInAt: true,
+              user: {
+                select: {
+                  fullName: true,
+                  employeeId: true,
+                },
+              },
+            },
+          },
+        },
+      }),
+    ]);
+
+    const occupiedMap = new Map(
+      activeLinks.map((link) => [
+        link.chairId,
+        {
+          bookingId: link.booking.id,
+          playerCode: link.booking.user.employeeId || "GT",
+          playerName: link.booking.user.fullName || "Player",
+          checkedIn: Boolean(link.booking.checkedInAt),
+        },
+      ])
+    );
+
+    return {
+      tables: tables.map((t) => {
+        const chairs = t.chairs
+          .filter((c) => c.chairNumber <= t.seats)
+          .map((c) => {
+            const occ = occupiedMap.get(c.id) ?? null;
+            return {
+              id: c.id,
+              chairNumber: c.chairNumber,
+              label: c.label,
+              occupied: Boolean(occ),
+              occupiedBy: occ,
+            };
+          });
+        const openCount = chairs.filter((c) => !c.occupied).length;
+        return {
+          id: t.id,
+          number: t.number,
+          name: t.name,
+          zone: t.zone,
+          game: t.game,
+          stakes: t.stakes,
+          seats: t.seats,
+          openCount,
+          chairs,
+        };
+      }),
+    };
+  }
+
+  @Post("bookings/:id/change-seat")
+  @Roles("GAME_RUNNER", "DEALER", "SUPER_ADMIN")
+  async changePlayerSeat(
+    @Param("id") id: string,
+    @Body()
+    body: {
+      tableId?: string;
+      chairId?: string;
+      reason?: string;
+    },
+    @Req() request: AuthRequest
+  ) {
+    protectAttendanceMutation(request);
+
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        id
+      )
+    ) {
+      throw new BadRequestException("Invalid booking id.");
+    }
+
+    const tableId = typeof body?.tableId === "string" ? body.tableId.trim() : "";
+    const chairId = typeof body?.chairId === "string" ? body.chairId.trim() : "";
+    const reason = typeof body?.reason === "string" ? body.reason.trim() : "";
+
+    if (!tableId || !chairId) {
+      throw new BadRequestException("Please select both a target table and seat.");
+    }
+    if (reason.length < 5) {
+      throw new BadRequestException(
+        "Please enter a reason for changing the seat (minimum 5 characters)."
+      );
+    }
+    if (reason.length > 300) {
+      throw new BadRequestException("Reason must be 300 characters or fewer.");
+    }
+
+    const actorName = request.user.fullName || request.user.role;
+    const actorRole = request.user.role;
+    const now = new Date();
+
+    let outcome: {
+      bookingId: string;
+      memberId: string;
+      playerCode: string;
+      playerName: string;
+      oldTableId: string;
+      oldTableLabel: string;
+      oldZone: string;
+      oldSeats: string[];
+      tableId: string;
+      tableLabel: string;
+      zone: string;
+      seatLabels: string[];
+    };
+
+    try {
+      outcome = await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "SeatBooking" WHERE "id" = ${id}::uuid FOR UPDATE`;
+
+        const booking = await tx.seatBooking.findUnique({
+          where: { id },
+          include: {
+            chairs: { orderBy: { chairLabel: "asc" } },
+            user: {
+              select: {
+                id: true,
+                fullName: true,
+                employeeId: true,
+              },
+            },
+          },
+        });
+
+        if (!booking) {
+          throw new NotFoundException("Player booking was not found.");
+        }
+        if (booking.checkedOutAt) {
+          throw new ConflictException(
+            "Cannot change seat for a player who is already checked out."
+          );
+        }
+        if (!booking.checkedInAt) {
+          throw new ConflictException(
+            "Only checked-in players can be moved mid-game."
+          );
+        }
+
+        const targetTable = await tx.clubTable.findFirst({
+          where: { id: tableId, active: true },
+          select: { id: true, name: true, zone: true, seats: true },
+        });
+        if (!targetTable) {
+          throw new NotFoundException("Target table was not found or is inactive.");
+        }
+
+        const targetChair = await tx.tableChair.findFirst({
+          where: { id: chairId, tableId: targetTable.id },
+          select: { id: true, chairNumber: true, label: true },
+        });
+        if (!targetChair || targetChair.chairNumber > targetTable.seats) {
+          throw new BadRequestException(
+            "Selected seat does not exist or is disabled on the target table."
+          );
+        }
+
+        const oldSeats = booking.chairs.map((c) => c.chairLabel);
+        const alreadyOnExactChair =
+          booking.tableId === targetTable.id &&
+          booking.chairs.length === 1 &&
+          booking.chairs[0].chairId === targetChair.id;
+        if (alreadyOnExactChair) {
+          throw new BadRequestException(
+            "Player is already seated in that exact chair."
+          );
+        }
+
+        const existingOccupant = await tx.seatBookingChair.findFirst({
+          where: {
+            activeKey: targetChair.id,
+            bookingId: { not: id },
+          },
+          select: {
+            id: true,
+            booking: {
+              select: {
+                user: {
+                  select: { fullName: true, employeeId: true },
+                },
+              },
+            },
+          },
+        });
+        if (existingOccupant) {
+          const occCode = existingOccupant.booking.user.employeeId || "Player";
+          const occName = existingOccupant.booking.user.fullName || "";
+          throw new ConflictException(
+            `Seat ${targetChair.label} on ${targetTable.name} is already occupied by ${occCode}${occName ? ` (${occName})` : ""}.`
+          );
+        }
+
+        await tx.seatBookingChair.deleteMany({ where: { bookingId: id } });
+        await tx.seatBookingChair.create({
+          data: {
+            bookingId: id,
+            chairId: targetChair.id,
+            chairLabel: targetChair.label,
+            activeKey: targetChair.id,
+          },
+        });
+
+        await tx.seatBooking.update({
+          where: { id },
+          data: {
+            tableId: targetTable.id,
+            tableLabel: targetTable.name,
+            zone: targetTable.zone,
+          },
+        });
+
+        await Promise.all([
+          tx.tableTokenSession.updateMany({
+            where: { seatBookingId: id, status: "ACTIVE" },
+            data: { tableId: targetTable.id },
+          }),
+          tx.tokenAllocation.updateMany({
+            where: { seatBookingId: id, reconciledAt: null },
+            data: {
+              tableId: targetTable.id,
+              tableLabel: targetTable.name,
+            },
+          }),
+          tx.chipRequest.updateMany({
+            where: {
+              seatBookingId: id,
+              status: { in: ["PENDING", "PAYMENT_VERIFIED"] },
+              chipIssue: { is: null },
+            },
+            data: {
+              tableId: targetTable.id,
+              tableLabel: targetTable.name,
+              seatLabels: [targetChair.label],
+            },
+          }),
+          tx.chipIssue.updateMany({
+            where: {
+              seatBookingId: id,
+              grHandedAt: null,
+            },
+            data: {
+              tableId: targetTable.id,
+              tableLabel: targetTable.name,
+              seatLabels: [targetChair.label],
+            },
+          }),
+          tx.chipReturnRequest.updateMany({
+            where: {
+              seatBookingId: id,
+              status: "PENDING_COUNT",
+            },
+            data: {
+              tableId: targetTable.id,
+              tableLabel: targetTable.name,
+              seatLabels: [targetChair.label],
+            },
+          }),
+          tx.memberOrder.updateMany({
+            where: {
+              userId: booking.userId,
+              status: { in: ["NEW", "ACCEPTED", "PREPARING", "READY"] },
+            },
+            data: {
+              tableLabel: targetTable.name,
+              seatLabel: targetChair.label,
+            },
+          }),
+        ]);
+
+        const playerCode = booking.user.employeeId || "GT";
+        const playerName = booking.user.fullName || "Club Member";
+
+        await tx.checkInAuditLog.create({
+          data: {
+            tableRequestId: id,
+            memberId: booking.userId,
+            actorId: request.user.id,
+            actorName,
+            action: "SEAT_CHANGED",
+            details: `${actorRole} (${actorName}) moved ${playerCode} (${playerName}) from ${booking.tableLabel} (${oldSeats.join(", ") || "No seat"}) to ${targetTable.name} (${targetChair.label}). Reason: ${reason}`,
+          },
+        });
+
+        return {
+          bookingId: id,
+          memberId: booking.userId,
+          playerCode,
+          playerName,
+          oldTableId: booking.tableId,
+          oldTableLabel: booking.tableLabel,
+          oldZone: booking.zone,
+          oldSeats,
+          tableId: targetTable.id,
+          tableLabel: targetTable.name,
+          zone: targetTable.zone,
+          seatLabels: [targetChair.label],
+        };
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2002"
+      ) {
+        throw new ConflictException(
+          "Selected seat was just taken by another player. Please pick another seat."
+        );
+      }
+      throw error;
+    }
+
+    await this.cache.del(
+      RECEPTION_CACHE_KEY,
+      "floor:plan",
+      "club:tables:staff",
+      "club:tables:member",
+      "public:overview"
+    );
+
+    this.realtime.publish("booking.updated");
+    this.realtime.publish("checkin.updated");
+    this.realtime.publish("attendance.updated");
+    this.realtime.publish("seat.updated");
+    this.realtime.publish("club.tables.updated");
+    this.realtime.publish("tables.updated");
+    this.realtime.publish("chip-requests.updated");
+    this.realtime.publish("chip-custody.updated");
+    this.realtime.publish("cashier.updated");
+    this.realtime.publish("accounting.updated");
+    this.realtime.publish("orders.updated");
+    this.realtime.publish("players.updated");
+
+    const fromText = `${outcome.oldTableLabel}${outcome.oldSeats.length ? ` (${outcome.oldSeats.join(", ")})` : ""}`;
+    const toText = `${outcome.tableLabel} (${outcome.seatLabels.join(", ")})`;
+
+    await this.notifications.createMany([
+      {
+        recipientUserId: outcome.memberId,
+        category: "SEATING",
+        type: "SEAT_CHANGED",
+        title: `Seat Changed · ${toText}`,
+        message: `Moved from ${fromText} to ${toText} by ${actorName}. Reason: ${reason}`,
+        href: "/member-dashboard",
+      },
+      {
+        recipientRole: "RECEPTIONIST",
+        category: "SEATING",
+        type: "SEAT_CHANGED",
+        title: `Seat Changed · ${outcome.playerCode} (${outcome.playerName})`,
+        message: `${actorName} moved player from ${fromText} to ${toText}. Reason: ${reason}`,
+        href: "/reception",
+      },
+      {
+        recipientRole: "CASHIER",
+        category: "SEATING",
+        type: "SEAT_CHANGED",
+        title: `Seat Changed · ${outcome.playerCode} (${outcome.playerName})`,
+        message: `Now seated at ${toText} (was ${fromText}). Reason: ${reason}`,
+        href: "/cashier",
+      },
+    ]);
+
+    return {
+      success: true,
+      ...outcome,
+      reason,
+      changedByName: actorName,
+      changedByRole: actorRole,
+      changedAt: now.toISOString(),
     };
   }
 }

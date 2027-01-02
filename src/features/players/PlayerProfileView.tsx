@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Coffee,
   Download,
+  Edit3,
   Eye,
   FileText,
   Grid2x2,
@@ -18,6 +19,7 @@ import {
   Spade,
   X,
 } from "lucide-react";
+import { toast } from "sonner";
 import {
   Button,
   Card,
@@ -26,9 +28,12 @@ import {
   CardHeader,
   CardTitle,
   EmptyState,
+  Input,
   LoadingState,
+  Modal,
   PageHeader,
   PlayerAvatar,
+  Select,
   StatusBadge,
   SummaryCard,
 } from "@/components/ui";
@@ -93,6 +98,13 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
   const [attendanceError, setAttendanceError] = React.useState("");
   const [attendanceLoading, setAttendanceLoading] = React.useState(true);
   const [attendanceTick, setAttendanceTick] = React.useState(0);
+  const [editOpen, setEditOpen] = React.useState(false);
+  const [editName, setEditName] = React.useState("");
+  const [editCode, setEditCode] = React.useState("");
+  const [editPhone, setEditPhone] = React.useState("");
+  const [editEmail, setEditEmail] = React.useState("");
+  const [editKyc, setEditKyc] = React.useState<"KYC_REQUIRED" | "PENDING_REVIEW" | "APPROVED" | "REJECTED">("PENDING_REVIEW");
+  const [savingEdit, setSavingEdit] = React.useState(false);
 
   React.useEffect(() => {
     const allowed = visibleTabs.map((t) => t.id);
@@ -205,7 +217,7 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
         <div className="space-y-5 pb-8">
           <PageHeader
             title="Player Full History"
-            description="Complete profile, check-in vs seat-in timings, round-by-round buy-ins, leftovers, bonuses & remarks."
+            description="Complete profile, check-in vs seat-in timings, round-by-round buy-ins, off loading, bonuses & remarks."
             actions={
               <Link href="/cashier/amount">
                 <Button variant="outline" size="sm" leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}>
@@ -265,15 +277,40 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
           </div>
         }
         actions={
-          <Link href="/players">
-            <Button
-              variant="outline"
-              size="sm"
-              leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
-            >
-              All Players
-            </Button>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            {user?.role === "SUPER_ADMIN" && (
+              <Button
+                variant="primary"
+                size="sm"
+                leftIcon={<Edit3 className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  setEditName(player.fullName);
+                  setEditCode(player.playerId);
+                  setEditPhone(player.mobileNumber.replace(/\D/g, "").slice(-10));
+                  setEditEmail(player.email);
+                  setEditKyc(
+                    player.kycStatus === "VERIFIED"
+                      ? "APPROVED"
+                      : player.kycStatus === "REJECTED"
+                        ? "REJECTED"
+                        : "PENDING_REVIEW"
+                  );
+                  setEditOpen(true);
+                }}
+              >
+                Edit Profile
+              </Button>
+            )}
+            <Link href="/players">
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
+              >
+                All Players
+              </Button>
+            </Link>
+          </div>
         }
       />
 
@@ -731,6 +768,83 @@ export function PlayerProfileView({ playerId }: { playerId: string }) {
 
       {/* Complete GR ↔ Cashier Chip, Timing, Balance, Bonus & Remark History */}
       <PlayerFullHistoryPanel userId={player.id} />
+
+      <Modal
+        open={editOpen}
+        onClose={() => { if (!savingEdit) setEditOpen(false); }}
+        title="Edit Member Profile"
+        description="Super Admin edit access for member name, Player ID, contact details, and KYC status."
+        size="md"
+        closeOnBackdropClick={!savingEdit}
+        footer={
+          <>
+            <Button variant="outline" disabled={savingEdit} onClick={() => setEditOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="profile-edit-member-form"
+              variant="primary"
+              isLoading={savingEdit}
+            >
+              Save Changes
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="profile-edit-member-form"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setSavingEdit(true);
+            try {
+              const res = await fetch(`/api/admin/members/${player.id}`, {
+                method: "PATCH",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                  fullName: editName.trim(),
+                  employeeId: editCode.trim(),
+                  phone: editPhone.trim(),
+                  email: editEmail.trim(),
+                  kycStatus: editKyc,
+                }),
+              });
+              const payload = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+              if (!res.ok) throw new Error(payload.message || payload.error || "Could not update member.");
+              const listRes = await fetch("/api/reception/players", { cache: "no-store" });
+              if (listRes.ok) {
+                const listData = (await listRes.json()) as { players?: Player[] };
+                if (Array.isArray(listData.players)) syncServerPlayers(listData.players);
+              }
+              toast.success("Member profile updated.");
+              setEditOpen(false);
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : "Could not update member.");
+            } finally {
+              setSavingEdit(false);
+            }
+          }}
+          className="space-y-4"
+        >
+          <Input label="Full Name" value={editName} onChange={(e) => setEditName(e.target.value)} required minLength={2} maxLength={100} />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Input label="Player ID" value={editCode} onChange={(e) => setEditCode(e.target.value)} maxLength={32} />
+            <Select
+              label="KYC Status"
+              value={editKyc}
+              onChange={(e) => setEditKyc(e.target.value as "KYC_REQUIRED" | "PENDING_REVIEW" | "APPROVED" | "REJECTED")}
+              options={[
+                { value: "KYC_REQUIRED", label: "KYC Required" },
+                { value: "PENDING_REVIEW", label: "Pending Review" },
+                { value: "APPROVED", label: "Approved" },
+                { value: "REJECTED", label: "Rejected" },
+              ]}
+            />
+          </div>
+          <Input label="Mobile Number" type="tel" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} placeholder="10-digit number" />
+          <Input label="Email" type="email" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} placeholder="member@example.com" />
+        </form>
+      </Modal>
 
       {/* Document Inline Preview Modal — Super Admin only */}
       {canViewDocuments && docPreview && (
